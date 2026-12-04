@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-preset="azure" data-material="blur" data-material-level="medium">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wallpaper++</title>
+  <meta name="description" content="Wallpaper++ — 极简液态玻璃 Windows 创意工坊壁纸浏览、丝滑播放与原生桌面隐匿工具。" />
+  <meta name="theme-color" content="#0a84ff" />
+  <meta property="og:title" content="Wallpaper++" />
+  <meta property="og:description" content="专为 Steam 创意工坊打造的极简桌面视界。" />
+  <meta property="og:image" content="./assets/icon.png" />
+  <link rel="icon" href="./assets/icon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="./assets/icon.png" />
+  <link rel="apple-touch-icon" href="./assets/icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Full-viewport WebGL2 Liquid Glass Caustics Backdrop -->
+  <canvas id="liquid-canvas" aria-hidden="true"></canvas>
+  <div class="ambient-glow" aria-hidden="true"></div>
+  <div id="theme-wave" class="theme-wave" aria-hidden="true"></div>
+  <div id="scroll-progress" class="scroll-progress" aria-hidden="true"></div>
+
+  <!-- Minimal Right-Edge Full-Page Snap Dots -->
+  <nav class="page-dots" id="page-dots" aria-label="页面导航">
+    <button type="button" class="page-dot is-active" data-target="top" title="首页" aria-label="首页"></button>
+    <button type="button" class="page-dot" data-target="showcase" title="界面" aria-label="界面"></button>
+    <button type="button" class="page-dot" data-target="player" title="播放" aria-label="播放"></button>
+    <button type="button" class="page-dot" data-target="desktop" title="桌面" aria-label="桌面"></button>
+    <button type="button" class="page-dot" data-target="theme" title="主题" aria-label="主题"></button>
+    <button type="button" class="page-dot page-dot--download" data-target="download" title="下载" aria-label="下载"></button>
+    <button type="button" class="page-dot" data-target="feedback" title="反馈" aria-label="反馈"></button>
+  </nav>
+
+  <!-- Sticky Glass Navigation (hidden at top while Hero CTAs are visible; appears smoothly on scroll) -->
+  <header class="nav-shell" id="navbar" aria-hidden="true">
+    <nav class="nav-bar glass-pill" aria-label="主导航">
+      <a href="#top" class="nav-brand">
+        <img src="./assets/icon.png" alt="Wallpaper++" class="nav-logo" width="26" height="26" />
+        <span class="nav-name">Wallpaper++</span>
+      </a>
+
+      <div class="nav-links" id="nav-links">
+        <div class="nav-link-thumb" id="nav-link-thumb" aria-hidden="true"></div>
+        <a href="#showcase" data-nav-target="showcase" data-i18n="nav.showcase">界面</a>
+        <a href="#player" data-nav-target="player" data-i18n="nav.player">播放</a>
+        <a href="#desktop" data-nav-target="desktop" data-i18n="nav.desktop">桌面</a>
+        <a href="#theme" data-nav-target="theme" data-i18n="nav.theme">主题</a>
+        <a href="#download" class="nav-link-download" data-nav-target="download" data-i18n="nav.download">下载</a>
+        <a href="#feedback" data-nav-target="feedback" data-i18n="nav.feedback">反馈</a>
+      </div>
+
+      <div class="nav-actions">
+        <a
+          class="btn-star-nav"
+          href="https://github.com/Ascent0117/Wallpaper-Plus-Plus"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Star on GitHub"
+        >
+          <svg class="icon-star" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/>
+          </svg>
+          <span>Star</span>
+          <span class="star-count" data-star-count>—</span>
+        </a>
+
+        <a
+          class="icon-btn"
+          href="https://github.com/Ascent0117/Wallpaper-Plus-Plus"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="GitHub"
+          aria-label="GitHub"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
+          </svg>
+        </a>
+
+        <button class="icon-btn lang-btn" id="lang-toggle" type="button" title="Switch Language">EN</button>
+
+        <a href="#download" class="btn-nav-download" data-i18n="nav.get">下载</a>
+        <span class="btn-nav-soon" data-i18n="apple.soonShort">敬请期待</span>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ==================== PAGE 1: HERO COPY (3D Monitor peeks cleanly at bottom) ==================== -->
+    <section class="snap-page hero-opening" id="top">
+      <div class="container hero-copy reveal-up">
+        <div class="hero-icon-wrap" id="hero-icon-3d">
+          <img src="./assets/icon.png" alt="Wallpaper++" class="hero-app-icon" width="84" height="84" />
+          <div class="hero-icon-halo" aria-hidden="true"></div>
+        </div>
+
+        <h1 class="hero-title">Wallpaper++</h1>
+
+        <p class="hero-subtitle" data-i18n="hero.subtitle">
+          专为创意工坊打造舒适视频播放体验
+        </p>
+
+        <!-- Primary CTA Bar (monitored by IntersectionObserver to reveal top nav on scroll) -->
+        <div class="hero-cta-group" id="hero-cta-sentinel">
+          <a
+            href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.0.0/Wallpaper++-1.0.0-Setup.exe"
+            class="btn-primary btn-lg hero-dl-btn"
+          >
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span data-i18n="hero.download">下载 Windows 版</span>
+          </a>
+
+          <!-- Shown automatically on Apple devices (macOS / iOS / iPadOS) -->
+          <span class="btn-soon-pill btn-lg hero-apple-soon" id="hero-apple-soon">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.67-.81 1.12-1.94 1-3.08-.96.04-2.13.64-2.82 1.45-.61.7-.115 1.85-1 2.97 1.07.08 2.16-.54 2.82-1.34z"/>
+            </svg>
+            <span data-i18n="apple.heroSoon">Apple 端敬请期待</span>
+          </span>
+
+          <a
+            href="https://github.com/Ascent0117/Wallpaper-Plus-Plus"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-glass btn-lg"
+          >
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
+            </svg>
+            <span>GitHub</span>
+          </a>
+
+          <a
+            href="https://github.com/Ascent0117/Wallpaper-Plus-Plus"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-star-hero btn-lg"
+          >
+            <svg class="icon-star" viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+              <path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/>
+            </svg>
+            <span data-i18n="hero.star">点个 Star</span>
+            <span class="star-pill-badge" data-star-count>—</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 2: FULL 3D STUDIO DISPLAY (Peeks at bottom of Page 1, reveals completely on Page 2) ==================== -->
+    <section class="snap-page showcase-page" id="showcase">
+      <div class="hero-stage-perspective" id="hero-stage-wrap">
+        <div class="hero-stage-3d" id="hero-stage-3d">
+          <div class="studio-display">
+            <div class="display-bezel-edge" aria-hidden="true"></div>
+            <div class="display-glass-glare" id="display-glare" aria-hidden="true"></div>
+            <div class="display-camera" aria-hidden="true"></div>
+
+            <div class="display-screen">
+              <div class="screen-wallpaper" aria-hidden="true">
+                <svg class="wallpaper-svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
+                  <defs>
+                    <linearGradient id="wp-sky" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#0b1530"/>
+                      <stop offset="50%" stop-color="#14234a"/>
+                      <stop offset="100%" stop-color="#1c163d"/>
+                    </linearGradient>
+                    <linearGradient id="wp-wave1" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.82"/>
+                      <stop offset="52%" stop-color="#6366f1" stop-opacity="0.72"/>
+                      <stop offset="100%" stop-color="#ec4899" stop-opacity="0.62"/>
+                    </linearGradient>
+                    <linearGradient id="wp-wave2" x1="100%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stop-color="#34d399" stop-opacity="0.68"/>
+                      <stop offset="55%" stop-color="#0ea5e9" stop-opacity="0.64"/>
+                      <stop offset="100%" stop-color="#312e81" stop-opacity="0.85"/>
+                    </linearGradient>
+                    <linearGradient id="wp-ridge" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stop-color="#1e293b" stop-opacity="0.72"/>
+                      <stop offset="100%" stop-color="#090d1a" stop-opacity="0.96"/>
+                    </linearGradient>
+                  </defs>
+                  <rect width="1200" height="720" fill="url(#wp-sky)"/>
+                  <circle cx="240" cy="180" r="220" fill="#38bdf8" opacity="0.28"/>
+                  <circle cx="960" cy="210" r="260" fill="#a855f7" opacity="0.26"/>
+                  <path d="M-40,420 C220,210 470,510 760,300 C950,165 1110,250 1260,180 L1260,740 L-40,740 Z" fill="url(#wp-wave1)"/>
+                  <path d="M-40,520 C260,360 540,610 860,410 C1020,310 1130,370 1260,320 L1260,740 L-40,740 Z" fill="url(#wp-wave2)"/>
+                  <path d="M-40,600 C210,510 420,640 700,530 C920,445 1080,535 1260,480 L1260,740 L-40,740 Z" fill="url(#wp-ridge)"/>
+                </svg>
+              </div>
+
+              <!-- 1:1 Authentic Wallpaper++ Home Window -->
+              <div class="app-window" id="hero-app-window">
+                <div class="app-titlebar">
+                  <div class="app-tb-left">
+                    <img src="./assets/icon.png" alt="" width="20" height="20" class="app-brand-icon" />
+                    <span class="app-brand-title">Wallpaper++</span>
+                  </div>
+
+                  <!-- Exact Home CapsuleTabs: 视频 | 预览图 -->
+                  <div class="app-capsule-tabs" id="home-media-tabs" role="tablist">
+                    <div class="app-capsule-thumb" id="home-tab-thumb"></div>
+                    <button type="button" class="app-capsule-btn active" data-media-tab="video">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+                      <span data-i18n="app.videos">视频</span>
+                    </button>
+                    <button type="button" class="app-capsule-btn" data-media-tab="image">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                      <span data-i18n="app.images">预览图</span>
+                    </button>
+                  </div>
+
+                  <!-- Exact Home Right Controls: Search, Sort (+Popover), Refresh, Settings, Window Controls -->
+                  <div class="app-tb-right">
+                    <div class="app-search-pill" id="mock-search-pill">
+                      <button type="button" class="app-icon-btn" id="mock-search-btn" aria-label="搜索">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                      </button>
+                      <input type="text" class="app-search-input" id="mock-search-input" placeholder="搜索" data-i18n-placeholder="app.search" />
+                    </div>
+
+                    <div class="app-sort-wrap" id="mock-sort-wrap">
+                      <button type="button" class="app-icon-btn" id="mock-sort-btn" aria-label="排序">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg>
+                      </button>
+                      <!-- Exact Real Sort Popover -->
+                      <div class="app-sort-popover" id="mock-sort-popover" role="menu">
+                        <button type="button" class="app-pop-item is-selected" data-sort-order="asc">
+                          <span data-i18n="app.sortAsc">正序</span>
+                          <span class="pop-check">✓</span>
+                        </button>
+                        <button type="button" class="app-pop-item" data-sort-order="desc">
+                          <span data-i18n="app.sortDesc">倒序</span>
+                          <span class="pop-check">✓</span>
+                        </button>
+                        <div class="app-pop-divider"></div>
+                        <button type="button" class="app-pop-item is-selected" data-sort-by="recent">
+                          <span data-i18n="app.sortRecent">最近观看</span>
+                          <span class="pop-check">✓</span>
+                        </button>
+                        <button type="button" class="app-pop-item" data-sort-by="name">
+                          <span data-i18n="app.sortName">文件名称</span>
+                          <span class="pop-check">✓</span>
+                        </button>
+                        <button type="button" class="app-pop-item" data-sort-by="date">
+                          <span data-i18n="app.sortDate">文件日期</span>
+                          <span class="pop-check">✓</span>
+                        </button>
+                        <div class="app-pop-divider"></div>
+                        <button type="button" class="app-pop-item is-selected" data-filter-toggle="safe">
+                          <span data-i18n="app.filterSafe">常规</span>
+                          <span class="pop-check">✓</span>
+                        </button>
+                        <button type="button" class="app-pop-item is-selected" data-filter-toggle="adult">
+                          <span data-i18n="app.filterAdult">成人</span>
+                          <span class="pop-check">✓</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <button type="button" class="app-icon-btn" id="mock-refresh-btn" aria-label="刷新">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    </button>
+
+                    <a href="#theme" class="app-pill-btn">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                      <span data-i18n="app.settings">设置</span>
+                    </a>
+
+                    <span class="app-win-divider" aria-hidden="true"></span>
+                    <div class="app-win-btns" aria-hidden="true">
+                      <span class="win-ctl"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+                      <span class="win-ctl"><svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></span>
+                      <span class="win-ctl win-ctl--close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Exact Home 3x2 Media Card Grid -->
+                <div class="app-home-grid" id="mock-home-grid"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3D CNC Aluminum Stand -->
+          <div class="studio-stand" aria-hidden="true">
+            <div class="stand-neck"></div>
+            <div class="stand-foot"></div>
+            <div class="stand-shadow"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 2: PLAYER (100dvh) ==================== -->
+    <section class="snap-page section" id="player">
+      <div class="container">
+        <div class="section-header reveal-up">
+          <h2 class="section-title" data-i18n="s1.title">沉浸播放，丝滑无阻。</h2>
+          <p class="section-desc" data-i18n="s1.desc">
+            底部浮空胶囊随动显隐，支持 0.5x–3x 倍速、长按画面 2x / 3x 加速与 5x 快进快退。
+          </p>
+        </div>
+
+        <div class="app-window app-window--player reveal-up">
+          <!-- Exact Player TitleBar: Back | Media Title | Win Controls -->
+          <div class="app-titlebar">
+            <div class="app-tb-left">
+              <span class="app-pill-btn">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+                <span data-i18n="app.back">返回</span>
+              </span>
+            </div>
+            <div class="app-player-title">Aurora Horizon</div>
+            <div class="app-tb-right">
+              <div class="app-win-btns" aria-hidden="true">
+                <span class="win-ctl"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+                <span class="win-ctl"><svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></span>
+                <span class="win-ctl win-ctl--close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Exact Player Viewport + Bottom Floating Capsule -->
+          <div class="player-stage">
+            <canvas id="player-wave-canvas" width="960" height="500"></canvas>
+
+            <!-- Exact Top Floating Status Pill (dot only shown during hold-seek) -->
+            <div class="real-status-pill" id="player-status-pill">
+              <span class="real-status-dot" id="player-status-dot" style="display:none"></span>
+              <span id="player-status-text">1x</span>
+            </div>
+
+            <!-- Exact Bottom Floating Capsule Bar (Rewind / Play / FastForward / Timeline / Rate / Loop / Volume / Fullscreen) -->
+            <div class="real-player-capsule">
+              <div class="real-capsule-transport">
+                <button type="button" class="real-cap-icon" id="player-rw-btn" title="长按 5x 快退" aria-label="Rewind">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 19 2 12 11 5 11 19"/><polygon points="22 19 13 12 22 5 22 19"/></svg>
+                </button>
+                <button type="button" class="real-cap-play" id="player-play-btn" aria-label="播放或暂停">
+                  <svg id="play-icon-pause" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                  <svg id="play-icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="display:none;margin-left:2px"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                </button>
+                <button type="button" class="real-cap-icon" id="player-ff-btn" title="长按 5x 快进" aria-label="Fast Forward">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
+                </button>
+              </div>
+
+              <div class="real-timeline">
+                <span class="real-time" id="player-time-cur">00:12</span>
+                <div class="real-track-wrap" id="player-track">
+                  <div class="real-track">
+                    <div class="real-track-fill" id="player-progress-fill"></div>
+                  </div>
+                  <div class="real-track-thumb" id="player-progress-thumb"></div>
+                </div>
+                <span class="real-time">00:42</span>
+              </div>
+
+              <div class="real-capsule-actions">
+                <button type="button" class="real-rate-btn" id="player-rate-btn" title="切换播放倍速">1x</button>
+                <button type="button" class="real-cap-icon real-cap-accent" id="player-loop-btn" title="单集循环 / 列表循环" aria-label="Loop">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                </button>
+                <button type="button" class="real-cap-icon" aria-label="Volume">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                </button>
+                <button type="button" class="real-cap-icon" aria-label="Fullscreen">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="stage-caption" data-i18n="s1.hint">长按画面体验 2x / 3x 加速，长按快进 / 快退按钮体验 5x，或点击倍速切换 0.5x–3x</p>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 3: DESKTOP HIDE (100dvh) ==================== -->
+    <section class="snap-page section" id="desktop">
+      <div class="container">
+        <div class="section-header reveal-up">
+          <h2 class="section-title" data-i18n="s2.title">双击桌面，杂乱隐去。</h2>
+          <p class="section-desc" data-i18n="s2.desc">
+            独立 Rust Win32 原生引擎，220ms 细腻渐隐桌面图标与多屏任务栏。
+          </p>
+        </div>
+
+        <div class="desktop-showcase reveal-up">
+          <!-- Left: Exact Replica of Settings -> 桌面 Tab -->
+          <div class="app-settings-panel">
+            <!-- Group 1: Desktop Icons & Taskbar -->
+            <div class="app-theme-card glass-panel">
+              <div class="app-setting-row">
+                <span class="app-row-label">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                  <span data-i18n="app.desktopIcons">桌面图标</span>
+                </span>
+                <button type="button" class="jelly-toggle is-on" id="toggle-desk-icons" role="switch" aria-checked="true" aria-label="桌面图标">
+                  <span class="jelly-knob"></span>
+                </button>
+              </div>
+
+              <div class="app-setting-row">
+                <span class="app-row-label">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
+                  <span data-i18n="app.taskbar">任务栏</span>
+                </span>
+                <button type="button" class="jelly-toggle is-on" id="toggle-desk-taskbar" role="switch" aria-checked="true" aria-label="任务栏">
+                  <span class="jelly-knob"></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 2: Triggers & Linked Targets -->
+            <div class="app-theme-card app-theme-card--stretch glass-panel">
+              <div class="app-setting-row" id="row-dbl-desktop">
+                <span class="app-row-label">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 9 5 12 1.8-5.2L21 14Z"/><path d="M7.2 2.2 8 5.1"/><path d="m5.1 8-2.9-.8"/><path d="M14 4.1 12 6"/><path d="m6 12-1.9 2"/></svg>
+                  <span data-i18n="app.dblDesktop">双击桌面</span>
+                </span>
+                <button type="button" class="jelly-toggle is-on" id="toggle-dbl-desktop" role="switch" aria-checked="true" aria-label="双击桌面">
+                  <span class="jelly-knob"></span>
+                </button>
+              </div>
+
+              <div class="app-setting-row" id="row-dbl-ctrl">
+                <span class="app-row-label">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
+                  <span data-i18n="app.dblCtrl">双击 Ctrl</span>
+                </span>
+                <button type="button" class="jelly-toggle is-on" id="toggle-dbl-ctrl" role="switch" aria-checked="true" aria-label="双击 Ctrl">
+                  <span class="jelly-knob"></span>
+                </button>
+              </div>
+
+              <div class="app-setting-row" id="row-hotkey">
+                <span class="app-row-label">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>
+                  <span data-i18n="app.hotkey">快捷键</span>
+                </span>
+                <div class="hotkey-box" id="hotkey-box">
+                  <button type="button" class="hotkey-btn" id="hotkey-btn" data-i18n="app.hotkeyNone">未设置</button>
+                  <button type="button" class="hotkey-clear" id="hotkey-clear" aria-label="清除快捷键" hidden>
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="app-setting-row">
+                <span class="app-row-label">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+                  <span data-i18n="app.linkTarget">联动</span>
+                </span>
+                <div class="app-link-chips">
+                  <button type="button" class="app-link-chip is-active" data-link-chip="icons" data-i18n="app.chipIcons">图标</button>
+                  <button type="button" class="app-link-chip is-active" data-link-chip="taskbar" data-i18n="app.chipTaskbar">任务栏</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: 3D Isometric Exploded Desktop Model -->
+          <div class="iso-panel glass-panel">
+            <div class="iso-stage" id="iso-stage" title="双击体验隐藏 / 恢复">
+              <div class="iso-stack exploded" id="iso-stack">
+                <div class="iso-layer layer-wallpaper">
+                  <div class="iso-wallpaper-art"></div>
+                  <span class="layer-tag" data-i18n="s2.layer1">动态壁纸</span>
+                </div>
+                <div class="iso-layer layer-icons" id="iso-layer-icons">
+                  <div class="iso-icons-grid">
+                    <div class="iso-desk-icon"><i></i><span>此电脑</span></div>
+                    <div class="iso-desk-icon"><i></i><span>回收站</span></div>
+                    <div class="iso-desk-icon"><i></i><span>文档</span></div>
+                    <div class="iso-desk-icon"><i></i><span>Steam</span></div>
+                    <div class="iso-desk-icon"><i></i><span>素材</span></div>
+                    <div class="iso-desk-icon"><i></i><span>壁纸</span></div>
+                  </div>
+                  <span class="layer-tag" data-i18n="s2.layer2">桌面图标</span>
+                </div>
+                <div class="iso-layer layer-taskbar" id="iso-layer-taskbar">
+                  <div class="iso-tb-bar">
+                    <span class="iso-tb-pill"></span>
+                    <span class="iso-tb-dot"></span>
+                    <span class="iso-tb-dot"></span>
+                    <span class="iso-tb-dot"></span>
+                    <span class="iso-tb-dot"></span>
+                  </div>
+                  <span class="layer-tag" data-i18n="s2.layer3">任务栏</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="iso-footer-bar">
+              <span class="iso-hint" data-i18n="s2.hint">操作左侧开关、双击 3D 桌面，或直接在键盘上连按两次 Ctrl 体验</span>
+              <button type="button" class="btn-glass btn-xs" id="iso-toggle-explode" data-i18n="s2.explodeBtn">切换平面 / 立体视角</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 4: THEME PANEL (100dvh) ==================== -->
+    <section class="snap-page section" id="theme">
+      <div class="container">
+        <div class="section-header reveal-up">
+          <h2 class="section-title" data-i18n="s3.title">六套主题，如水波漾开。</h2>
+          <p class="section-desc" data-i18n="s3.desc">
+            下方即软件真实的「预设」面板，点击任意配色、外观或材质实时预览。
+          </p>
+        </div>
+
+        <!-- 1:1 Replica of Wallpaper++ Settings Window -> 预设 Tab -->
+        <div class="app-window app-window--settings reveal-up">
+          <!-- Exact Settings TitleBar: Back | 常规 · 桌面 · 预设 | Win Controls -->
+          <div class="app-titlebar">
+            <div class="app-tb-left">
+              <span class="app-pill-btn">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+                <span data-i18n="app.back">返回</span>
+              </span>
+            </div>
+
+            <div class="app-capsule-tabs app-capsule-tabs--settings" aria-label="设置分区">
+              <span class="app-capsule-btn" data-i18n="app.general">常规</span>
+              <span class="app-capsule-btn" data-i18n="app.desktop">桌面</span>
+              <span class="app-capsule-btn active app-capsule-btn--solid" data-i18n="app.presets">预设</span>
+            </div>
+
+            <div class="app-tb-right">
+              <div class="app-win-btns" aria-hidden="true">
+                <span class="win-ctl"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+                <span class="win-ctl"><svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></span>
+                <span class="win-ctl win-ctl--close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Exact ThemePage.tsx "presets" Body -->
+          <div class="real-theme-page">
+            <!-- 1. Preset Cards Grid (晴空 / 石墨 / 松烟 / 暖杏 / 暮紫 / 绯樱) -->
+            <div class="real-theme-section">
+              <div class="real-section-title">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+                <span data-i18n="app.presets">预设</span>
+              </div>
+
+              <div class="real-preset-grid" id="real-preset-grid"></div>
+            </div>
+
+            <!-- 2. Appearance Card (自动 / 浅色 / 深色) -->
+            <div class="app-theme-card real-surface-card">
+              <div class="app-setting-row">
+                <span class="app-row-label">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+                  <span data-i18n="app.appearance">外观</span>
+                </span>
+                <div class="app-capsule-tabs app-capsule-tabs--compact" id="appearance-tabs">
+                  <button type="button" class="app-capsule-btn" data-appearance="system" data-i18n="app.auto">自动</button>
+                  <button type="button" class="app-capsule-btn" data-appearance="light" data-i18n="app.light">浅色</button>
+                  <button type="button" class="app-capsule-btn active app-capsule-btn--solid" data-appearance="dark" data-i18n="app.dark">深色</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. Material Card (关闭 / 透明 / 模糊 + Collapsible 低 / 中 / 高) -->
+            <div class="app-theme-card app-theme-card--collapsible real-surface-card">
+              <div class="app-setting-row">
+                <span class="app-row-label">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                  <span data-i18n="app.material">材质</span>
+                </span>
+                <div class="app-capsule-tabs app-capsule-tabs--compact" id="material-mode-tabs">
+                  <button type="button" class="app-capsule-btn" data-mat-mode="off" data-i18n="app.matOff">关闭</button>
+                  <button type="button" class="app-capsule-btn" data-mat-mode="transparent" data-i18n="app.matClear">透明</button>
+                  <button type="button" class="app-capsule-btn active app-capsule-btn--solid" data-mat-mode="blur" data-i18n="app.matBlur">模糊</button>
+                </div>
+              </div>
+
+              <div class="real-level-collapse is-open" id="material-level-collapse">
+                <div class="real-level-collapse-inner">
+                  <div class="real-level-collapse-content">
+                    <span class="app-row-label">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
+                      <span id="material-level-label" data-i18n="app.matBlur">模糊</span>
+                    </span>
+                    <div class="app-capsule-tabs app-capsule-tabs--compact" id="material-level-tabs">
+                      <button type="button" class="app-capsule-btn" data-mat-level="low" data-i18n="app.low">低</button>
+                      <button type="button" class="app-capsule-btn active app-capsule-btn--solid" data-mat-level="medium" data-i18n="app.medium">中</button>
+                      <button type="button" class="app-capsule-btn" data-mat-level="high" data-i18n="app.high">高</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 5: DOWNLOAD & CORE PILLARS (100dvh; Hidden on Mobile) ==================== -->
+    <section class="snap-page section" id="download">
+      <div class="container">
+        <div class="section-header reveal-up">
+          <h2 class="section-title" data-i18n="dl.title">立即下载 Wallpaper++</h2>
+          <p class="section-desc dl-win-only" data-i18n="dl.desc">开源免费，支持 Windows 10 / 11（64 位）。</p>
+        </div>
+
+        <!-- macOS Coming Soon Card (visible only on macOS) -->
+        <div class="apple-soon-card glass-panel reveal-up" id="download-apple-soon">
+          <div class="apple-soon-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+              <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.67-.81 1.12-1.94 1-3.08-.96.04-2.13.64-2.82 1.45-.61.7-1.15 1.85-1 2.97 1.07.08 2.16-.54 2.82-1.34z"/>
+            </svg>
+          </div>
+          <h3 data-i18n="apple.dlTitle">macOS 版本敬请期待</h3>
+          <p data-i18n="apple.dlDesc">Wallpaper++ 目前已发布 Windows 10 / 11 版本，Apple 生态版本正在规划中，欢迎先点个 Star 关注更新。</p>
+          <a href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases" target="_blank" rel="noopener noreferrer" class="text-link" data-i18n="apple.winFallback">
+            查看 Windows 发布版 →
+          </a>
+        </div>
+
+        <div class="download-grid dl-win-only reveal-up">
+          <article class="download-card download-card-featured glass-panel">
+            <div class="dl-head">
+              <h3 data-i18n="dl.setupTitle">安装版</h3>
+              <span class="dl-tag" data-i18n="dl.recommended">推荐</span>
+            </div>
+            <p class="dl-desc" data-i18n="dl.setupDesc">支持自定义路径与快捷方式，日常启动更快。</p>
+            <div class="dl-meta"><code>Wallpaper++-1.0.0-Setup.exe</code> · 79.28 MB</div>
+            <a
+              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.0.0/Wallpaper++-1.0.0-Setup.exe"
+              class="btn-primary btn-block"
+            >
+              <span data-i18n="dl.btnSetup">下载安装版</span>
+            </a>
+          </article>
+
+          <article class="download-card glass-panel">
+            <div class="dl-head">
+              <h3 data-i18n="dl.portableTitle">便携版</h3>
+              <span class="dl-tag dl-tag-subtle" data-i18n="dl.portableBadge">免安装</span>
+            </div>
+            <p class="dl-desc" data-i18n="dl.portableDesc">单文件绿色版本，下载即可直接运行。</p>
+            <div class="dl-meta"><code>Wallpaper++-1.0.0-Portable.exe</code> · 78.76 MB</div>
+            <a
+              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.0.0/Wallpaper++-1.0.0-Portable.exe"
+              class="btn-glass btn-block"
+            >
+              <span data-i18n="dl.btnPortable">下载便携版</span>
+            </a>
+          </article>
+        </div>
+
+        <div class="dl-secondary-row reveal-up">
+          <a href="https://github.com/Ascent0117/Wallpaper-Plus-Plus" target="_blank" rel="noopener noreferrer" class="btn-glass btn-sm">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+            <span data-i18n="dl.source">查看源码</span>
+          </a>
+          <a href="https://github.com/Ascent0117/Wallpaper-Plus-Plus" target="_blank" rel="noopener noreferrer" class="btn-star-hero btn-sm">
+            <svg class="icon-star" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+            <span data-i18n="hero.star">点个 Star</span>
+            <span class="star-pill-badge" data-star-count>—</span>
+          </a>
+          <a href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases" target="_blank" rel="noopener noreferrer" class="text-link" data-i18n="dl.releases">
+            历史版本 →
+          </a>
+        </div>
+
+        <p class="smartscreen-note dl-win-only reveal-up" data-i18n="dl.smartscreen">
+          未购买商业代码签名证书，首次运行若弹出 Windows SmartScreen 提示，点「更多信息 → 仍要运行」即可。
+        </p>
+
+        <!-- Compact 4-Pillar Highlights Integrated Cleanly Inside Page 5 -->
+        <div class="pillars-row reveal-up">
+          <div class="pillar-item">
+            <strong data-i18n="pil.p1t">托盘休眠</strong>
+            <p data-i18n="pil.p1d">关闭主窗即释放渲染进程，极低内存常驻后台。</p>
+          </div>
+          <div class="pillar-item">
+            <strong data-i18n="pil.p2t">批量管理</strong>
+            <p data-i18n="pil.p2d">长按多选、框选导出，右键直看元数据或跳转创意工坊。</p>
+          </div>
+          <div class="pillar-item">
+            <strong data-i18n="pil.p3t">隐私与自启</strong>
+            <p data-i18n="pil.p3d">支持数字/图形锁、常规与成人分级筛选及静默开机自启。</p>
+          </div>
+          <div class="pillar-item">
+            <strong data-i18n="pil.p4t">纯粹本地</strong>
+            <p data-i18n="pil.p4d">不解包专有 .pkg，无联网追踪与遥测，MIT 完全开源。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 6: FEEDBACK & FOOTER (100dvh) ==================== -->
+    <section class="snap-page snap-page--last section" id="feedback">
+      <div class="container feedback-page-main">
+        <div class="section-header reveal-up">
+          <h2 class="section-title" data-i18n="fb.title">意见与建议</h2>
+          <p class="section-desc" data-i18n="fb.desc">
+            填写后一键预填并直达 GitHub Issues。
+          </p>
+        </div>
+
+        <div class="feedback-shell glass-panel reveal-up">
+          <form id="feedback-form" class="feedback-form" novalidate>
+            <div class="fb-top">
+              <div class="app-capsule-tabs app-capsule-tabs--compact" id="fb-type-tabs">
+                <button type="button" class="app-capsule-btn active app-capsule-btn--solid" data-fb-type="bug" data-i18n="fb.typeBug">报告 Bug</button>
+                <button type="button" class="app-capsule-btn" data-fb-type="feature" data-i18n="fb.typeFeature">功能建议</button>
+                <button type="button" class="app-capsule-btn" data-fb-type="experience" data-i18n="fb.typeExp">体验反馈</button>
+              </div>
+
+              <div class="fb-selects">
+                <!-- Custom Apple Liquid Glass Dropdown: Version -->
+                <div class="glass-dd" id="dd-version" data-value="v1.0.0 (安装版 Setup)">
+                  <button type="button" class="glass-dd-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="glass-dd-text">v1.0.0 安装版</span>
+                    <svg class="glass-dd-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="glass-dd-menu" role="listbox">
+                    <button type="button" class="glass-dd-item is-selected" data-opt-value="v1.0.0 (安装版 Setup)"><span>v1.0.0 安装版</span><span class="dd-check">✓</span></button>
+                    <button type="button" class="glass-dd-item" data-opt-value="v1.0.0 (便携版 Portable)"><span>v1.0.0 便携版</span><span class="dd-check">✓</span></button>
+                    <button type="button" class="glass-dd-item" data-opt-value="源码自行编译"><span>源码编译</span><span class="dd-check">✓</span></button>
+                  </div>
+                </div>
+
+                <!-- Custom Apple Liquid Glass Dropdown: OS -->
+                <div class="glass-dd" id="dd-os" data-value="Windows 11 (x64)">
+                  <button type="button" class="glass-dd-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="glass-dd-text">Windows 11</span>
+                    <svg class="glass-dd-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="glass-dd-menu" role="listbox">
+                    <button type="button" class="glass-dd-item is-selected" data-opt-value="Windows 11 (x64)"><span>Windows 11</span><span class="dd-check">✓</span></button>
+                    <button type="button" class="glass-dd-item" data-opt-value="Windows 10 (x64)"><span>Windows 10</span><span class="dd-check">✓</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <input
+              type="text"
+              id="fb-title"
+              class="glass-input"
+              maxlength="100"
+              required
+              placeholder="简短标题 *"
+              data-i18n-placeholder="fb.titlePh"
+            />
+
+            <textarea
+              id="fb-body"
+              class="glass-input glass-textarea"
+              rows="4"
+              maxlength="3000"
+              required
+              placeholder="详细描述你的想法或遇到的问题 *"
+              data-i18n-placeholder="fb.bodyPh"
+            ></textarea>
+
+            <div class="fb-actions">
+              <button type="submit" class="btn-primary btn-md" data-i18n="fb.submit">提交至 GitHub Issues</button>
+              <button type="button" class="btn-glass btn-md" id="fb-copy-btn" data-i18n="fb.copy">复制内容</button>
+              <a href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/issues" target="_blank" rel="noopener noreferrer" class="fb-all text-link" data-i18n="fb.viewAll">
+                全部反馈 →
+              </a>
+            </div>
+
+            <p class="fb-toast" id="fb-toast" role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>
+
+      <!-- Footer cleanly anchored at the bottom of the final full-screen page -->
+      <footer class="site-footer">
+        <div class="container footer-inner">
+          <div class="footer-brand">
+            <img src="./assets/icon.png" alt="Wallpaper++" width="20" height="20" />
+            <span>Copyright © 2026 <a href="https://github.com/Ascent0117" target="_blank" rel="noopener noreferrer">Ascent0117</a></span>
+          </div>
+          <div class="footer-links">
+            <a href="https://github.com/Ascent0117/Wallpaper-Plus-Plus" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+            <a href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+            <a href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          </div>
+        </div>
+        <div class="container">
+          <p class="footer-disclaimer" data-i18n="footer.disclaimer">
+            Wallpaper++ 为独立开源第三方工具，与 Wallpaper Engine 及 Steam 无官方关联；仅读取用户本机已有媒体文件，不解包专有格式、不托管第三方壁纸资源。
+          </p>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
