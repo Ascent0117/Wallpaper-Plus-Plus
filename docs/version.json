@@ -1,12 +1,8 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "releaseDate": "2026-12-04",
-  "releaseNotes": "新增播放页详情与自动暂停、应用内意见反馈（草稿防误触保留）、静默自动更新与 Windows 通知；修复隐藏桌面图标时偶发桌面闪黑的问题。",
-  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.0/Wallpaper++-1.1.0-Setup.exe",
-  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.0/Wallpaper++-1.1.0-Portable.exe",
-  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.1.0",
-  "sha256": {
-    "setup": "3da73dd342ffcf9abf88e772ef43a14c10f609f7b64e13ed8f316b015a3ebd5f",
-    "portable": "226390339c43c74d4bca5330f3c722ca194a10079bc5d97b7ada124ef56a37ff"
-  }
+  "releaseNotes": "检查更新支持持续旋转动画，全面切换为纯 GitHub 自动更新通道并优化官网显示。",
+  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.1/Wallpaper++-1.1.1-Setup.exe",
+  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.1/Wallpaper++-1.1.1-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.1.1"
 }

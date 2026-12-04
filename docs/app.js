@@ -1785,7 +1785,7 @@
     'pil.p4t': 'Purely Local',
     'pil.p4d': 'No .pkg unpacking, zero telemetry or tracking, MIT open source.',
     'dl.title': 'Download Wallpaper++',
-    'dl.desc': 'Free & open source for Windows 10 / 11 (64-bit).',
+    'dl.desc': 'Latest v1.1.1 · Free & open source for Windows 10 / 11 (64-bit).',
     'dl.setupTitle': 'Installer',
     'dl.recommended': 'Recommended',
     'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',
@@ -1854,6 +1854,7 @@
 
   async function syncLatestRelease() {
     const heroDlBtn = document.getElementById('hero-dl-btn');
+    const dlDescEl = document.getElementById('dl-desc');
     const setupLink = document.getElementById('dl-setup-link');
     const setupMeta = document.getElementById('dl-setup-meta');
     const portableLink = document.getElementById('dl-portable-link');
@@ -1863,6 +1864,11 @@
     function applyReleaseData(info) {
       if (!info || !info.version) return;
       const ver = info.version.replace(/^v/i, '');
+      I18N_ZH['dl.desc'] = `当前最新版 v${ver} · 开源免费，支持 Windows 10 / 11（64 位）。`;
+      I18N_EN['dl.desc'] = `Latest v${ver} · Free & open source for Windows 10 / 11 (64-bit).`;
+      if (dlDescEl) {
+        dlDescEl.textContent = currentLang === 'en' ? I18N_EN['dl.desc'] : I18N_ZH['dl.desc'];
+      }
       if (info.setupUrl && heroDlBtn) heroDlBtn.href = info.setupUrl;
       if (info.setupUrl && setupLink) setupLink.href = info.setupUrl;
       if (info.portableUrl && portableLink) portableLink.href = info.portableUrl;
