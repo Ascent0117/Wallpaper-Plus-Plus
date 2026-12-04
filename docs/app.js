@@ -1770,6 +1770,7 @@
     'app.filterAdult': 'Mature',
     'app.settings': 'Settings',
     'app.back': 'Back',
+    'app.details': 'Details',
     'app.general': 'General',
     'app.desktop': 'Desktop',
     'app.presets': 'Presets',
