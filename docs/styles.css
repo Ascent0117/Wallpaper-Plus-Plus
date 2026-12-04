@@ -98,14 +98,15 @@ html {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: safe center;
   position: relative;
 }
 
 @media (min-width: 769px) and (min-height: 600px) {
   .snap-page {
-    height: 100dvh;
-    overflow: hidden;
+    min-height: 100dvh;
+    height: auto;
+    overflow: visible;
   }
 
   /* Upper 60dvh = Commanding Hero Logo & Title; Lower 40dvh = top half of 3D Monitor */
@@ -1409,7 +1410,37 @@ img {
 
 /* ==================== SECTIONS & HEADINGS (VIEWPORT-ADAPTIVE PER PAGE) ==================== */
 .section {
-  padding: clamp(72px, 8.6vh, 92px) 0 clamp(18px, 2.8vh, 34px);
+  padding: clamp(86px, 10vh, 104px) 0 clamp(20px, 3vh, 36px);
+}
+
+@media (max-height: 820px) and (min-width: 769px) {
+  .section {
+    padding: 84px 0 22px;
+  }
+  .section-header {
+    margin-bottom: 14px;
+  }
+  .section-title {
+    font-size: clamp(26px, 3.2vw, 40px);
+    margin-bottom: 6px;
+  }
+  .real-theme-page {
+    padding: 6px 20px 14px;
+    gap: 10px;
+  }
+  .real-preset-grid {
+    gap: 10px;
+  }
+  .preset-preview {
+    height: 52px;
+  }
+  .app-theme-card {
+    padding: 11px 16px;
+    gap: 8px;
+  }
+  .app-setting-row {
+    min-height: 34px;
+  }
 }
 
 .section-header {
