@@ -748,7 +748,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     if (process.platform === 'win32') {
-      app.setAppUserModelId('com.ascent0117.wallpaperplusplus');
+      app.setAppUserModelId('com.wallpaperplusplus.app');
     }
     registerMediaProtocol();
     registerIpcHandlers();

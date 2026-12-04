@@ -1939,8 +1939,18 @@
 }
 
 .feedback-textarea {
-  resize: vertical;
-  min-height: 110px;
+  resize: none;
+  min-height: 108px;
+  max-height: 260px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.feedback-textarea::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .feedback-modal button:disabled {

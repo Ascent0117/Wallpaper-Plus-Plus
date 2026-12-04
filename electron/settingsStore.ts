@@ -16,7 +16,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   muted: false,
   contentFilter: 'all',
   closeToTray: true,
-  autoUpdate: false,
+  autoUpdate: true,
   onboardingCompleted: false,
   lockTrigger: 'app',
   sortBy: 'recent',

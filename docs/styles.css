@@ -2485,9 +2485,19 @@ img {
 }
 
 .glass-textarea {
-  resize: vertical;
-  min-height: clamp(140px, 22vh, 230px);
+  resize: none;
+  min-height: 112px;
+  max-height: 260px;
   line-height: 1.65;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.glass-textarea::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .fb-actions {
@@ -2665,7 +2675,20 @@ img {
   }
   .fb-top {
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
+  }
+  .app-capsule-tabs {
+    max-width: 100%;
+  }
+  #fb-type-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  #fb-type-tabs .app-capsule-btn {
+    min-width: 0;
+    padding: 0 8px;
+    font-size: 12px;
   }
   .fb-selects {
     justify-content: flex-start;

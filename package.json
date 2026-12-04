@@ -1,7 +1,7 @@
 {
   "name": "wallpaper-plus-plus",
   "productName": "Wallpaper++",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Minimal glassmorphic desktop video & image viewer for Wallpaper Engine Steam Workshop.",
   "main": "dist-electron/main.js",
   "author": "Ascent0117",

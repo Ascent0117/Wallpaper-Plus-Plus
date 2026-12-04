@@ -1408,6 +1408,17 @@
       });
     });
 
+    // Auto-grow feedback textarea up to 260px, then scroll cleanly via wheel with hidden scrollbar
+    if (bodyInput) {
+      const syncBodyHeight = () => {
+        bodyInput.style.height = 'auto';
+        const nextH = Math.min(Math.max(bodyInput.scrollHeight, 112), 260);
+        bodyInput.style.height = `${nextH}px`;
+      };
+      bodyInput.addEventListener('input', syncBodyHeight);
+      syncBodyHeight();
+    }
+
     function buildPayload() {
       const map = {
         bug: { prefix: '[Bug]', label: 'bug', name: '报告 Bug' },

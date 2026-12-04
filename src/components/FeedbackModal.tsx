@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Copy, MessageSquarePlus, Send, X } from 'lucide-react';
 import { CapsuleTabs } from './CapsuleTabs';
 import { Messages } from '../i18n/strings';
@@ -23,6 +23,15 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
   const [kind, setKind] = useState<FeedbackKind>('bug');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextH = Math.min(Math.max(el.scrollHeight, 108), 260);
+    el.style.height = `${nextH}px`;
+  }, [body]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -134,11 +143,12 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
           />
 
           <textarea
+            ref={textareaRef}
             className="feedback-textarea"
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder={messages.feedbackBodyPh}
-            rows={5}
+            rows={4}
             maxLength={3000}
           />
         </div>
