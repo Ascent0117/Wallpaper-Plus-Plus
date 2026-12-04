@@ -2,10 +2,15 @@
   "name": "wallpaper-plus-plus",
   "productName": "Wallpaper++",
   "version": "1.0.0",
-  "description": "Minimal Apple-style video & image viewer for Wallpaper Engine Steam Workshop.",
+  "description": "Minimal glassmorphic desktop video & image viewer for Wallpaper Engine Steam Workshop.",
   "main": "dist-electron/main.js",
-  "author": "Wallpaper++",
+  "author": "Ascent0117",
   "license": "MIT",
+  "homepage": "https://github.com/Ascent0117/Wallpaper-Plus-Plus",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ascent0117/Wallpaper-Plus-Plus.git"
+  },
   "scripts": {
     "dev:renderer": "vite",
     "build:renderer": "vite build",

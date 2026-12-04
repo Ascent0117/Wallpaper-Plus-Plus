@@ -6,7 +6,7 @@
 
 ## 简介
 
-**Wallpaper++** 是一款采用 Apple 极简液态玻璃设计风格的 Windows 桌面媒体浏览与播放工具，专为 Steam Wallpaper Engine 创意工坊（AppID `431960`）视频壁纸、预览图及本地媒体文件夹打造，同时内置原生桌面图标与任务栏平滑隐匿工具。
+**Wallpaper++** 是一款采用极简液态玻璃设计风格的 Windows 桌面媒体浏览与播放工具，专为 Steam Wallpaper Engine 创意工坊（AppID `431960`）视频壁纸、预览图及本地媒体文件夹打造，同时内置原生桌面图标与任务栏平滑隐匿工具。
 
 ### 核心特性
 - **创意工坊与本地媒体管理**：自动发现 Steam 创意工坊（`431960`）中的标准视频壁纸与预览图（不解包专有 `.pkg` 文件），支持添加任意本地文件夹、实时名称搜索、分级筛选（常规 / 成人）与多维排序（最近观看 / 文件名称 / 文件日期）。
@@ -86,11 +86,20 @@ Wallpaper++/
 └── README.md                 # 项目说明文档
 ```
 
+### 免责声明与安全说明
+- **非官方独立工具**：本项目为独立的第三方开源软件，与 **Wallpaper Engine**（Kristjan Skutta）及 **Steam**（Valve Corporation）无任何官方隶属、合作或背书关系，文中提及的相关产品名称与商标均归各自所有者所有。
+- **本地媒体与版权说明**：本软件仅用于浏览、播放与管理用户本机已合法获取的标准视频与图片文件，不提供、不托管也不分发任何第三方壁纸资源，亦不解包或破解任何专有加密格式（如 `.pkg`）。「另存为 / 批量导出」功能仅供个人合法备份使用，请尊重壁纸原作者版权并遵守当地法律法规。
+- **未签名与安全软件提示**：由于个人开源项目未购买商业代码签名证书，且桌面隐匿功能使用了标准 Windows 全局键鼠钩子（`wpp-desktop-helper.exe`），首次运行可能触发 Windows SmartScreen“未知发布者”或杀毒软件误报。本项目全部源码公开透明，你也可以按照上方步骤自行从源码编译。
+
+### 作者与开源协议
+- 作者：**[Ascent0117](https://github.com/Ascent0117)**
+- 开源协议：本项目基于 [MIT License](./LICENSE) 开源发布。
+
 ---
 
 ## Overview
 
-**Wallpaper++** is a minimal, Apple-style Windows desktop video & preview-image viewer built for Steam Wallpaper Engine Workshop (`431960`) items and local media folders, paired with a native low-overhead desktop icon & taskbar fade-hide utility.
+**Wallpaper++** is a minimal, glassmorphic Windows desktop video & preview-image viewer built for Steam Wallpaper Engine Workshop (`431960`) items and local media folders, paired with a native low-overhead desktop icon & taskbar fade-hide utility.
 
 ### Highlights
 - **Workshop & Local Media Browser**: Automatically discovers standard videos and preview images from Steam Workshop (`431960`) without unpacking proprietary `.pkg` archives, plus custom folders, live search, content rating filters (Safe / Mature), and multi-mode sorting (Recent / Name / Date).
@@ -133,5 +142,11 @@ npm run dev:renderer
 npm run pack:all
 ```
 
-### License
-Distributed under the [MIT License](./LICENSE).
+### Disclaimer & Security Notice
+- **Unofficial Third-Party Project**: Wallpaper++ is an independent open-source utility and is not affiliated with, endorsed by, or sponsored by **Wallpaper Engine** (Kristjan Skutta) or **Steam** (Valve Corporation). All trademarks belong to their respective owners.
+- **Local Media & Copyright**: This software only reads and previews standard media files already stored locally on the user's device. It does not host, provide, or distribute any third-party wallpaper assets, nor does it unpack or bypass any proprietary formats (such as `.pkg`). Export features are intended strictly for personal lawful backup; please respect original creators' copyrights and applicable local laws.
+- **Unsigned Binaries**: Because prebuilt releases are not signed with a commercial EV code-signing certificate and include a standard Win32 input hook (`wpp-desktop-helper.exe`) for desktop hide triggers, Windows SmartScreen or antivirus tools may show an unknown-publisher warning. All source code is open for inspection and self-building.
+
+### Author & License
+- Author: **[Ascent0117](https://github.com/Ascent0117)**
+- License: Distributed under the [MIT License](./LICENSE).
