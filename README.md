@@ -1,6 +1,6 @@
 # Wallpaper++
 
-[中文](#简介) | [English](#overview)
+[中文](#简介) | [English](#overview) | [🌐 官方网站 / Website](https://wallpaper-plus-plus.pages.dev)
 
 ---
 
@@ -18,7 +18,7 @@
 ### 安装步骤
 
 #### 方式一：直接下载发布版（推荐）
-前往本仓库的 **Releases** 页面下载任一版本（Windows 10 / 11 x64）：
+前往 [Wallpaper++ 官方网站](https://wallpaper-plus-plus.pages.dev) 或本仓库的 **Releases** 页面下载任一版本（Windows 10 / 11 x64）：
 - **安装版（推荐日常秒开）**：`Wallpaper++-1.0.0-Setup.exe` — 支持自定义安装路径并自动创建桌面/开始菜单快捷方式。
 - **便携版（免安装单文件）**：`Wallpaper++-1.0.0-Portable.exe` — 拷贝即用。
 
@@ -111,7 +111,7 @@ Wallpaper++/
 ### Installation
 
 #### Option 1: Prebuilt Binaries (Recommended)
-Download from the repository **Releases** page (Windows 10 / 11 x64):
+Download from the [Official Website](https://wallpaper-plus-plus.pages.dev) or the repository **Releases** page (Windows 10 / 11 x64):
 - **Installer (Instant Launch)**: `Wallpaper++-1.0.0-Setup.exe` — customizable install directory with Desktop & Start Menu shortcuts.
 - **Portable**: `Wallpaper++-1.0.0-Portable.exe` — single standalone executable.
 
