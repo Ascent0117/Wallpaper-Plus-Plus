@@ -6,20 +6,41 @@ import { spawn } from 'node:child_process';
 import { app, net, Notification, shell } from 'electron';
 import { UpdateState } from './types';
 
-const UPDATE_MANIFEST_URL = 'https://wallpaper-plus-plus.pages.dev/version.json';
+const REPO_OWNER = 'Ascent0117';
+const REPO_NAME = 'Wallpaper-Plus-Plus';
+const GITHUB_LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
+const GITHUB_LATEST_WEB = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
 const PERIODIC_CHECK_MS = 4 * 60 * 60 * 1000; // 4 hours
 
-interface RemoteVersionManifest {
+interface ResolvedRelease {
   version: string;
-  releaseDate?: string;
   releaseNotes?: string;
   setupUrl?: string;
   portableUrl?: string;
-  releasePageUrl?: string;
+  releasePageUrl: string;
   sha256?: {
     setup?: string;
     portable?: string;
   };
+}
+
+interface GitHubAsset {
+  name?: string;
+  browser_download_url?: string;
+  digest?: string; // GitHub native format: "sha256:<64-hex>"
+}
+
+interface GitHubReleaseResponse {
+  tag_name?: string;
+  body?: string;
+  html_url?: string;
+  assets?: GitHubAsset[];
+}
+
+function parseSha256Digest(digest?: string): string | undefined {
+  if (!digest || typeof digest !== 'string') return undefined;
+  const m = /^sha256:([a-fA-F0-9]{64})$/.exec(digest.trim());
+  return m ? m[1].toLowerCase() : undefined;
 }
 
 export function compareVersions(a: string, b: string): number {
@@ -37,7 +58,7 @@ export function compareVersions(a: string, b: string): number {
 
 export class AppUpdater {
   private state: UpdateState;
-  private manifest: RemoteVersionManifest | null = null;
+  private release: ResolvedRelease | null = null;
   private listeners = new Set<(state: UpdateState) => void>();
   private notifiedVersion: string | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -86,7 +107,6 @@ export class AppUpdater {
 
   public startAutoCheckSchedule(): void {
     if (this.timer) clearInterval(this.timer);
-    // Initial background check 6s after startup so boot stays instantaneous
     setTimeout(() => {
       void this.checkForUpdates({ background: true });
     }, 6000);
@@ -102,8 +122,95 @@ export class AppUpdater {
     }
   }
 
+  /**
+   * 100% Pure GitHub update check (decoupled from website domain):
+   * 1) Primary: GitHub Releases Latest API (returns tag, notes, assets, and native sha256 digest)
+   * 2) Fallback: GitHub /releases/latest redirect (zero API rate-limit!)
+   */
+  private async fetchLatestReleaseFromGitHub(): Promise<ResolvedRelease> {
+    // 1. Try GitHub Releases API first
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      const res = await net.fetch(GITHUB_LATEST_API, {
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': `Wallpaper++/${app.getVersion()}`,
+          'Cache-Control': 'no-cache',
+        },
+      });
+      clearTimeout(timeout);
+
+      if (res.ok) {
+        const data = (await res.json()) as GitHubReleaseResponse;
+        const rawTag = (data.tag_name || '').trim();
+        const ver = rawTag.replace(/^v/i, '');
+        if (ver) {
+          const assets = Array.isArray(data.assets) ? data.assets : [];
+          const setupAsset = assets.find((a) => /setup\.exe$/i.test(a.name || ''));
+          const portableAsset = assets.find((a) => /portable\.exe$/i.test(a.name || ''));
+          const firstLineNote = (data.body || '')
+            .split(/\r?\n/)
+            .map((l) => l.replace(/^[#*\-\s]+/, '').trim())
+            .find((l) => l.length > 0 && !/^更新内容/i.test(l));
+
+          return {
+            version: ver,
+            releaseNotes: firstLineNote || undefined,
+            setupUrl: setupAsset?.browser_download_url,
+            portableUrl: portableAsset?.browser_download_url,
+            releasePageUrl: data.html_url || GITHUB_LATEST_WEB,
+            sha256: {
+              setup: parseSha256Digest(setupAsset?.digest),
+              portable: parseSha256Digest(portableAsset?.digest),
+            },
+          };
+        }
+      }
+    } catch {
+      // Fall through to rate-limit-free GitHub web redirect
+    }
+
+    // 2. Fallback: follow https://github.com/<owner>/<repo>/releases/latest redirect (no API rate limit)
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    const res = await net.fetch(GITHUB_LATEST_WEB, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': `Wallpaper++/${app.getVersion()}`,
+      },
+    });
+    clearTimeout(timeout);
+
+    if (!res.ok) {
+      throw new Error(`GitHub HTTP ${res.status}`);
+    }
+
+    const match = /\/releases\/tag\/(v?[0-9]+(?:\.[0-9]+)*)/i.exec(res.url || '');
+    if (!match) {
+      throw new Error('Unable to resolve latest GitHub release tag');
+    }
+
+    const tag = match[1];
+    const ver = tag.replace(/^v/i, '');
+    const baseDl = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${tag}`;
+    return {
+      version: ver,
+      setupUrl: `${baseDl}/Wallpaper++-${ver}-Setup.exe`,
+      portableUrl: `${baseDl}/Wallpaper++-${ver}-Portable.exe`,
+      releasePageUrl: res.url || GITHUB_LATEST_WEB,
+    };
+  }
+
   public async checkForUpdates(opts?: { background?: boolean }): Promise<UpdateState> {
-    if (this.state.status === 'checking' || this.state.status === 'downloading' || this.state.status === 'installing') {
+    if (
+      this.state.status === 'checking' ||
+      this.state.status === 'downloading' ||
+      this.state.status === 'installing'
+    ) {
       return this.getState();
     }
 
@@ -113,25 +220,9 @@ export class AppUpdater {
     }
 
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 12000);
-      const url = `${UPDATE_MANIFEST_URL}?t=${Date.now()}`;
-      const res = await net.fetch(url, {
-        signal: controller.signal,
-        headers: { 'Cache-Control': 'no-cache' },
-      });
-      clearTimeout(timeout);
+      const data = await this.fetchLatestReleaseFromGitHub();
+      this.release = data;
 
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      const data = (await res.json()) as RemoteVersionManifest;
-      if (!data || typeof data.version !== 'string' || !data.version.trim()) {
-        throw new Error('Invalid version manifest');
-      }
-
-      this.manifest = data;
       const latest = data.version.replace(/^v/i, '').trim();
       const current = app.getVersion().replace(/^v/i, '').trim();
 
@@ -146,7 +237,6 @@ export class AppUpdater {
         });
 
         if (this.getAutoUpdate()) {
-          // Auto-update enabled: download & silently update without user intervention
           void this.downloadAndInstall();
         } else if (this.notifiedVersion !== latest) {
           this.notifiedVersion = latest;
@@ -179,8 +269,12 @@ export class AppUpdater {
       ? `Wallpaper++ v${latestVersion} 新版本可用`
       : `Wallpaper++ v${latestVersion} Available`;
     const body = isZh
-      ? (releaseNotes ? `${releaseNotes}\n点击立即静默更新` : '点击通知即可立即静默更新软件')
-      : (releaseNotes ? `${releaseNotes}\nClick to silently update now` : 'Click to silently update now');
+      ? releaseNotes
+        ? `${releaseNotes}\n点击立即静默更新`
+        : '点击通知即可立即静默更新软件'
+      : releaseNotes
+      ? `${releaseNotes}\nClick to silently update now`
+      : 'Click to silently update now';
 
     const iconPath = this.getIconPath();
     const notif = new Notification({
@@ -200,34 +294,29 @@ export class AppUpdater {
       return { ok: true };
     }
 
-    if (!this.manifest) {
+    if (!this.release) {
       await this.checkForUpdates({ background: false });
     }
-    if (!this.manifest) {
-      return { ok: false, error: 'No update manifest available' };
+    if (!this.release) {
+      return { ok: false, error: 'No release information available' };
     }
 
     const portableExe = process.env.PORTABLE_EXECUTABLE_FILE || '';
     const isPortable = Boolean(portableExe && fs.existsSync(portableExe));
     const downloadUrl = isPortable
-      ? this.manifest.portableUrl || this.manifest.setupUrl
-      : this.manifest.setupUrl || this.manifest.portableUrl;
+      ? this.release.portableUrl || this.release.setupUrl
+      : this.release.setupUrl || this.release.portableUrl;
     const expectedSha256 = isPortable
-      ? this.manifest.sha256?.portable
-      : this.manifest.sha256?.setup;
+      ? this.release.sha256?.portable
+      : this.release.sha256?.setup;
 
     if (!downloadUrl) {
-      if (this.manifest.releasePageUrl) {
-        void shell.openExternal(this.manifest.releasePageUrl);
-      }
+      void shell.openExternal(this.release.releasePageUrl);
       return { ok: false, error: 'Missing download URL' };
     }
 
-    // In unpackaged dev mode, never overwrite electron.exe; open release page instead
     if (!app.isPackaged) {
-      if (this.manifest.releasePageUrl) {
-        void shell.openExternal(this.manifest.releasePageUrl);
-      }
+      void shell.openExternal(this.release.releasePageUrl);
       this.setState({ status: 'available', progress: 0 });
       return { ok: false, error: 'Silent update is only available in packaged builds' };
     }
@@ -236,11 +325,14 @@ export class AppUpdater {
 
     const tmpFile = path.join(
       os.tmpdir(),
-      `Wallpaper++-Update-${this.manifest.version.replace(/[^0-9A-Za-z.-]/g, '')}-${Date.now()}.exe`
+      `Wallpaper++-Update-${this.release.version.replace(/[^0-9A-Za-z.-]/g, '')}-${Date.now()}.exe`
     );
 
     try {
-      const res = await net.fetch(downloadUrl, { redirect: 'follow' });
+      const res = await net.fetch(downloadUrl, {
+        redirect: 'follow',
+        headers: { 'User-Agent': `Wallpaper++/${app.getVersion()}` },
+      });
       if (!res.ok || !res.body) {
         throw new Error(`Download failed: HTTP ${res.status}`);
       }
@@ -306,10 +398,6 @@ export class AppUpdater {
     }
   }
 
-  /**
-   * Portable silent self-replace: waits for current process to exit, atomically
-   * replaces the portable .exe in place, and relaunches it with zero installer UI.
-   */
   private launchPortableSilentSwap(downloadedExe: string, targetExe: string): void {
     const psScriptPath = path.join(os.tmpdir(), `wpp-swap-${Date.now()}.ps1`);
     const esc = (p: string) => p.replace(/'/g, "''");
@@ -343,10 +431,6 @@ export class AppUpdater {
     child.unref();
   }
 
-  /**
-   * NSIS installed silent upgrade: invokes the downloaded NSIS package with `/S`
-   * (zero wizard UI) after current app exits, then relaunches the upgraded app.
-   */
   private launchNsisSilentUpgrade(setupExe: string): void {
     const appExe = process.execPath;
     const psScriptPath = path.join(os.tmpdir(), `wpp-upgrade-${Date.now()}.ps1`);
