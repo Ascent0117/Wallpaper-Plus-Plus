@@ -1,0 +1,836 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { TitleBar, AppRoute } from './components/TitleBar';
+import { LockScreen } from './components/LockScreen';
+import { OnboardingView } from './components/OnboardingView';
+import { PasscodeModal, PasscodeModalPurpose } from './components/PasscodeModal';
+import { MediaDetailsModal } from './components/MediaDetailsModal';
+import { HomePage } from './pages/HomePage';
+import { PlayerPage } from './pages/PlayerPage';
+import { ThemePage } from './pages/ThemePage';
+import { getMessages, resolveLocale, Locale } from './i18n/strings';
+import { applyThemeCssVars, runRadialThemeTransition } from './theme/applyTheme';
+import {
+  AppearanceMode,
+  AppSettings,
+  AutoStartState,
+  ContentFilter,
+  DesktopControlConfig,
+  DesktopVisibilityState,
+  LockMode,
+  LockStatus,
+  LockTrigger,
+  MaterialLevel,
+  MaterialMode,
+  MediaDetails,
+  MediaItem,
+  MediaKind,
+  PresetId,
+  ScanResult,
+  SettingsTab,
+  SortBy,
+  SortOrder,
+  StartupMode,
+} from './types';
+
+const DEFAULT_SETTINGS: AppSettings = {
+  appearanceMode: 'system',
+  presetId: 'azure',
+  materialMode: 'blur',
+  materialLevel: 'medium',
+  customFolders: [],
+  loopMode: 'single',
+  playbackRate: 1,
+  volume: 0.85,
+  muted: false,
+  contentFilter: 'all',
+  closeToTray: true,
+  onboardingCompleted: false,
+  lockTrigger: 'app',
+  sortBy: 'recent',
+  sortOrder: 'asc',
+  recentViews: {},
+  desktopControl: {
+    triggerDesktopDblClick: true,
+    triggerCtrlDblTap: true,
+    linkDesktopIcons: true,
+    linkTaskbar: true,
+    hotkey: '',
+  },
+};
+
+function matchesContentFilter(item: MediaItem, filter: ContentFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'adult') return item.isAdult;
+  return !item.isAdult;
+}
+
+export const App: React.FC = () => {
+  const [route, setRoute] = useState<AppRoute>('home');
+  const [activeTab, setActiveTab] = useState<MediaKind>('video');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [playerQueue, setPlayerQueue] = useState<MediaItem[]>([]);
+  const [playerIndex, setPlayerIndex] = useState(0);
+
+  // Multi-select state on Home
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+
+  // Details modal & Toast state
+  const [detailsItem, setDetailsItem] = useState<MediaItem | null>(null);
+  const [detailsData, setDetailsData] = useState<MediaDetails | null>(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [toastText, setToastText] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const [locale, setLocale] = useState<Locale>(() => resolveLocale());
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
+  settingsRef.current = settings;
+
+  const [autoStartState, setAutoStartState] = useState<AutoStartState>({
+    mode: 'off',
+    silentStart: false,
+  });
+  const [desktopVisibility, setDesktopVisibility] = useState<DesktopVisibilityState>({
+    desktopHidden: false,
+    taskbarHidden: false,
+  });
+  const [lockStatus, setLockStatus] = useState<LockStatus>({ enabled: false, mode: 'pin' });
+  const [isLocked, setIsLocked] = useState<boolean>(false);
+  const [bootReady, setBootReady] = useState<boolean>(false);
+  const [passcodeModal, setPasscodeModal] = useState<{
+    purpose: PasscodeModalPurpose;
+    targetMode?: LockMode;
+  } | null>(null);
+  const [isMaximized, setIsMaximized] = useState(false);
+
+  const [scanResult, setScanResult] = useState<ScanResult>({
+    videos: [],
+    images: [],
+    workshopPaths: [],
+    customFolders: [],
+    scannedAt: 0,
+  });
+  const [isScanning, setIsScanning] = useState(false);
+
+  const messages = useMemo(() => getMessages(locale), [locale]);
+
+  const showToast = useCallback((text: string, ms = 1800) => {
+    setToastText(text);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastText(null);
+      toastTimerRef.current = null;
+    }, ms);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Reset multi-select when changing tab or leaving home
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }, [activeTab, route]);
+
+  const isDark = useMemo(() => {
+    if (settings.appearanceMode === 'dark') return true;
+    if (settings.appearanceMode === 'light') return false;
+    return systemDark;
+  }, [settings.appearanceMode, systemDark]);
+
+  const syncVisualTheme = useCallback(
+    (nextSettings: AppSettings, nextSystemDark: boolean) => {
+      const dark =
+        nextSettings.appearanceMode === 'dark'
+          ? true
+          : nextSettings.appearanceMode === 'light'
+          ? false
+          : nextSystemDark;
+
+      const bgRgb = applyThemeCssVars({
+        presetId: nextSettings.presetId,
+        isDark: dark,
+        materialMode: nextSettings.materialMode,
+        materialLevel: nextSettings.materialLevel,
+      });
+
+      window.wpp?.applyMaterial({
+        mode: nextSettings.materialMode,
+        level: nextSettings.materialLevel,
+        isDark: dark,
+        tintRgb: bgRgb,
+      });
+    },
+    []
+  );
+
+  const scanMedia = useCallback(async () => {
+    if (!window.wpp) return;
+    setIsScanning(true);
+    try {
+      const res = await window.wpp.scanMedia();
+      setScanResult(res);
+    } finally {
+      setTimeout(() => setIsScanning(false), 320);
+    }
+  }, []);
+
+  // Initial bootstrap
+  useEffect(() => {
+    let cleanupTheme: (() => void) | undefined;
+    let cleanupMax: (() => void) | undefined;
+    let cleanupDesktop: (() => void) | undefined;
+
+    const init = async () => {
+      if (!window.wpp) {
+        syncVisualTheme(DEFAULT_SETTINGS, systemDark);
+        setBootReady(true);
+        return;
+      }
+
+      const [
+        rawLocale,
+        sysTheme,
+        savedSettings,
+        savedAutoStart,
+        savedLock,
+        savedDesktopVis,
+        maxState,
+      ] = await Promise.all([
+        window.wpp.getLocale(),
+        window.wpp.getSystemTheme(),
+        window.wpp.getSettings(),
+        window.wpp.getAutoStart(),
+        window.wpp.getLockStatus(),
+        window.wpp.getDesktopVisibility(),
+        window.wpp.isMaximized(),
+      ]);
+
+      const mergedSettings: AppSettings = {
+        ...DEFAULT_SETTINGS,
+        ...savedSettings,
+        recentViews: savedSettings?.recentViews || {},
+        desktopControl: {
+          ...DEFAULT_SETTINGS.desktopControl,
+          ...(savedSettings?.desktopControl || {}),
+        },
+      };
+      settingsRef.current = mergedSettings;
+      setLocale(resolveLocale(rawLocale));
+      setSystemDark(sysTheme.isDark);
+      setSettings(mergedSettings);
+      setAutoStartState(savedAutoStart);
+      setLockStatus(savedLock);
+      // Respect lockTrigger ('window' vs 'app') tracked by main process sessionUnlocked
+      setIsLocked(Boolean(savedLock.enabled && !savedLock.unlocked));
+      setDesktopVisibility(savedDesktopVis);
+      setIsMaximized(maxState);
+      syncVisualTheme(mergedSettings, sysTheme.isDark);
+      setBootReady(true);
+
+      cleanupTheme = window.wpp.onSystemThemeChanged(({ isDark: nextDark }) => {
+        setSystemDark(nextDark);
+      });
+      cleanupMax = window.wpp.onMaximizeChanged((val) => {
+        setIsMaximized(val);
+      });
+      cleanupDesktop = window.wpp.onDesktopVisibilityChanged((vis) => {
+        setDesktopVisibility(vis);
+      });
+
+      await scanMedia();
+    };
+
+    init();
+
+    return () => {
+      cleanupTheme?.();
+      cleanupMax?.();
+      cleanupDesktop?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    syncVisualTheme(settings, systemDark);
+  }, [settings, systemDark, syncVisualTheme]);
+
+  const updateSettings = useCallback(
+    (partial: Partial<AppSettings>, radialOrigin?: { x: number; y: number }) => {
+      const next: AppSettings = {
+        ...settingsRef.current,
+        ...partial,
+        recentViews: partial.recentViews ?? settingsRef.current.recentViews,
+        desktopControl: {
+          ...settingsRef.current.desktopControl,
+          ...(partial.desktopControl || {}),
+        },
+      };
+      settingsRef.current = next;
+      window.wpp?.updateSettings(partial);
+
+      if (radialOrigin) {
+        runRadialThemeTransition(radialOrigin, () => {
+          flushSync(() => {
+            setSettings(next);
+          });
+          syncVisualTheme(next, systemDark);
+        });
+      } else {
+        setSettings(next);
+        syncVisualTheme(next, systemDark);
+      }
+    },
+    [systemDark, syncVisualTheme]
+  );
+
+  const handleAppearanceChange = (mode: AppearanceMode, origin?: { x: number; y: number }) => {
+    const prevDark =
+      settingsRef.current.appearanceMode === 'dark'
+        ? true
+        : settingsRef.current.appearanceMode === 'light'
+        ? false
+        : systemDark;
+    const nextDark = mode === 'dark' ? true : mode === 'light' ? false : systemDark;
+    updateSettings({ appearanceMode: mode }, prevDark !== nextDark ? origin : undefined);
+  };
+
+  const handlePresetChange = (presetId: PresetId, origin?: { x: number; y: number }) => {
+    if (presetId === settingsRef.current.presetId) return;
+    updateSettings({ presetId }, origin);
+  };
+
+  const handleMaterialModeChange = (materialMode: MaterialMode) => {
+    updateSettings({ materialMode });
+  };
+
+  const handleMaterialLevelChange = (materialLevel: MaterialLevel) => {
+    updateSettings({ materialLevel });
+  };
+
+  const applyAutoStartState = async (next: AutoStartState) => {
+    const normalized: AutoStartState = {
+      mode: next.mode,
+      silentStart: next.mode === 'off' ? false : next.silentStart,
+    };
+    setAutoStartState(normalized);
+    if (window.wpp) {
+      const actual = await window.wpp.setAutoStart(normalized);
+      setAutoStartState(actual);
+    }
+  };
+
+  // Silent Start defaults ON whenever enabling Auto Start from 'off', and turns off when Auto Start is disabled
+  const handleStartupModeChange = (mode: StartupMode) => {
+    const nextSilent =
+      mode === 'off'
+        ? false
+        : autoStartState.mode === 'off'
+        ? true
+        : autoStartState.silentStart;
+    applyAutoStartState({ mode, silentStart: nextSilent });
+  };
+
+  const handleSilentStartChange = (enabled: boolean) => {
+    if (autoStartState.mode === 'off') return;
+    applyAutoStartState({
+      mode: autoStartState.mode,
+      silentStart: enabled,
+    });
+  };
+
+  const handleDesktopHiddenChange = async (hide: boolean) => {
+    setDesktopVisibility((prev) => ({ ...prev, desktopHidden: hide }));
+    if (window.wpp) {
+      const next = await window.wpp.setDesktopHidden(hide);
+      setDesktopVisibility(next);
+    }
+  };
+
+  const handleTaskbarHiddenChange = async (hide: boolean) => {
+    setDesktopVisibility((prev) => ({ ...prev, taskbarHidden: hide }));
+    if (window.wpp) {
+      const next = await window.wpp.setTaskbarHidden(hide);
+      setDesktopVisibility(next);
+    }
+  };
+
+  const handleDesktopControlChange = (partial: Partial<DesktopControlConfig>) => {
+    updateSettings({
+      desktopControl: {
+        ...settingsRef.current.desktopControl,
+        ...partial,
+      },
+    });
+  };
+
+  const handleDesktopHotkeyChange = async (
+    accelerator: string
+  ): Promise<{ ok: boolean; hotkey: string; conflict?: boolean }> => {
+    if (!window.wpp) {
+      handleDesktopControlChange({ hotkey: accelerator });
+      return { ok: true, hotkey: accelerator };
+    }
+    const res = await window.wpp.setDesktopHotkey(accelerator);
+    const nextSettings: AppSettings = {
+      ...settingsRef.current,
+      desktopControl: {
+        ...settingsRef.current.desktopControl,
+        hotkey: res.hotkey,
+      },
+    };
+    settingsRef.current = nextSettings;
+    setSettings(nextSettings);
+    return res;
+  };
+
+  const handleCompleteOnboarding = () => {
+    updateSettings({ onboardingCompleted: true });
+    setRoute('home');
+  };
+
+  const handlePasscodeModeSelect = (next: 'off' | LockMode) => {
+    if (next === 'off') {
+      if (lockStatus.enabled) {
+        setPasscodeModal({ purpose: 'disable' });
+      }
+      return;
+    }
+    if (!lockStatus.enabled) {
+      setPasscodeModal({ purpose: 'setup', targetMode: next });
+    } else if (next !== lockStatus.mode) {
+      setPasscodeModal({ purpose: 'change', targetMode: next });
+    }
+  };
+
+  const handleVerifySecret = async (secret: string): Promise<boolean> => {
+    if (!window.wpp) return true;
+    return window.wpp.verifyLock(secret);
+  };
+
+  const handleSaveNewSecret = async (mode: LockMode, secret: string): Promise<void> => {
+    if (!window.wpp) {
+      setLockStatus({ enabled: true, mode, unlocked: true });
+      return;
+    }
+    const nextStatus = await window.wpp.setLock({ mode, secret });
+    setLockStatus(nextStatus);
+  };
+
+  const handleDisableSecret = async (secret: string): Promise<boolean> => {
+    if (!window.wpp) {
+      setLockStatus({ enabled: false, mode: 'pin', unlocked: true });
+      return true;
+    }
+    const res = await window.wpp.clearLock(secret);
+    if (res.ok) {
+      setLockStatus(res.status);
+    }
+    return res.ok;
+  };
+
+  const handleAddFolder = async () => {
+    if (!window.wpp) return;
+    const res = await window.wpp.addFolder();
+    if (res) {
+      setScanResult(res);
+      setSettings((prev) => ({ ...prev, customFolders: res.customFolders }));
+    }
+  };
+
+  const handleRemoveFolder = async (folder: string) => {
+    if (!window.wpp) return;
+    const res = await window.wpp.removeFolder(folder);
+    setScanResult(res);
+    setSettings((prev) => ({ ...prev, customFolders: res.customFolders }));
+  };
+
+  const recordItemView = useCallback((item: MediaItem | undefined) => {
+    if (!item) return;
+    const now = Date.now();
+    const nextRecent = { ...(settingsRef.current.recentViews || {}), [item.id]: now };
+    settingsRef.current = { ...settingsRef.current, recentViews: nextRecent };
+    setSettings((prev) => ({
+      ...prev,
+      recentViews: { ...(prev.recentViews || {}), [item.id]: now },
+    }));
+    window.wpp?.recordMediaView(item.id);
+  }, []);
+
+  const rawTabItems = activeTab === 'video' ? scanResult.videos : scanResult.images;
+  const activeItems: MediaItem[] = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = rawTabItems.filter((item) => {
+      if (!matchesContentFilter(item, settings.contentFilter)) return false;
+      if (q && !item.title.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const isAsc = settings.sortOrder === 'asc';
+    const collatorLocale = locale === 'zh' ? 'zh-CN' : 'en';
+    const rv = settings.recentViews || {};
+    const cmpNameAsc = (a: MediaItem, b: MediaItem) =>
+      a.title.localeCompare(b.title, collatorLocale, {
+        numeric: true,
+        sensitivity: 'base',
+      });
+
+    return [...filtered].sort((a, b) => {
+      if (settings.sortBy === 'recent') {
+        const ra = rv[a.id] ?? 0;
+        const rb = rv[b.id] ?? 0;
+        const aPlayed = ra > 0;
+        const bPlayed = rb > 0;
+        if (aPlayed && !bPlayed) return -1;
+        if (!aPlayed && bPlayed) return 1;
+        if (aPlayed && bPlayed) {
+          // 正序(asc): 最近播放的排最前; 倒序(desc): 最早播放的排最前
+          return isAsc ? rb - ra : ra - rb;
+        }
+        // 未播放项按文件名称排列（正序 A→Z，倒序 Z→A）
+        return isAsc ? cmpNameAsc(a, b) : cmpNameAsc(b, a);
+      }
+
+      if (settings.sortBy === 'name') {
+        // 正序(asc): A→Z; 倒序(desc): Z→A
+        return isAsc ? cmpNameAsc(a, b) : cmpNameAsc(b, a);
+      }
+
+      // 文件日期: 正序(asc): 最新在前; 倒序(desc): 最早在前
+      return isAsc ? b.mtimeMs - a.mtimeMs : a.mtimeMs - b.mtimeMs;
+    });
+  }, [
+    locale,
+    rawTabItems,
+    searchQuery,
+    settings.contentFilter,
+    settings.recentViews,
+    settings.sortBy,
+    settings.sortOrder,
+  ]);
+
+  const allSelected =
+    activeItems.length > 0 && activeItems.every((item) => selectedIds.has(item.id));
+
+  const handleSelectionChange = useCallback((nextIds: Set<string>, active: boolean) => {
+    setSelectedIds(nextIds);
+    setSelectionMode(active);
+  }, []);
+
+  const handleToggleSelectAll = useCallback(() => {
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(activeItems.map((i) => i.id)));
+      setSelectionMode(true);
+    }
+  }, [activeItems, allSelected]);
+
+  const handleExportSelected = useCallback(async () => {
+    if (!window.wpp || selectedIds.size === 0) return;
+    const paths = activeItems
+      .filter((i) => selectedIds.has(i.id))
+      .map((i) => i.filePath);
+    if (paths.length === 0) return;
+    const res = await window.wpp.exportMediaBatch(paths);
+    if (res.ok) {
+      showToast(
+        `${messages.exportedPrefix} ${res.count}${
+          messages.selectedSuffix ? ` ${messages.selectedSuffix}` : ''
+        }`
+      );
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+    }
+  }, [activeItems, messages.exportedPrefix, messages.selectedSuffix, selectedIds, showToast]);
+
+  const handleOpenDetails = useCallback(async (item: MediaItem) => {
+    setDetailsItem(item);
+    setDetailsData(null);
+    if (!window.wpp) return;
+    setDetailsLoading(true);
+    try {
+      const data = await window.wpp.getMediaDetails({
+        filePath: item.filePath,
+        folderPath: item.folderPath,
+        workshopId: item.workshopId,
+      });
+      setDetailsData(data);
+    } finally {
+      setDetailsLoading(false);
+    }
+  }, []);
+
+  const handleSaveAs = useCallback(
+    async (item: MediaItem) => {
+      if (!window.wpp) return;
+      const res = await window.wpp.saveMediaAs({
+        filePath: item.filePath,
+        defaultName: item.title,
+      });
+      if (res.ok) {
+        showToast(messages.savedSuccess);
+      }
+    },
+    [messages.savedSuccess, showToast]
+  );
+
+  const handleOpenExplorer = useCallback((item: MediaItem) => {
+    window.wpp?.openInExplorer(item.filePath);
+  }, []);
+
+  const handleOpenSteam = useCallback((item: MediaItem) => {
+    if (item.workshopId) {
+      window.wpp?.openInSteam(item.workshopId);
+    }
+  }, []);
+
+  const handleApplyWallpaperEngine = useCallback(
+    async (item: MediaItem) => {
+      if (!window.wpp) return;
+      const res = await window.wpp.applyInWallpaperEngine({
+        folderPath: item.folderPath,
+        filePath: item.filePath,
+      });
+      if (res.ok) {
+        showToast(messages.appliedInWe);
+      } else {
+        showToast(messages.weNotInstalled);
+      }
+    },
+    [messages.appliedInWe, messages.weNotInstalled, showToast]
+  );
+
+  const effectivePlayerItems = playerQueue.length > 0 ? playerQueue : activeItems;
+  const safePlayerIndex =
+    effectivePlayerItems.length > 0 ? Math.min(playerIndex, effectivePlayerItems.length - 1) : 0;
+  const currentPlayerItem = effectivePlayerItems[safePlayerIndex];
+
+  const workshopCount = useMemo(() => {
+    const v = scanResult.videos.filter((i) => i.source === 'workshop').length;
+    const img = scanResult.images.filter((i) => i.source === 'workshop').length;
+    return v + img;
+  }, [scanResult.images, scanResult.videos]);
+
+  const showOnboarding = bootReady && !isLocked && !settings.onboardingCompleted;
+
+  return (
+    <div
+      className={`app-shell${isMaximized ? ' is-maximized' : ''}${
+        route === 'player' && !isLocked && !showOnboarding ? ' is-player-route' : ''
+      }`}
+    >
+      <div className="app-ambient" aria-hidden="true" />
+      <div className="drag-edge drag-edge--left" aria-hidden="true" />
+      <div className="drag-edge drag-edge--right" aria-hidden="true" />
+      <div className="drag-edge drag-edge--bottom" aria-hidden="true" />
+
+      <TitleBar
+        route={route}
+        isLocked={isLocked}
+        isOnboarding={showOnboarding}
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          setPlayerQueue([]);
+        }}
+        settingsTab={settingsTab}
+        onSettingsTabChange={setSettingsTab}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        sortBy={settings.sortBy}
+        sortOrder={settings.sortOrder}
+        onSortByChange={(sortBy: SortBy) => updateSettings({ sortBy })}
+        onSortOrderChange={(sortOrder: SortOrder) => updateSettings({ sortOrder })}
+        contentFilter={settings.contentFilter}
+        onContentFilterChange={(contentFilter: ContentFilter) => {
+          setPlayerIndex(0);
+          setPlayerQueue([]);
+          updateSettings({ contentFilter });
+        }}
+        selectionMode={selectionMode}
+        allSelected={allSelected}
+        onToggleSelectAll={handleToggleSelectAll}
+        onOpenTheme={() => setRoute('theme')}
+        onBack={() => {
+          setRoute('home');
+          setPlayerQueue([]);
+        }}
+        onRefresh={scanMedia}
+        isScanning={isScanning}
+        playerTitle={currentPlayerItem?.title}
+        isMaximized={isMaximized}
+        messages={messages}
+      />
+
+      {!bootReady ? null : isLocked ? (
+        <LockScreen
+          mode={lockStatus.mode}
+          messages={messages}
+          onVerify={handleVerifySecret}
+          onUnlocked={() => setIsLocked(false)}
+        />
+      ) : showOnboarding ? (
+        <OnboardingView
+          settings={settings}
+          isDark={isDark}
+          desktopVisibility={desktopVisibility}
+          lockStatus={lockStatus}
+          workshopCount={workshopCount}
+          messages={messages}
+          onAppearanceChange={handleAppearanceChange}
+          onPresetChange={handlePresetChange}
+          onMaterialModeChange={handleMaterialModeChange}
+          onMaterialLevelChange={handleMaterialLevelChange}
+          onContentFilterChange={(contentFilter) => {
+            setPlayerIndex(0);
+            updateSettings({ contentFilter });
+          }}
+          onAddFolder={handleAddFolder}
+          onRemoveFolder={handleRemoveFolder}
+          onDesktopHotkeyChange={handleDesktopHotkeyChange}
+          onEnableScheduledAutoStart={() =>
+            applyAutoStartState({ mode: 'scheduled', silentStart: true })
+          }
+          onOpenPasscodeSetup={() =>
+            setPasscodeModal({ purpose: lockStatus.enabled ? 'change' : 'setup' })
+          }
+          onComplete={handleCompleteOnboarding}
+        />
+      ) : route === 'player' ? (
+        <PlayerPage
+          items={effectivePlayerItems}
+          currentIndex={safePlayerIndex}
+          onIndexChange={(nextIdx) => {
+            setPlayerIndex(nextIdx);
+            recordItemView(effectivePlayerItems[nextIdx]);
+          }}
+          onBack={() => {
+            setRoute('home');
+            setPlayerQueue([]);
+          }}
+          loopMode={settings.loopMode}
+          onLoopModeChange={(loopMode) => updateSettings({ loopMode })}
+          playbackRate={settings.playbackRate}
+          onPlaybackRateChange={(playbackRate) => updateSettings({ playbackRate })}
+          volume={settings.volume}
+          muted={settings.muted}
+          onVolumeChange={(volume, muted) => updateSettings({ volume, muted })}
+          messages={messages}
+        />
+      ) : (
+        <main className="scroll-area">
+          {route === 'home' ? (
+            <HomePage
+              activeTab={activeTab}
+              items={activeItems}
+              totalInTab={rawTabItems.length}
+              searchQuery={searchQuery}
+              selectionMode={selectionMode}
+              selectedIds={selectedIds}
+              onSelectionChange={handleSelectionChange}
+              onExportSelected={handleExportSelected}
+              onClearSearch={() => setSearchQuery('')}
+              onShowAllFilter={() => updateSettings({ contentFilter: 'all' })}
+              onSelect={(item) => {
+                // Snapshot current sorted list so recording recentView never shifts the playing video
+                const snapshot = [...activeItems];
+                const idx = snapshot.findIndex((i) => i.id === item.id);
+                setPlayerQueue(snapshot);
+                setPlayerIndex(idx >= 0 ? idx : 0);
+                recordItemView(item);
+                setRoute('player');
+              }}
+              onOpenDetails={handleOpenDetails}
+              onSaveAs={handleSaveAs}
+              onOpenExplorer={handleOpenExplorer}
+              onOpenSteam={handleOpenSteam}
+              onApplyWallpaperEngine={handleApplyWallpaperEngine}
+              onAddFolder={handleAddFolder}
+              onRefresh={scanMedia}
+              messages={messages}
+            />
+          ) : (
+            <ThemePage
+              activeTab={settingsTab}
+              settings={settings}
+              isDark={isDark}
+              autoStartState={autoStartState}
+              lockStatus={lockStatus}
+              desktopVisibility={desktopVisibility}
+              workshopCount={workshopCount}
+              messages={messages}
+              onAppearanceChange={handleAppearanceChange}
+              onPresetChange={handlePresetChange}
+              onMaterialModeChange={handleMaterialModeChange}
+              onMaterialLevelChange={handleMaterialLevelChange}
+              onStartupModeChange={handleStartupModeChange}
+              onSilentStartChange={handleSilentStartChange}
+              onCloseToTrayChange={(closeToTray) => updateSettings({ closeToTray })}
+              onPasscodeModeSelect={handlePasscodeModeSelect}
+              onPasscodeChangeClick={() =>
+                setPasscodeModal({ purpose: 'change', targetMode: lockStatus.mode })
+              }
+              onLockTriggerChange={(lockTrigger: LockTrigger) => updateSettings({ lockTrigger })}
+              onContentFilterChange={(contentFilter) => {
+                setPlayerIndex(0);
+                updateSettings({ contentFilter });
+              }}
+              onDesktopHiddenChange={handleDesktopHiddenChange}
+              onTaskbarHiddenChange={handleTaskbarHiddenChange}
+              onDesktopControlChange={handleDesktopControlChange}
+              onDesktopHotkeyChange={handleDesktopHotkeyChange}
+              onAddFolder={handleAddFolder}
+              onRemoveFolder={handleRemoveFolder}
+              onRefresh={scanMedia}
+            />
+          )}
+        </main>
+      )}
+
+      {!isLocked && passcodeModal && (
+        <PasscodeModal
+          purpose={passcodeModal.purpose}
+          currentMode={lockStatus.mode}
+          targetMode={passcodeModal.targetMode}
+          messages={messages}
+          onVerifyCurrent={handleVerifySecret}
+          onSaveNew={handleSaveNewSecret}
+          onDisableConfirmed={handleDisableSecret}
+          onClose={() => setPasscodeModal(null)}
+        />
+      )}
+
+      {!isLocked && detailsItem && (
+        <MediaDetailsModal
+          item={detailsItem}
+          details={detailsData}
+          loading={detailsLoading}
+          messages={messages}
+          onSaveAs={() => handleSaveAs(detailsItem)}
+          onOpenExplorer={() => handleOpenExplorer(detailsItem)}
+          onOpenSteam={() => handleOpenSteam(detailsItem)}
+          onApplyWallpaperEngine={() => handleApplyWallpaperEngine(detailsItem)}
+          onClose={() => {
+            setDetailsItem(null);
+            setDetailsData(null);
+          }}
+        />
+      )}
+
+      {toastText && (
+        <div className="app-toast glass-floating" role="status" aria-live="polite">
+          {toastText}
+        </div>
+      )}
+    </div>
+  );
+};

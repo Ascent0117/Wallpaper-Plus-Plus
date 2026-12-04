@@ -1,0 +1,379 @@
+/* Password Lock Screen, PIN Pad, 9-Dot Pattern Pad & Search Bar */
+
+@keyframes wpp-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(8px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+.is-shaking {
+  animation: wpp-shake 360ms var(--ease-apple);
+}
+
+/* ==================== Expandable TitleBar Search Pill ==================== */
+.search-pill {
+  height: var(--size-32);
+  width: var(--size-32);
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  overflow: hidden;
+  transition:
+    width 240ms var(--ease-apple),
+    background-color 200ms var(--ease-apple),
+    border-color 200ms var(--ease-apple);
+}
+
+.search-pill.is-open {
+  width: clamp(128px, 15vw, 168px);
+  background: var(--pill-track);
+  border-color: var(--border-subtle);
+  padding-right: var(--space-4);
+}
+
+.search-pill.is-open:focus-within {
+  border-color: var(--accent);
+}
+
+.search-pill-trigger {
+  width: var(--size-32);
+  height: var(--size-32);
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background-color 180ms var(--ease-apple), color 180ms var(--ease-apple);
+}
+
+.search-pill:not(.is-open) .search-pill-trigger:hover {
+  background: var(--scrim-hover);
+  color: var(--text-primary);
+}
+
+.search-pill-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  font-size: 13px;
+  line-height: var(--lh-body);
+  color: var(--text-primary);
+  background: transparent;
+}
+
+.search-pill-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.search-pill-clear {
+  width: var(--size-24);
+  height: var(--size-24);
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.search-pill-clear:hover {
+  background: var(--scrim-hover);
+  color: var(--text-primary);
+}
+
+/* ==================== Lock Screen & Passcode Modal ==================== */
+.lock-screen {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-24);
+}
+
+.passcode-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-24);
+  background: rgba(8, 10, 16, 0.34);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.lock-card {
+  width: 344px;
+  max-width: 100%;
+  padding: var(--space-24);
+  border-radius: var(--radius-panel-outer);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.lock-card--modal {
+  height: 554px;
+}
+
+.lock-card-head {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* Smoothly fades & collapses mode switcher while fixed 554px card height optically recenters body */
+.lock-mode-slot {
+  height: 0;
+  margin-top: calc(var(--space-8) * -1);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+  transition:
+    height 260ms var(--ease-apple),
+    margin-top 260ms var(--ease-apple),
+    opacity 200ms var(--ease-apple),
+    transform 240ms var(--ease-apple);
+}
+
+.lock-mode-slot.is-visible {
+  height: var(--size-32);
+  margin-top: var(--space-4);
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+.lock-card-body {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lock-app-icon {
+  width: var(--size-48);
+  height: var(--size-48);
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 6px 16px rgba(15, 30, 80, 0.32));
+}
+
+.lock-title {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: var(--lh-section);
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.lock-feedback {
+  min-height: var(--lh-caption);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: var(--lh-caption);
+  color: #ff453a;
+}
+
+.lock-footer-actions {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: var(--space-8);
+}
+
+/* ==================== 6-Digit PIN Pad ==================== */
+.pin-pad {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-20);
+}
+
+.pin-dots {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  height: var(--size-24);
+}
+
+.pin-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  transition:
+    background-color 160ms var(--ease-apple),
+    border-color 160ms var(--ease-apple),
+    transform 200ms var(--ease-spring);
+}
+
+.pin-dot.is-filled {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.16);
+}
+
+.pin-dot.is-error {
+  background: #ff453a;
+  border-color: #ff453a;
+}
+
+.pin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 56px);
+  gap: var(--space-12);
+  justify-content: center;
+}
+
+.pin-key {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-pill);
+  background: var(--pill-track);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  transition:
+    background-color 150ms var(--ease-apple),
+    transform 160ms var(--ease-spring),
+    border-color 150ms var(--ease-apple);
+}
+
+.pin-key:hover {
+  background: var(--scrim-hover);
+  border-color: var(--border-strong);
+}
+
+.pin-key:active {
+  transform: scale(0.92);
+  background: var(--accent-soft);
+}
+
+.pin-key--muted {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border-color: transparent;
+}
+
+.pin-key--muted:hover {
+  background: var(--scrim-hover);
+  color: var(--text-primary);
+}
+
+/* ==================== 9-Dot Pattern Pad ==================== */
+.pattern-pad {
+  position: relative;
+  width: 224px;
+  height: 224px;
+  touch-action: none;
+  user-select: none;
+  cursor: default;
+}
+
+.pattern-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.pattern-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.88;
+}
+
+.pattern-line--error {
+  stroke: #ff453a;
+}
+
+.pattern-node-ring {
+  fill: var(--pill-track);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  transition: fill 150ms var(--ease-apple), stroke 150ms var(--ease-apple);
+}
+
+.pattern-node-ring.is-active {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+
+.pattern-node-ring.is-error {
+  fill: rgba(255, 69, 58, 0.22);
+  stroke: #ff453a;
+}
+
+.pattern-node-core {
+  fill: var(--text-tertiary);
+  transition: fill 150ms var(--ease-apple);
+}
+
+.pattern-node-core.is-active {
+  fill: var(--accent);
+}
+
+.pattern-node-core.is-error {
+  fill: #ff453a;
+}
+
+/* Settings Passcode row actions */
+.passcode-row-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.passcode-mode-badge {
+  height: var(--size-24);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+}

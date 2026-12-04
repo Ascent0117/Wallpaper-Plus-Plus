@@ -1,0 +1,695 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Download,
+  ExternalLink,
+  Film,
+  FolderOpen,
+  FolderPlus,
+  Image as ImageIcon,
+  Info,
+  MonitorPlay,
+  Play,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
+import { Card3D } from '../components/Card3D';
+import { Messages } from '../i18n/strings';
+import { MediaItem, MediaKind } from '../types';
+
+interface HomePageProps {
+  activeTab: MediaKind;
+  items: MediaItem[];
+  totalInTab: number;
+  searchQuery: string;
+  selectionMode: boolean;
+  selectedIds: Set<string>;
+  onSelectionChange: (nextIds: Set<string>, active: boolean) => void;
+  onExportSelected: () => void;
+  onClearSearch: () => void;
+  onShowAllFilter: () => void;
+  onSelect: (item: MediaItem) => void;
+  onOpenDetails: (item: MediaItem) => void;
+  onSaveAs: (item: MediaItem) => void;
+  onOpenExplorer: (item: MediaItem) => void;
+  onOpenSteam: (item: MediaItem) => void;
+  onApplyWallpaperEngine: (item: MediaItem) => void;
+  onAddFolder: () => void;
+  onRefresh: () => void;
+  messages: Messages;
+}
+
+const LONG_PRESS_SELECT_MS = 420;
+const DRAG_MOVE_CANCEL_PX = 8;
+
+/** Lazy-mounts <video preload="metadata"> only when card scrolls near viewport (saves RAM/CPU on low-end PCs) */
+const LazyVideoThumb: React.FC<{ src: string }> = React.memo(({ src }) => {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '220px 0px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  return (
+    <div ref={hostRef} className="media-thumb-lazy">
+      {inView && (
+        <video
+          className="media-thumb"
+          src={`${src}#t=0.5`}
+          preload="metadata"
+          muted
+          playsInline
+        />
+      )}
+    </div>
+  );
+});
+
+interface MediaCardItemProps {
+  item: MediaItem;
+  index: number;
+  selectionMode: boolean;
+  isSelected: boolean;
+  marqueeActive: boolean;
+  onCardClick: (item: MediaItem, index: number, e: React.MouseEvent) => void;
+  onCardLongPress: (item: MediaItem, index: number) => void;
+  onCardContextMenu: (item: MediaItem, e: React.MouseEvent) => void;
+}
+
+const MediaCardItem: React.FC<MediaCardItemProps> = React.memo(
+  ({
+    item,
+    index,
+    selectionMode,
+    isSelected,
+    marqueeActive,
+    onCardClick,
+    onCardLongPress,
+    onCardContextMenu,
+  }) => {
+    const longPressTimerRef = useRef<number | null>(null);
+    const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
+    const suppressClickRef = useRef(false);
+
+    const clearTimer = () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      pressOriginRef.current = null;
+    };
+
+    useEffect(() => clearTimer, []);
+
+    return (
+      <Card3D
+        maxTilt={7}
+        hoverScale={1.016}
+        glareOpacity={0.34}
+        disabled={marqueeActive}
+        data-card-id={item.id}
+        className={`media-card${isSelected ? ' is-selected' : ''}${
+          selectionMode ? ' is-selecting' : ''
+        }`}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || selectionMode) return;
+          pressOriginRef.current = { x: e.clientX, y: e.clientY };
+          suppressClickRef.current = false;
+          clearTimer();
+          pressOriginRef.current = { x: e.clientX, y: e.clientY };
+          longPressTimerRef.current = window.setTimeout(() => {
+            longPressTimerRef.current = null;
+            suppressClickRef.current = true;
+            onCardLongPress(item, index);
+          }, LONG_PRESS_SELECT_MS);
+        }}
+        onPointerMove={(e) => {
+          if (!pressOriginRef.current || longPressTimerRef.current === null) return;
+          const dx = e.clientX - pressOriginRef.current.x;
+          const dy = e.clientY - pressOriginRef.current.y;
+          if (Math.hypot(dx, dy) > DRAG_MOVE_CANCEL_PX) {
+            clearTimer();
+          }
+        }}
+        onPointerUp={clearTimer}
+        onPointerCancel={clearTimer}
+        onPointerLeave={clearTimer}
+        onClick={(e) => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          onCardClick(item, index, e);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          clearTimer();
+          onCardContextMenu(item, e);
+        }}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onCardClick(item, index, e as unknown as React.MouseEvent);
+          }
+        }}
+      >
+        <div className="media-thumb-wrap">
+          {item.kind === 'video' ? (
+            item.previewUrl ? (
+              <img
+                className="media-thumb"
+                src={item.previewUrl}
+                alt={item.title}
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+              />
+            ) : (
+              <LazyVideoThumb src={item.mediaUrl} />
+            )
+          ) : (
+            <img
+              className="media-thumb"
+              src={item.mediaUrl}
+              alt={item.title}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+            />
+          )}
+
+          {item.kind === 'video' && !selectionMode && (
+            <div className="media-play-badge">
+              <div className="media-play-circle">
+                <Play size={18} fill="currentColor" strokeWidth={2} style={{ marginLeft: 2 }} />
+              </div>
+            </div>
+          )}
+
+          {selectionMode && (
+            <div className={`card-select-badge${isSelected ? ' is-checked' : ''}`}>
+              {isSelected && <Check size={13} strokeWidth={3} />}
+            </div>
+          )}
+        </div>
+
+        <div className="media-card-footer">
+          <span className="inline-label-icon media-card-icon">
+            {item.kind === 'video' ? (
+              <Film size={14} strokeWidth={2} />
+            ) : (
+              <ImageIcon size={14} strokeWidth={2} />
+            )}
+          </span>
+          <span className="media-card-title">{item.title}</span>
+        </div>
+      </Card3D>
+    );
+  }
+);
+
+export const HomePage: React.FC<HomePageProps> = ({
+  activeTab,
+  items,
+  totalInTab,
+  searchQuery,
+  selectionMode,
+  selectedIds,
+  onSelectionChange,
+  onExportSelected,
+  onClearSearch,
+  onShowAllFilter,
+  onSelect,
+  onOpenDetails,
+  onSaveAs,
+  onOpenExplorer,
+  onOpenSteam,
+  onApplyWallpaperEngine,
+  onAddFolder,
+  onRefresh,
+  messages,
+}) => {
+  const pageRef = useRef<HTMLDivElement>(null);
+  const anchorIndexRef = useRef<number | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  // Right-click context menu state
+  const [contextMenu, setContextMenu] = useState<{
+    item: MediaItem;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  // Marquee drag box state (active in selectionMode, or when dragging from empty grid area)
+  const [marqueeRect, setMarqueeRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  const marqueeRef = useRef<{
+    active: boolean;
+    started: boolean;
+    startX: number;
+    startY: number;
+    additive: boolean;
+    baseSelected: Set<string>;
+  }>({
+    active: false,
+    started: false,
+    startX: 0,
+    startY: 0,
+    additive: false,
+    baseSelected: new Set(),
+  });
+
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const selectionModeRef = useRef(selectionMode);
+  selectionModeRef.current = selectionMode;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  // Close context menu on outside click, Escape, or scroll
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [contextMenu]);
+
+  // Global keyboard shortcuts on Home: Ctrl+A (Select All), Escape (Exit Selection Mode)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if (inInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        if (itemsRef.current.length === 0) return;
+        e.preventDefault();
+        onSelectionChange(new Set(itemsRef.current.map((i) => i.id)), true);
+      } else if (e.key === 'Escape' && selectionModeRef.current) {
+        e.preventDefault();
+        onSelectionChange(new Set(), false);
+        anchorIndexRef.current = null;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onSelectionChange]);
+
+  // Marquee drag box pointer listeners
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const m = marqueeRef.current;
+      if (!m.active) return;
+
+      const dx = e.clientX - m.startX;
+      const dy = e.clientY - m.startY;
+      if (!m.started && Math.hypot(dx, dy) < 7) return;
+
+      if (!m.started) {
+        m.started = true;
+        suppressNextClickRef.current = true;
+      }
+
+      const left = Math.min(m.startX, e.clientX);
+      const top = Math.min(m.startY, e.clientY);
+      const width = Math.abs(dx);
+      const height = Math.abs(dy);
+      setMarqueeRect({ left, top, width, height });
+
+      const right = left + width;
+      const bottom = top + height;
+      const container = pageRef.current;
+      if (!container) return;
+
+      const next = m.additive ? new Set(m.baseSelected) : new Set<string>();
+      const cards = container.querySelectorAll<HTMLElement>('[data-card-id]');
+      cards.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const intersects = !(r.right < left || r.left > right || r.bottom < top || r.top > bottom);
+        const id = el.dataset.cardId;
+        if (!id || !intersects) return;
+        if (m.additive && m.baseSelected.has(id)) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+      });
+
+      onSelectionChange(next, true);
+    };
+
+    const onPointerUp = () => {
+      const m = marqueeRef.current;
+      if (!m.active) return;
+      const wasDragging = m.started;
+      m.active = false;
+      m.started = false;
+      setMarqueeRect(null);
+      if (wasDragging) {
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 40);
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [onSelectionChange]);
+
+  const handleHomePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || items.length === 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('.batch-bar, .context-menu')) return;
+
+    // Allow marquee drag anywhere when in selectionMode, or when starting from empty space between cards
+    const onCard = Boolean(target.closest('[data-card-id]'));
+    if (!selectionMode && onCard) return;
+
+    marqueeRef.current = {
+      active: true,
+      started: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      additive: e.ctrlKey || e.metaKey,
+      baseSelected: new Set(selectedIdsRef.current),
+    };
+  };
+
+  const handleCardLongPress = useCallback(
+    (item: MediaItem, index: number) => {
+      const next = new Set(selectedIdsRef.current);
+      next.add(item.id);
+      anchorIndexRef.current = index;
+      onSelectionChange(next, true);
+    },
+    [onSelectionChange]
+  );
+
+  const handleCardClick = useCallback(
+    (item: MediaItem, index: number, e: React.MouseEvent) => {
+      if (suppressNextClickRef.current) return;
+
+      const isCtrl = e.ctrlKey || e.metaKey;
+      const isShift = e.shiftKey;
+
+      if (selectionModeRef.current || isCtrl || isShift) {
+        const currentList = itemsRef.current;
+        if (isShift && anchorIndexRef.current !== null) {
+          const start = Math.min(anchorIndexRef.current, index);
+          const end = Math.max(anchorIndexRef.current, index);
+          const next = isCtrl ? new Set(selectedIdsRef.current) : new Set<string>();
+          for (let i = start; i <= end; i++) {
+            if (currentList[i]) next.add(currentList[i].id);
+          }
+          onSelectionChange(next, true);
+        } else {
+          const next = new Set(selectedIdsRef.current);
+          if (next.has(item.id)) {
+            next.delete(item.id);
+          } else {
+            next.add(item.id);
+          }
+          anchorIndexRef.current = index;
+          onSelectionChange(next, true);
+        }
+        return;
+      }
+
+      onSelect(item);
+    },
+    [onSelect, onSelectionChange]
+  );
+
+  const handleCardContextMenu = useCallback((item: MediaItem, e: React.MouseEvent) => {
+    const menuW = 228;
+    const menuH = 220;
+    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuW - 12));
+    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuH - 12));
+    setContextMenu({ item, x, y });
+  }, []);
+
+  if (items.length === 0) {
+    const isSearching = searchQuery.trim().length > 0;
+    const hiddenByFilter = !isSearching && totalInTab > 0;
+
+    return (
+      <div className="home-page">
+        <div className="empty-state">
+          <Card3D
+            maxTilt={8.5}
+            hoverScale={1.018}
+            glareOpacity={0.42}
+            className="empty-card glass-surface"
+          >
+            <div className="empty-icon-box">
+              {isSearching ? (
+                <Search size={24} strokeWidth={1.8} />
+              ) : activeTab === 'video' ? (
+                <Film size={24} strokeWidth={1.8} />
+              ) : (
+                <ImageIcon size={24} strokeWidth={1.8} />
+              )}
+            </div>
+            <div className="empty-title">
+              {isSearching
+                ? messages.noResults
+                : activeTab === 'video'
+                ? messages.emptyVideos
+                : messages.emptyImages}
+            </div>
+            <div className="empty-actions">
+              {isSearching ? (
+                <button
+                  type="button"
+                  className="pill-btn pill-btn--accent"
+                  onClick={onClearSearch}
+                >
+                  <span>{messages.clear}</span>
+                </button>
+              ) : hiddenByFilter ? (
+                <button
+                  type="button"
+                  className="pill-btn pill-btn--accent"
+                  onClick={onShowAllFilter}
+                >
+                  <span>{messages.filterAll}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="pill-btn pill-btn--accent"
+                  onClick={onAddFolder}
+                >
+                  <span className="inline-label-icon">
+                    <FolderPlus size={15} strokeWidth={2} />
+                  </span>
+                  <span>{messages.addFolder}</span>
+                </button>
+              )}
+              {!isSearching && (
+                <button type="button" className="pill-btn" onClick={onRefresh}>
+                  <span className="inline-label-icon">
+                    <RefreshCw size={15} strokeWidth={2} />
+                  </span>
+                  <span>{messages.refresh}</span>
+                </button>
+              )}
+            </div>
+          </Card3D>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={pageRef}
+      className={`home-page${selectionMode ? ' is-selection-mode' : ''}`}
+      onPointerDown={handleHomePointerDown}
+    >
+      <div className="media-grid" key={activeTab}>
+        {items.map((item, idx) => (
+          <MediaCardItem
+            key={item.id}
+            item={item}
+            index={idx}
+            selectionMode={selectionMode}
+            isSelected={selectedIds.has(item.id)}
+            marqueeActive={Boolean(marqueeRect)}
+            onCardClick={handleCardClick}
+            onCardLongPress={handleCardLongPress}
+            onCardContextMenu={handleCardContextMenu}
+          />
+        ))}
+      </div>
+
+      {/* Marquee Box Selection Overlay */}
+      {marqueeRect && (
+        <div
+          className="marquee-selection-box"
+          style={{
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.width,
+            height: marqueeRect.height,
+          }}
+        />
+      )}
+
+      {/* Multi-Select Floating Batch Bar */}
+      {selectionMode && (
+        <div className="batch-bar glass-floating" onPointerDown={(e) => e.stopPropagation()}>
+          <span className="batch-bar-count">
+            {messages.selectedPrefix} <strong>{selectedIds.size}</strong>
+            {messages.selectedSuffix ? ` ${messages.selectedSuffix}` : ''}
+          </span>
+          <button
+            type="button"
+            className="pill-btn pill-btn--accent"
+            disabled={selectedIds.size === 0}
+            onClick={onExportSelected}
+          >
+            <span className="inline-label-icon">
+              <Download size={14} strokeWidth={2} />
+            </span>
+            <span>{messages.exportSelected}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => {
+              onSelectionChange(new Set(), false);
+              anchorIndexRef.current = null;
+            }}
+            aria-label={messages.cancel}
+          >
+            <X size={15} strokeWidth={2} />
+          </button>
+        </div>
+      )}
+
+      {/* Right-Click Context Menu */}
+      {contextMenu && (
+        <div
+          className="context-menu glass-floating"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          role="menu"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="popover-item"
+            onClick={() => {
+              const target = contextMenu.item;
+              setContextMenu(null);
+              onOpenDetails(target);
+            }}
+          >
+            <Info size={14} strokeWidth={2} />
+            <span>{messages.details}</span>
+          </button>
+
+          <button
+            type="button"
+            className="popover-item"
+            onClick={() => {
+              const target = contextMenu.item;
+              setContextMenu(null);
+              onSaveAs(target);
+            }}
+          >
+            <Download size={14} strokeWidth={2} />
+            <span>{messages.saveAs}</span>
+          </button>
+
+          <div className="popover-divider" />
+
+          {contextMenu.item.source === 'workshop' && (
+            <button
+              type="button"
+              className="popover-item"
+              onClick={() => {
+                const target = contextMenu.item;
+                setContextMenu(null);
+                onApplyWallpaperEngine(target);
+              }}
+            >
+              <MonitorPlay size={14} strokeWidth={2} />
+              <span>{messages.applyInWe}</span>
+            </button>
+          )}
+
+          {contextMenu.item.workshopId && (
+            <button
+              type="button"
+              className="popover-item"
+              onClick={() => {
+                const target = contextMenu.item;
+                setContextMenu(null);
+                onOpenSteam(target);
+              }}
+            >
+              <ExternalLink size={14} strokeWidth={2} />
+              <span>{messages.openInSteam}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="popover-item"
+            onClick={() => {
+              const target = contextMenu.item;
+              setContextMenu(null);
+              onOpenExplorer(target);
+            }}
+          >
+            <FolderOpen size={14} strokeWidth={2} />
+            <span>{messages.openInExplorer}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

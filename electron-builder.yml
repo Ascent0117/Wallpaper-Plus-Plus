@@ -1,0 +1,42 @@
+appId: com.wallpaperplusplus.app
+productName: Wallpaper++
+afterPack: scripts/afterPack.cjs
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build/icon.ico
+  - build/icon.png
+  - build/wpp-desktop-helper.exe
+  - package.json
+asar: true
+asarUnpack:
+  - "**/node_modules/koffi/**"
+  - "build/**"
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  signAndEditExecutable: false
+portable:
+  artifactName: Wallpaper++-${version}-Portable.exe
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Wallpaper++
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  artifactName: Wallpaper++-${version}-Setup.exe
+  deleteAppDataOnUninstall: false
+compression: normal

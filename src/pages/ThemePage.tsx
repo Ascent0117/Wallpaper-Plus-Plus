@@ -1,0 +1,590 @@
+import React from 'react';
+import {
+  BellOff,
+  Check,
+  Command,
+  FolderOpen,
+  FolderPlus,
+  Keyboard,
+  Layers,
+  LayoutGrid,
+  Link2,
+  Lock,
+  Monitor,
+  Moon,
+  MousePointerClick,
+  Palette,
+  PanelBottom,
+  PanelBottomClose,
+  Power,
+  RefreshCw,
+  Shield,
+  ShieldCheck,
+  Sliders,
+  Sun,
+  X,
+} from 'lucide-react';
+import { CapsuleTabs } from '../components/CapsuleTabs';
+import { Card3D } from '../components/Card3D';
+import { HotkeyRecorder } from '../components/HotkeyRecorder';
+import { JellyToggle } from '../components/JellyToggle';
+import { Messages } from '../i18n/strings';
+import { THEME_PRESETS } from '../theme/presets';
+import {
+  AppearanceMode,
+  AppSettings,
+  AutoStartState,
+  ContentFilter,
+  DesktopControlConfig,
+  DesktopVisibilityState,
+  LockMode,
+  LockStatus,
+  LockTrigger,
+  MaterialLevel,
+  MaterialMode,
+  PresetId,
+  SettingsTab,
+  StartupMode,
+} from '../types';
+
+interface ThemePageProps {
+  activeTab: SettingsTab;
+  settings: AppSettings;
+  isDark: boolean;
+  autoStartState: AutoStartState;
+  lockStatus: LockStatus;
+  desktopVisibility: DesktopVisibilityState;
+  workshopCount: number;
+  messages: Messages;
+  onAppearanceChange: (mode: AppearanceMode, origin?: { x: number; y: number }) => void;
+  onPresetChange: (presetId: PresetId, origin?: { x: number; y: number }) => void;
+  onMaterialModeChange: (mode: MaterialMode) => void;
+  onMaterialLevelChange: (level: MaterialLevel) => void;
+  onStartupModeChange: (mode: StartupMode) => void;
+  onSilentStartChange: (enabled: boolean) => void;
+  onCloseToTrayChange: (enabled: boolean) => void;
+  onPasscodeModeSelect: (next: 'off' | LockMode) => void;
+  onPasscodeChangeClick: () => void;
+  onLockTriggerChange: (trigger: LockTrigger) => void;
+  onContentFilterChange: (filter: ContentFilter) => void;
+  onDesktopHiddenChange: (hide: boolean) => void;
+  onTaskbarHiddenChange: (hide: boolean) => void;
+  onDesktopControlChange: (partial: Partial<DesktopControlConfig>) => void;
+  onDesktopHotkeyChange: (
+    accelerator: string
+  ) => Promise<{ ok: boolean; hotkey: string; conflict?: boolean }>;
+  onAddFolder: () => void;
+  onRemoveFolder: (folder: string) => void;
+  onRefresh: () => void;
+}
+
+export const ThemePage: React.FC<ThemePageProps> = ({
+  activeTab,
+  settings,
+  isDark,
+  autoStartState,
+  lockStatus,
+  desktopVisibility,
+  workshopCount,
+  messages,
+  onAppearanceChange,
+  onPresetChange,
+  onMaterialModeChange,
+  onMaterialLevelChange,
+  onStartupModeChange,
+  onSilentStartChange,
+  onCloseToTrayChange,
+  onPasscodeModeSelect,
+  onPasscodeChangeClick,
+  onLockTriggerChange,
+  onContentFilterChange,
+  onDesktopHiddenChange,
+  onTaskbarHiddenChange,
+  onDesktopControlChange,
+  onDesktopHotkeyChange,
+  onAddFolder,
+  onRemoveFolder,
+  onRefresh,
+}) => {
+  const showIntensity = settings.materialMode !== 'off';
+  const showSilentStart = autoStartState.mode !== 'off';
+  const passcodeSegmentValue: 'off' | LockMode = lockStatus.enabled ? lockStatus.mode : 'off';
+
+  if (activeTab === 'general') {
+    return (
+      <div className="theme-page" key="general">
+        {/* Startup & Tray Card: grouped together (Auto Start 3-segment + collapsible Silent Start + Tray Residence) */}
+        <section className="theme-section">
+          <div className="theme-card theme-card--collapsible glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Power size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.autoStart}</span>
+              </span>
+
+              <CapsuleTabs<StartupMode>
+                compact
+                value={autoStartState.mode}
+                onChange={(mode) => onStartupModeChange(mode)}
+                options={[
+                  { value: 'off', label: messages.startupOff },
+                  { value: 'normal', label: messages.startupNormal },
+                  { value: 'scheduled', label: messages.startupScheduled },
+                ]}
+              />
+            </div>
+
+            <div className={`level-collapse${showSilentStart ? ' is-open' : ''}`}>
+              <div className="level-collapse-inner">
+                <div className="level-collapse-content">
+                  <span className="setting-row-label">
+                    <span className="inline-label-icon">
+                      <BellOff size={16} strokeWidth={2} />
+                    </span>
+                    <span>{messages.silentStart}</span>
+                  </span>
+                  <JellyToggle
+                    checked={autoStartState.silentStart}
+                    onChange={onSilentStartChange}
+                    ariaLabel={messages.silentStart}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="setting-row setting-row--spaced">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <PanelBottomClose size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.closeToTray}</span>
+              </span>
+              <JellyToggle
+                checked={settings.closeToTray}
+                onChange={onCloseToTrayChange}
+                ariaLabel={messages.closeToTray}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Passcode Card: 3-segment capsule (Off / PIN / Pattern) + collapsible Lock Trigger */}
+        <section className="theme-section">
+          <div className="theme-card theme-card--collapsible glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Lock size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.passcode}</span>
+              </span>
+
+              <div className="passcode-row-controls">
+                {lockStatus.enabled && (
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    onClick={onPasscodeChangeClick}
+                  >
+                    {messages.passcodeChange}
+                  </button>
+                )}
+                <CapsuleTabs<'off' | LockMode>
+                  compact
+                  value={passcodeSegmentValue}
+                  onChange={(next) => onPasscodeModeSelect(next)}
+                  options={[
+                    { value: 'off', label: messages.passcodeOff },
+                    { value: 'pin', label: messages.passcodePin },
+                    { value: 'pattern', label: messages.passcodePattern },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div className={`level-collapse${lockStatus.enabled ? ' is-open' : ''}`}>
+              <div className="level-collapse-inner">
+                <div className="level-collapse-content">
+                  <span className="setting-row-label">
+                    <span className="inline-label-icon">
+                      <ShieldCheck size={16} strokeWidth={2} />
+                    </span>
+                    <span>{messages.lockTrigger}</span>
+                  </span>
+                  <CapsuleTabs<LockTrigger>
+                    compact
+                    value={settings.lockTrigger}
+                    onChange={(trigger) => onLockTriggerChange(trigger)}
+                    options={[
+                      { value: 'window', label: messages.lockOnWindow },
+                      { value: 'app', label: messages.lockOnApp },
+                    ]}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Content Rating Filter */}
+        <section className="theme-section">
+          <div className="theme-card glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Shield size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.contentFilter}</span>
+              </span>
+
+              <CapsuleTabs<ContentFilter>
+                compact
+                value={settings.contentFilter}
+                onChange={(filter) => onContentFilterChange(filter)}
+                options={[
+                  { value: 'all', label: messages.filterAll },
+                  { value: 'safe', label: messages.filterSafe },
+                  { value: 'adult', label: messages.filterAdult },
+                ]}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Folders Section */}
+        <section className="theme-section">
+          <div className="theme-card glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <FolderOpen size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.folders}</span>
+              </span>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={onRefresh}
+                  aria-label={messages.refresh}
+                >
+                  <RefreshCw size={15} strokeWidth={2} />
+                </button>
+                <button type="button" className="pill-btn" onClick={onAddFolder}>
+                  <span className="inline-label-icon">
+                    <FolderPlus size={14} strokeWidth={2} />
+                  </span>
+                  <span>{messages.addFolder}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="folder-list">
+              <div className="folder-chip">
+                <span>{messages.workshop}</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{workshopCount}</span>
+              </div>
+
+              {settings.customFolders.map((folder) => {
+                const shortName = folder.split(/[/\\]/).filter(Boolean).pop() || folder;
+                return (
+                  <div className="folder-chip" key={folder} title={folder}>
+                    <span className="folder-chip-text">{shortName}</span>
+                    <button
+                      type="button"
+                      className="folder-chip-remove"
+                      onClick={() => onRemoveFolder(folder)}
+                      aria-label="Remove"
+                    >
+                      <X size={12} strokeWidth={2.4} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (activeTab === 'desktop') {
+    const dc = settings.desktopControl;
+    return (
+      <div className="theme-page" key="desktop">
+        {/* Group 1: Desktop Icons & Taskbar Direct Visibility */}
+        <section className="theme-section">
+          <div className="theme-card glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <LayoutGrid size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.desktopIcons}</span>
+              </span>
+              <JellyToggle
+                checked={!desktopVisibility.desktopHidden}
+                onChange={(show) => onDesktopHiddenChange(!show)}
+                ariaLabel={messages.desktopIcons}
+              />
+            </div>
+
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <PanelBottom size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.taskbar}</span>
+              </span>
+              <JellyToggle
+                checked={!desktopVisibility.taskbarHidden}
+                onChange={(show) => onTaskbarHiddenChange(!show)}
+                ariaLabel={messages.taskbar}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Group 2: Global Triggers & Linked Targets */}
+        <section className="theme-section">
+          <div className="theme-card glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <MousePointerClick size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.dblDesktop}</span>
+              </span>
+              <JellyToggle
+                checked={dc.triggerDesktopDblClick}
+                onChange={(val) => onDesktopControlChange({ triggerDesktopDblClick: val })}
+                ariaLabel={messages.dblDesktop}
+              />
+            </div>
+
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Keyboard size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.dblCtrl}</span>
+              </span>
+              <JellyToggle
+                checked={dc.triggerCtrlDblTap}
+                onChange={(val) => onDesktopControlChange({ triggerCtrlDblTap: val })}
+                ariaLabel={messages.dblCtrl}
+              />
+            </div>
+
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Command size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.hotkey}</span>
+              </span>
+              <HotkeyRecorder
+                value={dc.hotkey}
+                onChange={onDesktopHotkeyChange}
+                messages={messages}
+              />
+            </div>
+
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Link2 size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.linkTarget}</span>
+              </span>
+
+              <div className="link-chip-group">
+                <button
+                  type="button"
+                  className={`link-chip${dc.linkDesktopIcons ? ' is-active' : ''}`}
+                  onClick={() =>
+                    onDesktopControlChange({ linkDesktopIcons: !dc.linkDesktopIcons })
+                  }
+                >
+                  {messages.chipIcons}
+                </button>
+                <button
+                  type="button"
+                  className={`link-chip${dc.linkTaskbar ? ' is-active' : ''}`}
+                  onClick={() => onDesktopControlChange({ linkTaskbar: !dc.linkTaskbar })}
+                >
+                  {messages.chipTaskbar}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="theme-page" key="presets">
+      {/* Preset Cards Section */}
+      <section className="theme-section">
+        <div className="theme-section-header">
+          <h2 className="theme-section-title">
+            <span className="inline-label-icon inline-label-icon--section">
+              <Palette size={16} strokeWidth={2} />
+            </span>
+            <span>{messages.presets}</span>
+          </h2>
+        </div>
+
+        <div className="preset-grid">
+          {THEME_PRESETS.map((preset) => {
+            const palette = isDark ? preset.dark : preset.light;
+            const selected = settings.presetId === preset.id;
+            return (
+              <Card3D
+                key={preset.id}
+                maxTilt={9}
+                hoverScale={1.022}
+                glareOpacity={0.44}
+                className={`preset-card glass-surface${selected ? ' is-selected' : ''}`}
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  onPresetChange(preset.id, {
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2,
+                  });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    onPresetChange(preset.id, {
+                      x: rect.left + rect.width / 2,
+                      y: rect.top + rect.height / 2,
+                    });
+                  }
+                }}
+              >
+                <div
+                  className="preset-preview"
+                  style={{ background: palette.swatchGradient }}
+                >
+                  <div className="preset-preview-dots">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                  <div className="preset-preview-bar" />
+                </div>
+
+                <div className="preset-card-footer">
+                  <span className="preset-card-name">
+                    {messages.presetNames[preset.id]}
+                  </span>
+                  <span className="preset-check">
+                    <Check size={14} strokeWidth={2.6} />
+                  </span>
+                </div>
+              </Card3D>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Appearance Section */}
+      <section className="theme-section">
+        <div className="theme-card glass-surface">
+          <div className="setting-row">
+            <span className="setting-row-label">
+              <span className="inline-label-icon">
+                {isDark ? <Moon size={16} strokeWidth={2} /> : <Sun size={16} strokeWidth={2} />}
+              </span>
+              <span>{messages.appearance}</span>
+            </span>
+
+            <CapsuleTabs<AppearanceMode>
+              compact
+              value={settings.appearanceMode}
+              onChange={(mode, origin) => onAppearanceChange(mode, origin)}
+              options={[
+                {
+                  value: 'system',
+                  label: messages.auto,
+                  icon: <Monitor size={13} strokeWidth={2} />,
+                },
+                {
+                  value: 'light',
+                  label: messages.light,
+                  icon: <Sun size={13} strokeWidth={2} />,
+                },
+                {
+                  value: 'dark',
+                  label: messages.dark,
+                  icon: <Moon size={13} strokeWidth={2} />,
+                },
+              ]}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Material Section */}
+      <section className="theme-section">
+        <div className="theme-card theme-card--collapsible glass-surface">
+          <div className="setting-row">
+            <span className="setting-row-label">
+              <span className="inline-label-icon">
+                <Layers size={16} strokeWidth={2} />
+              </span>
+              <span>{messages.material}</span>
+            </span>
+
+            <CapsuleTabs<MaterialMode>
+              compact
+              value={settings.materialMode}
+              onChange={(mode) => onMaterialModeChange(mode)}
+              options={[
+                { value: 'off', label: messages.matOff },
+                { value: 'transparent', label: messages.matClear },
+                { value: 'blur', label: messages.matBlur },
+              ]}
+            />
+          </div>
+
+          <div className={`level-collapse${showIntensity ? ' is-open' : ''}`}>
+            <div className="level-collapse-inner">
+              <div className="level-collapse-content">
+                <span className="setting-row-label">
+                  <span className="inline-label-icon">
+                    <Sliders size={16} strokeWidth={2} />
+                  </span>
+                  <span>
+                    {settings.materialMode === 'transparent'
+                      ? messages.matClear
+                      : messages.matBlur}
+                  </span>
+                </span>
+
+                <CapsuleTabs<MaterialLevel>
+                  compact
+                  value={settings.materialLevel}
+                  onChange={(lvl) => onMaterialLevelChange(lvl)}
+                  options={[
+                    { value: 'low', label: messages.low },
+                    { value: 'medium', label: messages.medium },
+                    { value: 'high', label: messages.high },
+                  ]}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

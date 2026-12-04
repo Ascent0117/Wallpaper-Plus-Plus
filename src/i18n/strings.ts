@@ -1,0 +1,440 @@
+import { PresetId } from '../types';
+
+export type Locale = 'zh' | 'en';
+
+export interface Messages {
+  videos: string;
+  images: string;
+  theme: string;
+  back: string;
+  appearance: string;
+  auto: string;
+  light: string;
+  dark: string;
+  presets: string;
+  desktop: string;
+  material: string;
+  matOff: string;
+  matClear: string;
+  matBlur: string;
+  low: string;
+  medium: string;
+  high: string;
+  general: string;
+  autoStart: string;
+  startupOff: string;
+  startupNormal: string;
+  startupScheduled: string;
+  silentStart: string;
+  closeToTray: string;
+  desktopIcons: string;
+  taskbar: string;
+  dblDesktop: string;
+  dblCtrl: string;
+  hotkey: string;
+  hotkeyNone: string;
+  hotkeyPress: string;
+  hotkeyConflict: string;
+  linkTarget: string;
+  chipIcons: string;
+  chipTaskbar: string;
+  onboardingWelcome: string;
+  onboardingStart: string;
+  onboardingSkip: string;
+  onboardingNext: string;
+  onboardingPrev: string;
+  onboardingFinish: string;
+  onboardingStepAppearance: string;
+  onboardingStepPresets: string;
+  onboardingStepMedia: string;
+  onboardingStepDesktop: string;
+  onboardingStepDblDesktop: string;
+  onboardingDescDblDesktop: string;
+  onboardingStepDblCtrl: string;
+  onboardingDescDblCtrl: string;
+  onboardingStepHotkey: string;
+  onboardingDescHotkey: string;
+  onboardingStepAutoStart: string;
+  onboardingDescAutoStart: string;
+  onboardingTryHint: string;
+  onboardingTriedDone: string;
+  onboardingEnable: string;
+  onboardingNoThanks: string;
+  onboardingStepSecurity: string;
+  onboardingPasscodeSet: string;
+  onboardingPasscodeDone: string;
+  loopSingle: string;
+  loopList: string;
+  fullscreen: string;
+  contentFilter: string;
+  filterAll: string;
+  filterSafe: string;
+  filterAdult: string;
+  folders: string;
+  addFolder: string;
+  refresh: string;
+  emptyVideos: string;
+  emptyImages: string;
+  noResults: string;
+  search: string;
+  clear: string;
+  cancel: string;
+  passcode: string;
+  passcodeOff: string;
+  passcodePin: string;
+  passcodePattern: string;
+  passcodeChange: string;
+  lockTrigger: string;
+  lockOnWindow: string;
+  lockOnApp: string;
+  passcodeEnter: string;
+  passcodeNew: string;
+  passcodeConfirm: string;
+  passcodeVerify: string;
+  passcodeMismatch: string;
+  passcodeWrong: string;
+  passcodeTooShort: string;
+  sort: string;
+  sortAsc: string;
+  sortDesc: string;
+  sortRecent: string;
+  sortName: string;
+  sortDate: string;
+  selectAll: string;
+  deselectAll: string;
+  selectedPrefix: string;
+  selectedSuffix: string;
+  exportSelected: string;
+  exportedPrefix: string;
+  details: string;
+  saveAs: string;
+  savedSuccess: string;
+  applyInWe: string;
+  appliedInWe: string;
+  weNotInstalled: string;
+  openInSteam: string;
+  openInExplorer: string;
+  detailSectionFile: string;
+  detailSectionMedia: string;
+  detailSectionProject: string;
+  detailLabels: Record<string, string>;
+  workshop: string;
+  presetNames: Record<PresetId, string>;
+}
+
+const ZH: Messages = {
+  videos: '视频',
+  images: '预览图',
+  theme: '设置',
+  back: '返回',
+  appearance: '外观',
+  auto: '自动',
+  light: '浅色',
+  dark: '深色',
+  presets: '预设',
+  desktop: '桌面',
+  material: '材质',
+  matOff: '关闭',
+  matClear: '透明',
+  matBlur: '模糊',
+  low: '低',
+  medium: '中',
+  high: '高',
+  general: '常规',
+  autoStart: '开机启动',
+  startupOff: '关闭',
+  startupNormal: '普通',
+  startupScheduled: '计划任务',
+  silentStart: '静默启动',
+  closeToTray: '托盘驻留',
+  desktopIcons: '桌面图标',
+  taskbar: '任务栏',
+  dblDesktop: '双击桌面',
+  dblCtrl: '双击 Ctrl',
+  hotkey: '快捷键',
+  hotkeyNone: '未设置',
+  hotkeyPress: '请按键...',
+  hotkeyConflict: '已被占用',
+  linkTarget: '联动',
+  chipIcons: '图标',
+  chipTaskbar: '任务栏',
+  onboardingWelcome: '欢迎使用 Wallpaper++',
+  onboardingStart: '开始设置',
+  onboardingSkip: '跳过',
+  onboardingNext: '下一步',
+  onboardingPrev: '上一步',
+  onboardingFinish: '进入应用',
+  onboardingStepAppearance: '外观与材质',
+  onboardingStepPresets: '主题配色',
+  onboardingStepMedia: '媒体与分级',
+  onboardingStepDesktop: '桌面与自启',
+  onboardingStepDblDesktop: '双击桌面',
+  onboardingDescDblDesktop: '双击桌面空白处，即可平滑隐藏或恢复桌面图标与任务栏。',
+  onboardingStepDblCtrl: '双击 Ctrl',
+  onboardingDescDblCtrl: '在任意界面快速连按两次 Ctrl，即可一键隐匿或恢复桌面。',
+  onboardingStepHotkey: '自定义快捷键',
+  onboardingDescHotkey: '设置一组顺手的全局快捷键，随时一键隐藏或恢复桌面。',
+  onboardingStepAutoStart: '开机自启',
+  onboardingDescAutoStart: '开启后，桌面隐匿与快捷键将在每次开机时于后台静默就绪，无需手动启动。',
+  onboardingTryHint: '现在试试看',
+  onboardingTriedDone: '已体验',
+  onboardingEnable: '开启',
+  onboardingNoThanks: '不用了',
+  onboardingStepSecurity: '隐私密码',
+  onboardingPasscodeSet: '设置密码',
+  onboardingPasscodeDone: '已开启',
+  loopSingle: '单集循环',
+  loopList: '列表循环',
+  fullscreen: '全屏',
+  contentFilter: '分级',
+  filterAll: '全部',
+  filterSafe: '常规',
+  filterAdult: '成人',
+  folders: '目录',
+  addFolder: '添加',
+  refresh: '刷新',
+  emptyVideos: '暂无视频',
+  emptyImages: '暂无预览图',
+  noResults: '无匹配结果',
+  search: '搜索',
+  clear: '清除',
+  cancel: '取消',
+  passcode: '密码',
+  passcodeOff: '关闭',
+  passcodePin: '数字',
+  passcodePattern: '图形',
+  passcodeChange: '修改',
+  lockTrigger: '验证时机',
+  lockOnWindow: '关闭窗口',
+  lockOnApp: '退出程序',
+  passcodeEnter: '输入密码',
+  passcodeNew: '设置密码',
+  passcodeConfirm: '确认密码',
+  passcodeVerify: '验证密码',
+  passcodeMismatch: '两次不一致',
+  passcodeWrong: '密码错误',
+  passcodeTooShort: '至少连接 4 点',
+  sort: '排序',
+  sortAsc: '正序',
+  sortDesc: '倒序',
+  sortRecent: '最近观看',
+  sortName: '文件名称',
+  sortDate: '文件日期',
+  selectAll: '全选',
+  deselectAll: '取消全选',
+  selectedPrefix: '已选',
+  selectedSuffix: '项',
+  exportSelected: '批量导出',
+  exportedPrefix: '已导出',
+  details: '详情',
+  saveAs: '另存为',
+  savedSuccess: '已保存',
+  applyInWe: '应用到 Wallpaper Engine',
+  appliedInWe: '已应用到 Wallpaper Engine',
+  weNotInstalled: '未检测到 Wallpaper Engine',
+  openInSteam: '在 Steam 创意工坊查看',
+  openInExplorer: '在资源管理器中打开',
+  detailSectionFile: '文件信息',
+  detailSectionMedia: '媒体信息',
+  detailSectionProject: 'Wallpaper 信息',
+  detailLabels: {
+    fileName: '文件名',
+    format: '格式',
+    fileSize: '大小',
+    createdAt: '创建时间',
+    modifiedAt: '修改时间',
+    resolution: '分辨率',
+    duration: '时长',
+    fps: '帧率',
+    videoCodec: '视频编码',
+    audioCodec: '音频编码',
+    bitrate: '平均码率',
+    mediaCreatedAt: '媒体创建时间',
+    takenAt: '拍摄时间',
+    camera: '拍摄设备',
+    exposureInfo: '曝光参数',
+    software: '制作软件',
+    projectTitle: '壁纸标题',
+    projectType: '壁纸类型',
+    contentRating: '内容分级',
+    tags: '标签',
+    workshopId: '创意工坊 ID',
+    visibility: '可见性',
+    version: '版本',
+    description: '简介',
+  },
+  workshop: '创意工坊',
+  presetNames: {
+    azure: '晴空',
+    graphite: '石墨',
+    sage: '松烟',
+    apricot: '暖杏',
+    iris: '暮紫',
+    rose: '绯樱',
+  },
+};
+
+const EN: Messages = {
+  videos: 'Videos',
+  images: 'Previews',
+  theme: 'Settings',
+  back: 'Back',
+  appearance: 'Appearance',
+  auto: 'Auto',
+  light: 'Light',
+  dark: 'Dark',
+  presets: 'Presets',
+  desktop: 'Desktop',
+  material: 'Material',
+  matOff: 'Off',
+  matClear: 'Clear',
+  matBlur: 'Blur',
+  low: 'Low',
+  medium: 'Mid',
+  high: 'High',
+  general: 'General',
+  autoStart: 'Auto Start',
+  startupOff: 'Off',
+  startupNormal: 'Normal',
+  startupScheduled: 'Task',
+  silentStart: 'Silent Start',
+  closeToTray: 'Tray',
+  desktopIcons: 'Desktop Icons',
+  taskbar: 'Taskbar',
+  dblDesktop: 'Desktop ×2',
+  dblCtrl: 'Ctrl ×2',
+  hotkey: 'Hotkey',
+  hotkeyNone: 'None',
+  hotkeyPress: 'Press...',
+  hotkeyConflict: 'In Use',
+  linkTarget: 'Link',
+  chipIcons: 'Icons',
+  chipTaskbar: 'Taskbar',
+  onboardingWelcome: 'Welcome to Wallpaper++',
+  onboardingStart: 'Get Started',
+  onboardingSkip: 'Skip',
+  onboardingNext: 'Next',
+  onboardingPrev: 'Back',
+  onboardingFinish: 'Enter App',
+  onboardingStepAppearance: 'Appearance',
+  onboardingStepPresets: 'Theme Colors',
+  onboardingStepMedia: 'Media & Rating',
+  onboardingStepDesktop: 'Desktop & Auto Start',
+  onboardingStepDblDesktop: 'Double-Click Desktop',
+  onboardingDescDblDesktop:
+    'Double-click an empty spot on your desktop to smoothly hide or restore icons and taskbar.',
+  onboardingStepDblCtrl: 'Double-Tap Ctrl',
+  onboardingDescDblCtrl:
+    'Press Ctrl twice quickly from anywhere to hide or restore your desktop.',
+  onboardingStepHotkey: 'Custom Hotkey',
+  onboardingDescHotkey:
+    'Set a convenient global shortcut to toggle desktop visibility anytime.',
+  onboardingStepAutoStart: 'Auto Start',
+  onboardingDescAutoStart:
+    'Start silently in the background on login so desktop hiding and shortcuts are always ready.',
+  onboardingTryHint: 'Try it now',
+  onboardingTriedDone: 'Nice!',
+  onboardingEnable: 'Enable',
+  onboardingNoThanks: 'No Thanks',
+  onboardingStepSecurity: 'Passcode',
+  onboardingPasscodeSet: 'Set Passcode',
+  onboardingPasscodeDone: 'Enabled',
+  loopSingle: 'Repeat One',
+  loopList: 'Repeat All',
+  fullscreen: 'Fullscreen',
+  contentFilter: 'Rating',
+  filterAll: 'All',
+  filterSafe: 'Safe',
+  filterAdult: 'Mature',
+  folders: 'Folders',
+  addFolder: 'Add',
+  refresh: 'Scan',
+  emptyVideos: 'No Videos',
+  emptyImages: 'No Previews',
+  noResults: 'No Matches',
+  search: 'Search',
+  clear: 'Clear',
+  cancel: 'Cancel',
+  passcode: 'Passcode',
+  passcodeOff: 'Off',
+  passcodePin: 'PIN',
+  passcodePattern: 'Pattern',
+  passcodeChange: 'Change',
+  lockTrigger: 'Require On',
+  lockOnWindow: 'Window Close',
+  lockOnApp: 'App Quit',
+  passcodeEnter: 'Enter Passcode',
+  passcodeNew: 'New Passcode',
+  passcodeConfirm: 'Confirm',
+  passcodeVerify: 'Verify',
+  passcodeMismatch: 'Mismatch',
+  passcodeWrong: 'Incorrect',
+  passcodeTooShort: 'Min 4 Dots',
+  sort: 'Sort',
+  sortAsc: 'Ascending',
+  sortDesc: 'Descending',
+  sortRecent: 'Recent',
+  sortName: 'Name',
+  sortDate: 'Date',
+  selectAll: 'Select All',
+  deselectAll: 'Deselect All',
+  selectedPrefix: 'Selected',
+  selectedSuffix: '',
+  exportSelected: 'Export',
+  exportedPrefix: 'Exported',
+  details: 'Details',
+  saveAs: 'Save As',
+  savedSuccess: 'Saved',
+  applyInWe: 'Apply in Wallpaper Engine',
+  appliedInWe: 'Applied in Wallpaper Engine',
+  weNotInstalled: 'Wallpaper Engine not found',
+  openInSteam: 'View in Steam Workshop',
+  openInExplorer: 'Show in Explorer',
+  detailSectionFile: 'File',
+  detailSectionMedia: 'Media',
+  detailSectionProject: 'Wallpaper Project',
+  detailLabels: {
+    fileName: 'File Name',
+    format: 'Format',
+    fileSize: 'Size',
+    createdAt: 'Created',
+    modifiedAt: 'Modified',
+    resolution: 'Resolution',
+    duration: 'Duration',
+    fps: 'Frame Rate',
+    videoCodec: 'Video Codec',
+    audioCodec: 'Audio Codec',
+    bitrate: 'Bitrate',
+    mediaCreatedAt: 'Media Created',
+    takenAt: 'Date Taken',
+    camera: 'Camera',
+    exposureInfo: 'Exposure',
+    software: 'Software',
+    projectTitle: 'Title',
+    projectType: 'Type',
+    contentRating: 'Rating',
+    tags: 'Tags',
+    workshopId: 'Workshop ID',
+    visibility: 'Visibility',
+    version: 'Version',
+    description: 'Description',
+  },
+  workshop: 'Workshop',
+  presetNames: {
+    azure: 'Azure',
+    graphite: 'Graphite',
+    sage: 'Sage',
+    apricot: 'Apricot',
+    iris: 'Iris',
+    rose: 'Rose',
+  },
+};
+
+export function resolveLocale(raw?: string): Locale {
+  const lang = (raw || navigator.language || 'en').toLowerCase();
+  return lang.startsWith('zh') ? 'zh' : 'en';
+}
+
+export function getMessages(locale: Locale): Messages {
+  return locale === 'zh' ? ZH : EN;
+}

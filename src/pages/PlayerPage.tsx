@@ -1,0 +1,1451 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  FastForward,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Rewind,
+  Volume1,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { Messages } from '../i18n/strings';
+import { LoopMode, MediaItem } from '../types';
+
+interface PlayerPageProps {
+  items: MediaItem[];
+  currentIndex: number;
+  onIndexChange: (nextIndex: number) => void;
+  onBack: () => void;
+  loopMode: LoopMode;
+  onLoopModeChange: (mode: LoopMode) => void;
+  playbackRate: number;
+  onPlaybackRateChange: (rate: number) => void;
+  volume: number;
+  muted: boolean;
+  onVolumeChange: (volume: number, muted: boolean) => void;
+  messages: Messages;
+}
+
+const SEEK_STEP_SECONDS = 5;
+const HOLD_BUTTON_SEEK_RATE = 5;
+const LONG_PRESS_MS = 240;
+const SCRUB_DRAG_THRESHOLD = 10;
+const CAPSULE_HIDE_DELAY_MS = 360;
+const HOTZONE_IDLE_HIDE_MS = 2000;
+const FULLSCREEN_CURSOR_HIDE_MS = 2000;
+const BOTTOM_PROXIMITY_PX = 132;
+const PLAYBACK_RATES = [0.5, 0.75, 1, 2, 3] as const;
+
+function formatTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+function formatRate(rate: number): string {
+  return `${rate}x`;
+}
+
+function getLongPressTargetRate(baseRate: number): number {
+  if (baseRate === 2) return 3;
+  if (baseRate === 3) return 2;
+  return 2;
+}
+
+export const PlayerPage: React.FC<PlayerPageProps> = ({
+  items,
+  currentIndex,
+  onIndexChange,
+  onBack,
+  loopMode,
+  onLoopModeChange,
+  playbackRate,
+  onPlaybackRateChange,
+  volume,
+  muted,
+  onVolumeChange,
+  messages,
+}) => {
+  const item = items[currentIndex];
+  const hasMultiple = items.length > 1;
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const timelineTrackRef = useRef<HTMLDivElement>(null);
+  const volumeTrackRef = useRef<HTMLDivElement>(null);
+  const playbackRateRef = useRef<number>(playbackRate);
+  playbackRateRef.current = playbackRate;
+  const loopModeRef = useRef<LoopMode>(loopMode);
+  loopModeRef.current = loopMode;
+  const hasMultipleRef = useRef<boolean>(hasMultiple);
+  hasMultipleRef.current = hasMultiple;
+  const goNextRef = useRef<() => void>(() => {});
+
+  // Automatic seek-paced playback fallback for videos whose D3D11 hardware decoder
+  // deadlocks at high playbackRate (e.g. silent 4K60 H.264 @ 3x)
+  const fallbackActiveRef = useRef<boolean>(false);
+  const fallbackPausedRef = useRef<boolean>(false);
+  const fallbackRateRef = useRef<number>(1);
+  const fallbackVirtualTimeRef = useRef<number>(0);
+  const fallbackLastTsRef = useRef<number>(0);
+  const fallbackLastWriteTsRef = useRef<number>(0);
+  const fallbackRafRef = useRef<number | null>(null);
+
+  // Edge arrow reveal state
+  const [edgeSide, setEdgeSide] = useState<'left' | 'right' | null>(null);
+  const edgeArrowHoverRef = useRef(false);
+
+  // Bottom capsule auto-hide state (pops up on bottom proximity, retracts briskly when away,
+  // and auto-hides after 2s if mouse stays idle in hot zone without hovering a control)
+  const [controlsVisible, setControlsVisible] = useState(false);
+  const capsuleHoverRef = useRef(false);
+  const nearBottomRef = useRef(false);
+  const hideTimerRef = useRef<number | null>(null);
+  const hotzoneIdleTimerRef = useRef<number | null>(null);
+
+  // Fullscreen idle cursor auto-hide
+  const [cursorHidden, setCursorHidden] = useState(false);
+  const fsCursorTimerRef = useRef<number | null>(null);
+  const isFullscreenRef = useRef(false);
+
+  // Video playback state
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [holdIndicator, setHoldIndicator] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Timeline drag state
+  const [isTimelineDragging, setIsTimelineDragging] = useState(false);
+  const timelineDraggingRef = useRef(false);
+
+  // Top floating pill (rate / loop / zoom)
+  const [topHudText, setTopHudText] = useState<string | null>(null);
+  const topHudTimerRef = useRef<number | null>(null);
+
+  // Centered Volume HUD (shown in middle of stage on wheel or vertical slider)
+  const [volumeHudPct, setVolumeHudPct] = useState<number | null>(null);
+  const volumeHudTimerRef = useRef<number | null>(null);
+
+  // Vertical volume popover drag state
+  const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
+  const volumeDraggingRef = useRef(false);
+
+  // Long-press timers & seek-gated 5x forward/reverse hold loop (never overflows 4K decoder)
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const holdSeekRafRef = useRef<number | null>(null);
+  const holdSeekStartTsRef = useRef<number>(0);
+  const holdSeekLastWriteTsRef = useRef<number>(0);
+  const holdSeekOriginTimeRef = useRef<number>(0);
+  const holdSeekTargetTimeRef = useRef<number>(0);
+  const holdSeekWasPlayingRef = useRef<boolean>(true);
+  const holdSeekActiveRef = useRef<boolean>(false);
+
+  const videoGestureRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    originTime: number;
+    scrubbing: boolean;
+  }>({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    originTime: 0,
+    scrubbing: false,
+  });
+
+  // Image zoom & pan state
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const panDragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  }>({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    originX: 0,
+    originY: 0,
+  });
+
+  const cancelHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelHotzoneIdleTimer = useCallback(() => {
+    if (hotzoneIdleTimerRef.current !== null) {
+      window.clearTimeout(hotzoneIdleTimerRef.current);
+      hotzoneIdleTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelFsCursorTimer = useCallback(() => {
+    if (fsCursorTimerRef.current !== null) {
+      window.clearTimeout(fsCursorTimerRef.current);
+      fsCursorTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleHotzoneIdleHide = useCallback(() => {
+    cancelHotzoneIdleTimer();
+    if (
+      capsuleHoverRef.current ||
+      edgeArrowHoverRef.current ||
+      timelineDraggingRef.current ||
+      volumeDraggingRef.current ||
+      holdSeekActiveRef.current
+    ) {
+      return;
+    }
+    hotzoneIdleTimerRef.current = window.setTimeout(() => {
+      if (
+        !capsuleHoverRef.current &&
+        !edgeArrowHoverRef.current &&
+        !timelineDraggingRef.current &&
+        !volumeDraggingRef.current &&
+        !holdSeekActiveRef.current
+      ) {
+        setControlsVisible(false);
+        setVolumePopoverOpen(false);
+        setEdgeSide(null);
+      }
+      hotzoneIdleTimerRef.current = null;
+    }, HOTZONE_IDLE_HIDE_MS);
+  }, [cancelHotzoneIdleTimer]);
+
+  const resetFullscreenCursorTimer = useCallback(() => {
+    cancelFsCursorTimer();
+    setCursorHidden(false);
+    if (!isFullscreenRef.current) return;
+    fsCursorTimerRef.current = window.setTimeout(() => {
+      if (
+        isFullscreenRef.current &&
+        !capsuleHoverRef.current &&
+        !edgeArrowHoverRef.current &&
+        !timelineDraggingRef.current &&
+        !volumeDraggingRef.current &&
+        !holdSeekActiveRef.current
+      ) {
+        setCursorHidden(true);
+        setControlsVisible(false);
+        setVolumePopoverOpen(false);
+        setEdgeSide(null);
+      }
+      fsCursorTimerRef.current = null;
+    }, FULLSCREEN_CURSOR_HIDE_MS);
+  }, [cancelFsCursorTimer]);
+
+  const scheduleHideControls = useCallback(() => {
+    cancelHideTimer();
+    if (
+      capsuleHoverRef.current ||
+      nearBottomRef.current ||
+      timelineDraggingRef.current ||
+      volumeDraggingRef.current ||
+      holdSeekActiveRef.current
+    ) {
+      return;
+    }
+    hideTimerRef.current = window.setTimeout(() => {
+      if (
+        !capsuleHoverRef.current &&
+        !nearBottomRef.current &&
+        !timelineDraggingRef.current &&
+        !volumeDraggingRef.current &&
+        !holdSeekActiveRef.current
+      ) {
+        setControlsVisible(false);
+        setVolumePopoverOpen(false);
+      }
+      hideTimerRef.current = null;
+    }, CAPSULE_HIDE_DELAY_MS);
+  }, [cancelHideTimer]);
+
+  const revealControls = useCallback(() => {
+    cancelHideTimer();
+    setControlsVisible(true);
+  }, [cancelHideTimer]);
+
+  const showTopHud = useCallback((text: string, ms = 950) => {
+    setTopHudText(text);
+    if (topHudTimerRef.current !== null) window.clearTimeout(topHudTimerRef.current);
+    topHudTimerRef.current = window.setTimeout(() => {
+      setTopHudText(null);
+      topHudTimerRef.current = null;
+    }, ms);
+  }, []);
+
+  const showVolumeHud = useCallback((pct: number, ms = 950) => {
+    setVolumeHudPct(Math.round(pct));
+    if (volumeHudTimerRef.current !== null) window.clearTimeout(volumeHudTimerRef.current);
+    volumeHudTimerRef.current = window.setTimeout(() => {
+      setVolumeHudPct(null);
+      volumeHudTimerRef.current = null;
+    }, ms);
+  }, []);
+
+  const goPrev = useCallback(() => {
+    if (!hasMultiple) return;
+    onIndexChange((currentIndex - 1 + items.length) % items.length);
+  }, [currentIndex, hasMultiple, items.length, onIndexChange]);
+
+  const goNext = useCallback(() => {
+    if (!hasMultiple) return;
+    onIndexChange((currentIndex + 1) % items.length);
+  }, [currentIndex, hasMultiple, items.length, onIndexChange]);
+  goNextRef.current = goNext;
+
+  const stopFallbackRaf = useCallback(() => {
+    if (fallbackRafRef.current !== null) {
+      cancelAnimationFrame(fallbackRafRef.current);
+      fallbackRafRef.current = null;
+    }
+  }, []);
+
+  const runFallbackLoop = useCallback(() => {
+    stopFallbackRaf();
+    fallbackLastTsRef.current = performance.now();
+
+    const step = (now: number) => {
+      if (!fallbackActiveRef.current || fallbackPausedRef.current) {
+        fallbackRafRef.current = null;
+        return;
+      }
+      const vid = videoRef.current;
+      if (!vid) {
+        fallbackRafRef.current = null;
+        return;
+      }
+      const dur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
+      if (dur <= 0) {
+        fallbackRafRef.current = requestAnimationFrame(step);
+        return;
+      }
+
+      const dt = Math.min(0.1, Math.max(0, (now - fallbackLastTsRef.current) / 1000));
+      fallbackLastTsRef.current = now;
+
+      let nextT = fallbackVirtualTimeRef.current + dt * fallbackRateRef.current;
+      if (nextT >= dur) {
+        if (loopModeRef.current === 'list' && hasMultipleRef.current) {
+          fallbackActiveRef.current = false;
+          fallbackPausedRef.current = false;
+          fallbackRafRef.current = null;
+          goNextRef.current();
+          return;
+        }
+        nextT = nextT % dur;
+      }
+
+      fallbackVirtualTimeRef.current = nextT;
+
+      if (
+        !timelineDraggingRef.current &&
+        !videoGestureRef.current.scrubbing &&
+        !holdSeekActiveRef.current
+      ) {
+        setCurrentTime(nextT);
+        if (!vid.seeking && now - fallbackLastWriteTsRef.current >= 26) {
+          vid.currentTime = nextT;
+          fallbackLastWriteTsRef.current = now;
+        }
+      }
+
+      fallbackRafRef.current = requestAnimationFrame(step);
+    };
+
+    fallbackRafRef.current = requestAnimationFrame(step);
+  }, [stopFallbackRaf]);
+
+  const stopSeekFallback = useCallback(
+    (resumeNative: boolean) => {
+      stopFallbackRaf();
+      if (!fallbackActiveRef.current) return;
+      const lastVirtual = fallbackVirtualTimeRef.current;
+      fallbackActiveRef.current = false;
+      fallbackPausedRef.current = false;
+
+      const v = videoRef.current;
+      if (v) {
+        if (Number.isFinite(lastVirtual) && Number.isFinite(v.duration) && v.duration > 0) {
+          v.currentTime = Math.max(0, Math.min(v.duration, lastVirtual));
+        }
+        v.playbackRate = playbackRateRef.current;
+        if (resumeNative) {
+          v.play().catch(() => {});
+        }
+      }
+    },
+    [stopFallbackRaf]
+  );
+
+  const startSeekFallback = useCallback(
+    (rate: number, startTime: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      stopFallbackRaf();
+      fallbackActiveRef.current = true;
+      fallbackPausedRef.current = false;
+      fallbackRateRef.current = rate;
+      fallbackVirtualTimeRef.current = startTime;
+      fallbackLastWriteTsRef.current = 0;
+      v.pause();
+      setIsPlaying(true);
+      runFallbackLoop();
+    },
+    [runFallbackLoop, stopFallbackRaf]
+  );
+
+  const endLongPressSpeed = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+
+    if (holdSeekRafRef.current !== null) {
+      cancelAnimationFrame(holdSeekRafRef.current);
+      holdSeekRafRef.current = null;
+    }
+
+    const v = videoRef.current;
+    if (holdSeekActiveRef.current) {
+      holdSeekActiveRef.current = false;
+      if (v) {
+        const finalTarget = holdSeekTargetTimeRef.current;
+        if (Number.isFinite(finalTarget)) {
+          v.currentTime = finalTarget;
+          setCurrentTime(finalTarget);
+          fallbackVirtualTimeRef.current = finalTarget;
+        }
+        if (fallbackActiveRef.current) {
+          if (holdSeekWasPlayingRef.current) {
+            fallbackPausedRef.current = false;
+            setIsPlaying(true);
+            runFallbackLoop();
+          } else {
+            fallbackPausedRef.current = true;
+            setIsPlaying(false);
+          }
+        } else {
+          v.playbackRate = playbackRateRef.current;
+          if (holdSeekWasPlayingRef.current) {
+            v.play().catch(() => {});
+          }
+        }
+      }
+    } else if (v) {
+      if (fallbackActiveRef.current) {
+        stopSeekFallback(!fallbackPausedRef.current);
+      } else {
+        v.playbackRate = playbackRateRef.current;
+      }
+    }
+
+    setHoldIndicator(null);
+  }, [runFallbackLoop, stopSeekFallback]);
+
+  // Reset states ONLY when actually switching media item (never on playbackRate change!)
+  useEffect(() => {
+    stopSeekFallback(false);
+    endLongPressSpeed();
+    videoGestureRef.current.active = false;
+    videoGestureRef.current.scrubbing = false;
+    timelineDraggingRef.current = false;
+    setIsTimelineDragging(false);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setCurrentTime(0);
+    setDuration(0);
+    setIsPlaying(true);
+    if (!capsuleHoverRef.current && !nearBottomRef.current) {
+      setControlsVisible(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.id]);
+
+  // Sync volume, muted & base playbackRate to video element
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.volume = volume;
+    v.muted = muted;
+  }, [volume, muted, item?.id]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || holdIndicator !== null) return;
+    if (fallbackActiveRef.current) {
+      const shouldResume = !fallbackPausedRef.current;
+      stopSeekFallback(shouldResume);
+    }
+    v.playbackRate = playbackRate;
+  }, [playbackRate, holdIndicator, item?.id, stopSeekFallback]);
+
+  // Watchdog: detect Chromium D3D11 hardware-decoder deadlock at high playbackRate (e.g. silent 4K60 @ 3x)
+  // while the media is already buffered locally, and seamlessly hand off to seek-paced playback.
+  useEffect(() => {
+    if (item?.kind !== 'video') return;
+    let lastTime = -1;
+    let stallStartTs = 0;
+
+    const timer = window.setInterval(() => {
+      const v = videoRef.current;
+      if (
+        !v ||
+        fallbackActiveRef.current ||
+        holdSeekActiveRef.current ||
+        timelineDraggingRef.current ||
+        videoGestureRef.current.scrubbing ||
+        v.paused ||
+        v.ended ||
+        v.seeking ||
+        v.playbackRate <= 1 ||
+        !Number.isFinite(v.duration) ||
+        v.duration <= 0
+      ) {
+        stallStartTs = 0;
+        lastTime = v ? v.currentTime : -1;
+        return;
+      }
+
+      const t = v.currentTime;
+      const now = performance.now();
+      if (lastTime < 0 || Math.abs(t - lastTime) >= 0.015) {
+        lastTime = t;
+        stallStartTs = 0;
+        return;
+      }
+
+      if (stallStartTs === 0) {
+        stallStartTs = now;
+        return;
+      }
+
+      let isBufferedAhead = false;
+      const targetEdge = Math.min(v.duration - 0.05, t + 0.15);
+      for (let i = 0; i < v.buffered.length; i++) {
+        if (v.buffered.start(i) <= t + 0.1 && v.buffered.end(i) >= targetEdge) {
+          isBufferedAhead = true;
+          break;
+        }
+      }
+
+      const stuckMs = now - stallStartTs;
+      if (isBufferedAhead && ((v.readyState <= 2 && stuckMs >= 280) || stuckMs >= 650)) {
+        stallStartTs = 0;
+        startSeekFallback(v.playbackRate, t);
+      }
+    }, 140);
+
+    return () => window.clearInterval(timer);
+  }, [item?.id, item?.kind, startSeekFallback]);
+
+  // Track fullscreen state & manage fullscreen cursor auto-hide
+  useEffect(() => {
+    const onFsChange = () => {
+      const fs = Boolean(document.fullscreenElement);
+      isFullscreenRef.current = fs;
+      setIsFullscreen(fs);
+      if (fs) {
+        resetFullscreenCursorTimer();
+      } else {
+        cancelFsCursorTimer();
+        setCursorHidden(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, [cancelFsCursorTimer, resetFullscreenCursorTimer]);
+
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+      if (holdSeekRafRef.current !== null) cancelAnimationFrame(holdSeekRafRef.current);
+      if (fallbackRafRef.current !== null) cancelAnimationFrame(fallbackRafRef.current);
+      if (topHudTimerRef.current !== null) window.clearTimeout(topHudTimerRef.current);
+      if (volumeHudTimerRef.current !== null) window.clearTimeout(volumeHudTimerRef.current);
+      if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+      if (hotzoneIdleTimerRef.current !== null) window.clearTimeout(hotzoneIdleTimerRef.current);
+      if (fsCursorTimerRef.current !== null) window.clearTimeout(fsCursorTimerRef.current);
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    };
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (fallbackActiveRef.current) {
+      if (fallbackPausedRef.current) {
+        fallbackPausedRef.current = false;
+        setIsPlaying(true);
+        runFallbackLoop();
+      } else {
+        fallbackPausedRef.current = true;
+        stopFallbackRaf();
+        setIsPlaying(false);
+      }
+      revealControls();
+      return;
+    }
+    if (v.paused) {
+      v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+    revealControls();
+  }, [revealControls, runFallbackLoop, stopFallbackRaf]);
+
+  const seekBy = useCallback(
+    (delta: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      const baseT = fallbackActiveRef.current ? fallbackVirtualTimeRef.current : v.currentTime;
+      const maxT = Number.isFinite(v.duration) ? v.duration : baseT + Math.max(0, delta);
+      const nextT = Math.max(0, Math.min(maxT, baseT + delta));
+      v.currentTime = nextT;
+      fallbackVirtualTimeRef.current = nextT;
+      setCurrentTime(nextT);
+      revealControls();
+    },
+    [revealControls]
+  );
+
+  const toggleFullscreen = useCallback(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      stage.requestFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const cyclePlaybackRate = useCallback(() => {
+    const idx = PLAYBACK_RATES.indexOf(playbackRate as (typeof PLAYBACK_RATES)[number]);
+    const nextRate = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
+    onPlaybackRateChange(nextRate);
+    showTopHud(formatRate(nextRate), 850);
+    revealControls();
+  }, [onPlaybackRateChange, playbackRate, revealControls, showTopHud]);
+
+  const toggleLoopMode = useCallback(() => {
+    const next: LoopMode = loopMode === 'single' ? 'list' : 'single';
+    onLoopModeChange(next);
+    showTopHud(next === 'single' ? messages.loopSingle : messages.loopList, 1000);
+    revealControls();
+  }, [loopMode, messages.loopList, messages.loopSingle, onLoopModeChange, revealControls, showTopHud]);
+
+  const adjustVolumeByStep = useCallback(
+    (delta: number) => {
+      const base = muted ? 0 : volume;
+      const next = Math.max(0, Math.min(1, Math.round((base + delta) * 100) / 100));
+      onVolumeChange(next, next === 0);
+      showVolumeHud(next * 100, 950);
+    },
+    [muted, onVolumeChange, showVolumeHud, volume]
+  );
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        } else {
+          onBack();
+        }
+      } else if (e.key === 'ArrowLeft') {
+        goPrev();
+      } else if (e.key === 'ArrowRight') {
+        goNext();
+      } else if (e.key === ' ' && item?.kind === 'video') {
+        e.preventDefault();
+        togglePlay();
+      } else if ((e.key === 'f' || e.key === 'F') && item?.kind === 'video') {
+        e.preventDefault();
+        toggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [goNext, goPrev, item?.kind, onBack, toggleFullscreen, togglePlay]);
+
+  // Edge hover + Windows-taskbar-style bottom proximity capsule reveal + 2s hotzone idle hide + fullscreen cursor auto-hide
+  const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    resetFullscreenCursorTimer();
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+
+    const isNearBottom = e.clientY >= rect.bottom - BOTTOM_PROXIMITY_PX;
+    nearBottomRef.current = isNearBottom;
+    if (isNearBottom || capsuleHoverRef.current) {
+      revealControls();
+      if (!capsuleHoverRef.current) {
+        scheduleHotzoneIdleHide();
+      } else {
+        cancelHotzoneIdleTimer();
+      }
+    } else {
+      scheduleHideControls();
+    }
+
+    if (!hasMultiple) return;
+    const ratio = (e.clientX - rect.left) / rect.width;
+    if (ratio <= 0.18) {
+      setEdgeSide('left');
+      if (!edgeArrowHoverRef.current && !capsuleHoverRef.current) {
+        scheduleHotzoneIdleHide();
+      }
+    } else if (ratio >= 0.82) {
+      setEdgeSide('right');
+      if (!edgeArrowHoverRef.current && !capsuleHoverRef.current) {
+        scheduleHotzoneIdleHide();
+      }
+    } else {
+      setEdgeSide(null);
+    }
+  };
+
+  // Unified seek-gated 5x hold loop for Fast-Forward (+1) and Fast-Rewind (-1).
+  // Guards writes with !v.seeking and a 75ms throttle so heavy 4K decoders never stall or deadlock.
+  const startButtonHoldSeek = (e: React.PointerEvent, direction: 1 | -1) => {
+    if (e.button !== 0 || item?.kind !== 'video') return;
+    cancelHideTimer();
+    longPressTriggeredRef.current = false;
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      const v = videoRef.current;
+      if (!v) return;
+      const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
+      if (dur <= 0) return;
+
+      holdSeekWasPlayingRef.current = fallbackActiveRef.current
+        ? !fallbackPausedRef.current
+        : !v.paused;
+      stopFallbackRaf();
+      holdSeekActiveRef.current = true;
+      holdSeekStartTsRef.current = performance.now();
+      holdSeekLastWriteTsRef.current = 0;
+      const originT = fallbackActiveRef.current ? fallbackVirtualTimeRef.current : v.currentTime;
+      holdSeekOriginTimeRef.current = originT;
+      holdSeekTargetTimeRef.current = originT;
+      v.pause();
+
+      const step = (now: number) => {
+        if (!holdSeekActiveRef.current || !videoRef.current) return;
+        const vid = videoRef.current;
+        const elapsedSec = (now - holdSeekStartTsRef.current) / 1000;
+        const nextTime = Math.max(
+          0,
+          Math.min(dur, holdSeekOriginTimeRef.current + direction * elapsedSec * HOLD_BUTTON_SEEK_RATE)
+        );
+        holdSeekTargetTimeRef.current = nextTime;
+        setCurrentTime(nextTime);
+
+        if (!vid.seeking && now - holdSeekLastWriteTsRef.current >= 75) {
+          vid.currentTime = nextTime;
+          holdSeekLastWriteTsRef.current = now;
+        }
+
+        if ((direction < 0 && nextTime <= 0) || (direction > 0 && nextTime >= dur)) {
+          if (!vid.seeking) {
+            vid.currentTime = nextTime;
+          }
+          holdSeekRafRef.current = null;
+          return;
+        }
+
+        holdSeekRafRef.current = requestAnimationFrame(step);
+      };
+
+      holdSeekRafRef.current = requestAnimationFrame(step);
+    }, LONG_PRESS_MS);
+  };
+
+  const startFastForwardHold = (e: React.PointerEvent) => startButtonHoldSeek(e, 1);
+  const startFastRewindHold = (e: React.PointerEvent) => startButtonHoldSeek(e, -1);
+
+  const handleFastForwardPointerUp = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const wasLong = longPressTriggeredRef.current;
+    endLongPressSpeed();
+    if (!wasLong) {
+      seekBy(SEEK_STEP_SECONDS);
+    }
+    scheduleHideControls();
+  };
+
+  const handleFastRewindPointerUp = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const wasLong = longPressTriggeredRef.current;
+    endLongPressSpeed();
+    if (!wasLong) {
+      seekBy(-SEEK_STEP_SECONDS);
+    }
+    scheduleHideControls();
+  };
+
+  // Unified Video Surface Gesture:
+  // Tap -> Play/Pause | Hold Still -> 2x/3x Speed | Horizontal Drag -> Scrub Progress (no centered digits)
+  const handleVideoSurfacePointerDown = (e: React.PointerEvent<HTMLVideoElement>) => {
+    if (e.button !== 0 || item?.kind !== 'video') return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events
+    }
+
+    const v = videoRef.current;
+    videoGestureRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      originTime: fallbackActiveRef.current
+        ? fallbackVirtualTimeRef.current
+        : v
+        ? v.currentTime
+        : 0,
+      scrubbing: false,
+    };
+
+    longPressTriggeredRef.current = false;
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+    longPressTimerRef.current = window.setTimeout(() => {
+      if (!videoGestureRef.current.active || videoGestureRef.current.scrubbing) return;
+      longPressTriggeredRef.current = true;
+      const targetRate = getLongPressTargetRate(playbackRate);
+      if (v) {
+        if (fallbackActiveRef.current) {
+          stopSeekFallback(true);
+        }
+        if (v.paused) v.play().catch(() => {});
+        v.playbackRate = targetRate;
+        setHoldIndicator(formatRate(targetRate));
+      }
+    }, LONG_PRESS_MS);
+  };
+
+  const handleVideoSurfacePointerMove = (e: React.PointerEvent<HTMLVideoElement>) => {
+    const g = videoGestureRef.current;
+    if (!g.active || e.pointerId !== g.pointerId) return;
+    if (longPressTriggeredRef.current) return;
+
+    const dx = e.clientX - g.startX;
+    if (!g.scrubbing && Math.abs(dx) >= SCRUB_DRAG_THRESHOLD) {
+      g.scrubbing = true;
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      revealControls();
+    }
+
+    if (!g.scrubbing) return;
+
+    const v = videoRef.current;
+    const stageWidth = stageRef.current?.clientWidth || 800;
+    const dur = v && Number.isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
+    if (!v || dur <= 0) return;
+
+    const spanSeconds = Math.min(90, Math.max(12, dur));
+    const deltaSeconds = (dx / (stageWidth * 0.7)) * spanSeconds;
+    const targetTime = Math.max(0, Math.min(dur, g.originTime + deltaSeconds));
+
+    v.currentTime = targetTime;
+    fallbackVirtualTimeRef.current = targetTime;
+    setCurrentTime(targetTime);
+  };
+
+  const finishVideoSurfacePointer = (
+    e: React.PointerEvent<HTMLVideoElement>,
+    cancelled: boolean
+  ) => {
+    const g = videoGestureRef.current;
+    if (!g.active || e.pointerId !== g.pointerId) return;
+
+    const wasScrubbing = g.scrubbing;
+    const wasLong = longPressTriggeredRef.current;
+
+    g.active = false;
+    g.scrubbing = false;
+    endLongPressSpeed();
+
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+
+    if (!cancelled && !wasScrubbing && !wasLong) {
+      togglePlay();
+    }
+  };
+
+  // Custom precision timeline scrubbing (never glitches when rate changes; played track colored)
+  const scrubTimelineFromClientX = (clientX: number) => {
+    const track = timelineTrackRef.current;
+    const v = videoRef.current;
+    if (!track || !v) return;
+    const rect = track.getBoundingClientRect();
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
+    if (rect.width <= 0 || dur <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const nextTime = ratio * dur;
+    v.currentTime = nextTime;
+    fallbackVirtualTimeRef.current = nextTime;
+    setCurrentTime(nextTime);
+  };
+
+  const handleTimelinePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    cancelHideTimer();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events
+    }
+    timelineDraggingRef.current = true;
+    setIsTimelineDragging(true);
+    scrubTimelineFromClientX(e.clientX);
+  };
+
+  const handleTimelinePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!timelineDraggingRef.current) return;
+    e.stopPropagation();
+    scrubTimelineFromClientX(e.clientX);
+  };
+
+  const handleTimelinePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!timelineDraggingRef.current) return;
+    e.stopPropagation();
+    timelineDraggingRef.current = false;
+    setIsTimelineDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    scheduleHideControls();
+  };
+
+  // Non-passive wheel listener on stage so preventDefault works cleanly with zero passive warnings
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !item) return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (item.kind === 'video') {
+        const step = e.deltaY < 0 ? 0.05 : -0.05;
+        adjustVolumeByStep(step);
+      } else {
+        const factor = e.deltaY < 0 ? 1.14 : 0.88;
+        setZoom((prev) => {
+          const next = Math.max(0.5, Math.min(5, Number((prev * factor).toFixed(3))));
+          if (next <= 1) {
+            setPan({ x: 0, y: 0 });
+          }
+          showTopHud(`${Math.round(next * 100)}%`, 900);
+          return next;
+        });
+      }
+    };
+
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    return () => stage.removeEventListener('wheel', onWheel);
+  }, [adjustVolumeByStep, item, showTopHud]);
+
+  // Vertical volume slider pointer scrub
+  const updateVolumeFromClientY = (clientY: number) => {
+    const track = volumeTrackRef.current;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    const ratio = 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    const rounded = Math.round(ratio * 100) / 100;
+    onVolumeChange(rounded, rounded === 0);
+    showVolumeHud(rounded * 100, 950);
+  };
+
+  const handleVolumeTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    cancelHideTimer();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events
+    }
+    volumeDraggingRef.current = true;
+    setVolumePopoverOpen(true);
+    updateVolumeFromClientY(e.clientY);
+  };
+
+  const handleVolumeTrackPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!volumeDraggingRef.current) return;
+    e.stopPropagation();
+    updateVolumeFromClientY(e.clientY);
+  };
+
+  const handleVolumeTrackPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!volumeDraggingRef.current) return;
+    e.stopPropagation();
+    volumeDraggingRef.current = false;
+    setVolumePopoverOpen(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    scheduleHideControls();
+  };
+
+  const handleVideoEnded = () => {
+    if (loopMode === 'list') {
+      if (hasMultiple) {
+        goNext();
+      } else if (videoRef.current) {
+        videoRef.current.currentTime = 0;
+        videoRef.current.play().catch(() => {});
+      }
+    }
+  };
+
+  const handleImagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (zoom <= 1 || e.button !== 0) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events
+    }
+    panDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: pan.x,
+      originY: pan.y,
+    };
+  };
+
+  const handleImagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = panDragRef.current;
+    if (!st.active || e.pointerId !== st.pointerId) return;
+    setPan({
+      x: st.originX + (e.clientX - st.startX),
+      y: st.originY + (e.clientY - st.startY),
+    });
+  };
+
+  const handleImagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = panDragRef.current;
+    if (!st.active || e.pointerId !== st.pointerId) return;
+    st.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+  };
+
+  if (!item) return null;
+
+  const effectiveVolume = muted ? 0 : volume;
+  const activeTopLabel = holdIndicator !== null ? holdIndicator : topHudText;
+  const progressPct = duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
+
+  return (
+    <div className="player-page">
+      <div
+        ref={stageRef}
+        className={`player-stage${cursorHidden && isFullscreen ? ' is-cursor-hidden' : ''}`}
+        onMouseMove={handleStageMouseMove}
+        onPointerDown={() => resetFullscreenCursorTimer()}
+        onMouseLeave={() => {
+          setEdgeSide(null);
+          edgeArrowHoverRef.current = false;
+          nearBottomRef.current = false;
+          capsuleHoverRef.current = false;
+          cancelHotzoneIdleTimer();
+          scheduleHideControls();
+        }}
+      >
+        {/* Video or Image Viewport */}
+        {item.kind === 'video' ? (
+          <video
+            ref={videoRef}
+            key={item.id}
+            className="player-video"
+            src={item.mediaUrl}
+            autoPlay
+            loop={loopMode === 'single'}
+            playsInline
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => {
+              if (
+                !(fallbackActiveRef.current && !fallbackPausedRef.current) &&
+                !holdSeekActiveRef.current
+              ) {
+                setIsPlaying(false);
+              }
+            }}
+            onEnded={handleVideoEnded}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              v.volume = volume;
+              v.muted = muted;
+              v.playbackRate = playbackRate;
+              setDuration(v.duration || 0);
+            }}
+            onTimeUpdate={(e) => {
+              const v = e.currentTarget;
+              if (duration === 0 && Number.isFinite(v.duration) && v.duration > 0) {
+                setDuration(v.duration);
+              }
+              if (
+                !videoGestureRef.current.scrubbing &&
+                !timelineDraggingRef.current &&
+                !holdSeekActiveRef.current
+              ) {
+                setCurrentTime(v.currentTime);
+              }
+            }}
+            onPointerDown={handleVideoSurfacePointerDown}
+            onPointerMove={handleVideoSurfacePointerMove}
+            onPointerUp={(e) => finishVideoSurfacePointer(e, false)}
+            onPointerCancel={(e) => finishVideoSurfacePointer(e, true)}
+          />
+        ) : (
+          <div
+            className="player-image-viewport"
+            onDoubleClick={() => {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+              showTopHud('100%', 800);
+            }}
+            onPointerDown={handleImagePointerDown}
+            onPointerMove={handleImagePointerMove}
+            onPointerUp={handleImagePointerUp}
+            onPointerCancel={handleImagePointerUp}
+          >
+            <img
+              key={item.id}
+              className="player-image"
+              src={item.mediaUrl}
+              alt={item.title}
+              style={{
+                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                transition: panDragRef.current.active ? 'none' : 'transform 160ms var(--ease-apple)',
+              }}
+            />
+          </div>
+        )}
+
+        {/* Top Floating Status Pill (2x/3x/-2x/-3x Hold Speed, Rate, Loop Mode, Image Zoom) */}
+        <div
+          className={`player-status-pill glass-floating${activeTopLabel ? ' is-visible' : ''}`}
+        >
+          {holdIndicator !== null && <span className="player-status-dot" />}
+          <span>{activeTopLabel ?? ''}</span>
+        </div>
+
+        {/* Centered Volume Percentage HUD */}
+        <div
+          className={`player-center-hud glass-floating${
+            volumeHudPct !== null ? ' is-visible' : ''
+          }`}
+        >
+          {volumeHudPct === 0 ? (
+            <VolumeX size={18} strokeWidth={2.1} />
+          ) : (volumeHudPct ?? 0) < 50 ? (
+            <Volume1 size={18} strokeWidth={2.1} />
+          ) : (
+            <Volume2 size={18} strokeWidth={2.1} />
+          )}
+          <span>{volumeHudPct !== null ? `${volumeHudPct}%` : ''}</span>
+        </div>
+
+        {/* Left & Right Edge Navigation Arrows */}
+        {hasMultiple && (
+          <>
+            <button
+              type="button"
+              className={`edge-arrow edge-arrow--left glass-floating${
+                edgeSide === 'left' ? ' is-visible' : ''
+              }`}
+              onMouseEnter={() => {
+                edgeArrowHoverRef.current = true;
+                cancelHotzoneIdleTimer();
+                cancelFsCursorTimer();
+                setCursorHidden(false);
+              }}
+              onMouseLeave={() => {
+                edgeArrowHoverRef.current = false;
+                scheduleHotzoneIdleHide();
+                resetFullscreenCursorTimer();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                goPrev();
+              }}
+              aria-label="Previous"
+            >
+              <ChevronLeft size={20} strokeWidth={2.2} />
+            </button>
+
+            <button
+              type="button"
+              className={`edge-arrow edge-arrow--right glass-floating${
+                edgeSide === 'right' ? ' is-visible' : ''
+              }`}
+              onMouseEnter={() => {
+                edgeArrowHoverRef.current = true;
+                cancelHotzoneIdleTimer();
+                cancelFsCursorTimer();
+                setCursorHidden(false);
+              }}
+              onMouseLeave={() => {
+                edgeArrowHoverRef.current = false;
+                scheduleHotzoneIdleHide();
+                resetFullscreenCursorTimer();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                goNext();
+              }}
+              aria-label="Next"
+            >
+              <ChevronRight size={20} strokeWidth={2.2} />
+            </button>
+          </>
+        )}
+
+        {/* Bottom Floating Capsule Control Bar (auto-hides smoothly after idle delay) */}
+        {item.kind === 'video' && (
+          <div
+            className={`player-capsule glass-floating${controlsVisible ? ' is-visible' : ''}`}
+            onMouseEnter={() => {
+              capsuleHoverRef.current = true;
+              cancelHideTimer();
+              cancelHotzoneIdleTimer();
+              cancelFsCursorTimer();
+              setCursorHidden(false);
+              setControlsVisible(true);
+            }}
+            onMouseLeave={() => {
+              capsuleHoverRef.current = false;
+              scheduleHideControls();
+              if (nearBottomRef.current) {
+                scheduleHotzoneIdleHide();
+              }
+              resetFullscreenCursorTimer();
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="player-capsule-transport">
+              <button
+                type="button"
+                className="capsule-icon-btn"
+                onPointerDown={startFastRewindHold}
+                onPointerUp={handleFastRewindPointerUp}
+                onPointerLeave={() => {
+                  if (longPressTimerRef.current !== null || holdSeekActiveRef.current) {
+                    endLongPressSpeed();
+                    scheduleHideControls();
+                  }
+                }}
+                onPointerCancel={() => {
+                  endLongPressSpeed();
+                  scheduleHideControls();
+                }}
+                aria-label="Rewind"
+              >
+                <Rewind size={17} strokeWidth={2} />
+              </button>
+
+              <button
+                type="button"
+                className="capsule-play-btn"
+                onClick={togglePlay}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isPlaying ? (
+                  <Pause size={18} fill="currentColor" strokeWidth={2} />
+                ) : (
+                  <Play size={18} fill="currentColor" strokeWidth={2} style={{ marginLeft: 2 }} />
+                )}
+              </button>
+
+              <button
+                type="button"
+                className="capsule-icon-btn"
+                onPointerDown={startFastForwardHold}
+                onPointerUp={handleFastForwardPointerUp}
+                onPointerLeave={() => {
+                  if (longPressTimerRef.current !== null || longPressTriggeredRef.current) {
+                    longPressTriggeredRef.current = false;
+                    endLongPressSpeed();
+                    scheduleHideControls();
+                  }
+                }}
+                onPointerCancel={() => {
+                  endLongPressSpeed();
+                  scheduleHideControls();
+                }}
+                aria-label="Fast Forward"
+              >
+                <FastForward size={17} strokeWidth={2} />
+              </button>
+            </div>
+
+            {/* Precision Timeline Slider with Accent-Colored Played Track */}
+            <div className="player-timeline">
+              <span className="player-time">{formatTime(currentTime)}</span>
+              <div
+                ref={timelineTrackRef}
+                className={`timeline-track-wrap${isTimelineDragging ? ' is-dragging' : ''}`}
+                onPointerDown={handleTimelinePointerDown}
+                onPointerMove={handleTimelinePointerMove}
+                onPointerUp={handleTimelinePointerUp}
+                onPointerCancel={handleTimelinePointerUp}
+              >
+                <div className="timeline-track">
+                  <div
+                    className="timeline-track-fill"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <div
+                  className="timeline-track-thumb"
+                  style={{ left: `${progressPct}%` }}
+                />
+              </div>
+              <span className="player-time">{formatTime(duration)}</span>
+            </div>
+
+            <div className="capsule-actions">
+              {/* Fixed-Width Playback Rate Cycle Button (0.5x / 0.75x / 1x / 2x / 3x) */}
+              <button
+                type="button"
+                className={`capsule-rate-btn${playbackRate !== 1 ? ' is-modified' : ''}`}
+                onClick={cyclePlaybackRate}
+                aria-label="Playback Rate"
+              >
+                {formatRate(playbackRate)}
+              </button>
+
+              {/* Single / List Loop Toggle Button */}
+              <button
+                type="button"
+                className="capsule-icon-btn capsule-icon-btn--accent"
+                onClick={toggleLoopMode}
+                title={loopMode === 'single' ? messages.loopSingle : messages.loopList}
+                aria-label={loopMode === 'single' ? messages.loopSingle : messages.loopList}
+              >
+                {loopMode === 'single' ? (
+                  <Repeat1 size={17} strokeWidth={2.1} />
+                ) : (
+                  <Repeat size={17} strokeWidth={2.1} />
+                )}
+              </button>
+
+              {/* Volume Button + Vertical Popover */}
+              <div className={`player-volume${volumePopoverOpen ? ' is-open' : ''}`}>
+                <div className="volume-popover glass-floating">
+                  <span className="volume-value">{Math.round(effectiveVolume * 100)}</span>
+                  <div
+                    ref={volumeTrackRef}
+                    className="volume-track-wrap"
+                    onPointerDown={handleVolumeTrackPointerDown}
+                    onPointerMove={handleVolumeTrackPointerMove}
+                    onPointerUp={handleVolumeTrackPointerUp}
+                    onPointerCancel={handleVolumeTrackPointerUp}
+                  >
+                    <div className="volume-track">
+                      <div
+                        className="volume-track-fill"
+                        style={{ height: `${effectiveVolume * 100}%` }}
+                      />
+                    </div>
+                    <div
+                      className="volume-track-thumb"
+                      style={{ bottom: `${effectiveVolume * 100}%` }}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="capsule-icon-btn"
+                  onClick={() => {
+                    if (muted && volume === 0) {
+                      onVolumeChange(0.5, false);
+                      showVolumeHud(50, 950);
+                    } else {
+                      const nextMuted = !muted;
+                      onVolumeChange(volume, nextMuted);
+                      showVolumeHud(nextMuted ? 0 : volume * 100, 950);
+                    }
+                  }}
+                  aria-label="Volume"
+                >
+                  {effectiveVolume === 0 ? (
+                    <VolumeX size={17} strokeWidth={2} />
+                  ) : effectiveVolume < 0.5 ? (
+                    <Volume1 size={17} strokeWidth={2} />
+                  ) : (
+                    <Volume2 size={17} strokeWidth={2} />
+                  )}
+                </button>
+              </div>
+
+              {/* Fullscreen Toggle Button */}
+              <button
+                type="button"
+                className="capsule-icon-btn"
+                onClick={toggleFullscreen}
+                title={messages.fullscreen}
+                aria-label={messages.fullscreen}
+              >
+                {isFullscreen ? (
+                  <Minimize size={16} strokeWidth={2} />
+                ) : (
+                  <Maximize size={16} strokeWidth={2} />
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
