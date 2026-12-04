@@ -13,6 +13,12 @@
   <link rel="icon" type="image/png" href="./assets/icon.png" />
   <link rel="apple-touch-icon" href="./assets/icon.png" />
   <link rel="stylesheet" href="./styles.css" />
+  <script>
+    (function () {
+      var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
 </head>
 <body>
   <!-- Full-viewport WebGL2 Liquid Glass Caustics Backdrop -->
@@ -558,13 +564,13 @@
             <div class="app-theme-card real-surface-card">
               <div class="app-setting-row">
                 <span class="app-row-label">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+                  <svg id="appearance-row-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
                   <span data-i18n="app.appearance">外观</span>
                 </span>
                 <div class="app-capsule-tabs app-capsule-tabs--compact" id="appearance-tabs">
-                  <button type="button" class="app-capsule-btn" data-appearance="system" data-i18n="app.auto">自动</button>
+                  <button type="button" class="app-capsule-btn active app-capsule-btn--solid" data-appearance="system" data-i18n="app.auto">自动</button>
                   <button type="button" class="app-capsule-btn" data-appearance="light" data-i18n="app.light">浅色</button>
-                  <button type="button" class="app-capsule-btn active app-capsule-btn--solid" data-appearance="dark" data-i18n="app.dark">深色</button>
+                  <button type="button" class="app-capsule-btn" data-appearance="dark" data-i18n="app.dark">深色</button>
                 </div>
               </div>
             </div>

@@ -27,14 +27,17 @@
   /* Live Material metrics (overridden by Material mode & level controls) */
   --surface-alpha: 0.60;
   --elevated-alpha: 0.72;
+  --stage-alpha: 0.74;
   --glass-blur: 24px;
 
   /* Dark palette */
   --bg-page: #07090e;
   --surface-rgb: 28, 32, 42;
   --elevated-rgb: 38, 43, 56;
+  --stage-rgb: 6, 9, 18;
   --bg-surface: rgba(var(--surface-rgb), var(--surface-alpha));
   --bg-surface-strong: rgba(var(--elevated-rgb), var(--elevated-alpha));
+  --bg-stage: rgba(var(--stage-rgb), var(--stage-alpha));
   --bg-control: rgba(255, 255, 255, 0.08);
   --bg-control-hover: rgba(255, 255, 255, 0.14);
   --pill-track: rgba(255, 255, 255, 0.09);
@@ -59,6 +62,7 @@
   --bg-page: #f4f6fb;
   --surface-rgb: 255, 255, 255;
   --elevated-rgb: 255, 255, 255;
+  --stage-rgb: 248, 250, 255;
   --bg-control: rgba(18, 20, 24, 0.06);
   --bg-control-hover: rgba(18, 20, 24, 0.11);
   --pill-track: rgba(18, 20, 24, 0.07);
@@ -1239,8 +1243,8 @@ img {
   padding: 6px;
   border-radius: 14px;
   background: var(--bg-surface-strong);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(180%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(180%);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-float);
   z-index: 30;
@@ -1451,8 +1455,10 @@ img {
 .player-stage {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #060912;
+  background: var(--bg-stage);
   overflow: hidden;
+  border-top: 1px solid var(--border-subtle);
+  transition: background-color 280ms var(--ease-apple);
 }
 
 #player-wave-canvas {
@@ -1472,10 +1478,12 @@ img {
   height: 32px;
   padding: 0 15px;
   border-radius: var(--radius-pill);
-  background: rgba(18, 22, 32, 0.72);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #fff;
+  background: var(--bg-surface-strong);
+  backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(165%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(165%);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-float), inset 0 1px 0 var(--hairline);
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1483,7 +1491,9 @@ img {
   font-weight: 600;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 180ms var(--ease-apple), transform 220ms var(--ease-spring);
+  transition: opacity 180ms var(--ease-apple), transform 220ms var(--ease-spring),
+    background-color 260ms var(--ease-apple), border-color 220ms var(--ease-apple),
+    color 220ms var(--ease-apple);
 }
 
 .real-status-pill.is-visible {
@@ -1506,16 +1516,19 @@ img {
   transform: translateX(-50%);
   padding: 8px 16px;
   border-radius: var(--radius-pill);
-  background: rgba(20, 24, 34, 0.74);
-  backdrop-filter: blur(26px) saturate(175%);
-  -webkit-backdrop-filter: blur(26px) saturate(175%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  background: var(--bg-surface-strong);
+  backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(175%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(175%);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-float), inset 0 1px 0 var(--hairline);
   display: flex;
   align-items: center;
   gap: 12px;
   max-width: calc(100% - 28px);
-  color: #f5f7ff;
+  color: var(--text-primary);
+  transition: background-color 260ms var(--ease-apple), border-color 220ms var(--ease-apple),
+    backdrop-filter 260ms var(--ease-apple), -webkit-backdrop-filter 260ms var(--ease-apple),
+    color 220ms var(--ease-apple);
 }
 
 .real-capsule-transport,
@@ -1531,16 +1544,17 @@ img {
   border-radius: 50%;
   border: none;
   background: transparent;
-  color: rgba(248, 250, 255, 0.88);
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 160ms var(--ease-apple), transform 180ms var(--ease-spring);
+  transition: background-color 160ms var(--ease-apple), color 160ms var(--ease-apple),
+    transform 180ms var(--ease-spring);
 }
 
 .real-cap-icon:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--bg-control);
 }
 
 .real-cap-icon:active {
@@ -1581,7 +1595,7 @@ img {
 .real-time {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: rgba(248, 250, 255, 0.62);
+  color: var(--text-secondary);
   min-width: 34px;
   text-align: center;
 }
@@ -1599,7 +1613,7 @@ img {
   width: 100%;
   height: 5px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--pill-track);
   overflow: hidden;
 }
 
@@ -1614,11 +1628,12 @@ img {
   position: absolute;
   left: 28%;
   top: 50%;
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  border: 2px solid var(--accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
   transform: translate(-50%, -50%);
 }
 
@@ -1627,13 +1642,17 @@ img {
   width: 50px;
   border-radius: var(--radius-pill);
   border: none;
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  background: var(--pill-track);
+  color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: background-color 160ms var(--ease-apple), color 160ms var(--ease-apple);
+}
+
+.real-rate-btn:hover {
+  background: var(--bg-control-hover);
 }
 
 .real-rate-btn.is-modified {
@@ -2004,7 +2023,10 @@ img {
 /* ==================== SECTION 3: 1:1 REAL THEME PANEL ==================== */
 :root[data-material='transparent'] .app-window,
 :root[data-material='transparent'] .glass-panel,
-:root[data-material='transparent'] .glass-pill {
+:root[data-material='transparent'] .glass-pill,
+:root[data-material='transparent'] .real-player-capsule,
+:root[data-material='transparent'] .real-status-pill,
+:root[data-material='transparent'] .app-sort-popover {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   border-color: var(--border-strong);
@@ -2012,7 +2034,10 @@ img {
 
 :root[data-material='off'] .app-window,
 :root[data-material='off'] .glass-panel,
-:root[data-material='off'] .glass-pill {
+:root[data-material='off'] .glass-pill,
+:root[data-material='off'] .real-player-capsule,
+:root[data-material='off'] .real-status-pill,
+:root[data-material='off'] .app-sort-popover {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }

@@ -111,25 +111,25 @@
     },
   };
 
-  let appearanceMode = 'dark'; // 'system' | 'light' | 'dark'
-  let resolvedDark = true;
+  const systemDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  let appearanceMode = 'system'; // 'system' | 'light' | 'dark'
+  let resolvedDark = systemDarkQuery.matches;
   let currentPreset = 'azure';
   let materialMode = 'blur';   // 'off' | 'transparent' | 'blur'
   let materialLevel = 'medium'; // 'low' | 'medium' | 'high'
   let currentLang = 'zh';
 
   const shaderColors = {
-    curA: [0.04, 0.52, 1.0],
-    curB: [0.32, 0.82, 1.0],
-    tgtA: [0.04, 0.52, 1.0],
-    tgtB: [0.32, 0.82, 1.0],
-    curLight: 0.0,
-    tgtLight: 0.0,
+    curA: resolvedDark ? [0.04, 0.52, 1.0] : [0.0, 0.48, 1.0],
+    curB: resolvedDark ? [0.32, 0.82, 1.0] : [0.35, 0.78, 0.98],
+    tgtA: resolvedDark ? [0.04, 0.52, 1.0] : [0.0, 0.48, 1.0],
+    tgtB: resolvedDark ? [0.32, 0.82, 1.0] : [0.35, 0.78, 0.98],
+    curLight: resolvedDark ? 0.0 : 1.0,
+    tgtLight: resolvedDark ? 0.0 : 1.0,
   };
 
   const root = document.documentElement;
   const themeWaveEl = document.getElementById('theme-wave');
-  const systemDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
   /* ==================== 0. PLATFORM DETECTION (WINDOWS / MACOS / IOS / ANDROID) ==================== */
   function detectPlatform() {
@@ -186,33 +186,36 @@
   function applyMaterial() {
     let surfaceAlpha = 0.54;
     let elevatedAlpha = 0.66;
+    let stageAlpha = 0.68;
     let blurPx = 24;
 
     if (materialMode === 'off') {
       surfaceAlpha = 1.0;
       elevatedAlpha = 1.0;
+      stageAlpha = 1.0;
       blurPx = 0;
     } else if (materialMode === 'transparent') {
       const map = {
-        low: [0.46, 0.52],
-        medium: [0.22, 0.28],
-        high: [0.08, 0.14],
+        low: [0.46, 0.56, 0.68],
+        medium: [0.22, 0.34, 0.42],
+        high: [0.08, 0.20, 0.16],
       };
-      [surfaceAlpha, elevatedAlpha] = map[materialLevel] || map.medium;
+      [surfaceAlpha, elevatedAlpha, stageAlpha] = map[materialLevel] || map.medium;
       blurPx = 0;
     } else {
       const map = {
-        low: [0.64, 0.72, 16],
-        medium: [0.48, 0.58, 34],
-        high: [0.34, 0.44, 56],
+        low: [0.64, 0.74, 0.80, 16],
+        medium: [0.48, 0.62, 0.64, 34],
+        high: [0.34, 0.48, 0.44, 56],
       };
-      [surfaceAlpha, elevatedAlpha, blurPx] = map[materialLevel] || map.medium;
+      [surfaceAlpha, elevatedAlpha, stageAlpha, blurPx] = map[materialLevel] || map.medium;
     }
 
     root.setAttribute('data-material', materialMode);
     root.setAttribute('data-material-level', materialLevel);
     root.style.setProperty('--surface-alpha', String(surfaceAlpha));
     root.style.setProperty('--elevated-alpha', String(elevatedAlpha));
+    root.style.setProperty('--stage-alpha', String(stageAlpha));
     root.style.setProperty('--glass-blur', `${blurPx}px`);
 
     // Sync real ThemePage material collapse UI
@@ -280,12 +283,18 @@
       }
     });
 
-    // Sync Appearance CapsuleTabs
+    // Sync Appearance CapsuleTabs & Moon/Sun row icon
     document.querySelectorAll('[data-appearance]').forEach((btn) => {
       const active = btn.dataset.appearance === appearanceMode;
       btn.classList.toggle('active', active);
       btn.classList.toggle('app-capsule-btn--solid', active);
     });
+    const appIcon = document.getElementById('appearance-row-icon');
+    if (appIcon) {
+      appIcon.innerHTML = resolvedDark
+        ? '<path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>'
+        : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>';
+    }
 
     applyMaterial();
   }
@@ -1016,19 +1025,36 @@
 
       const w = canvas.width;
       const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Sync video canvas mood with Light/Dark appearance AND Material transparency
+      const stageAlphaVal = parseFloat(getComputedStyle(root).getPropertyValue('--stage-alpha')) || 0.7;
+      const washAlpha = materialMode === 'off' ? 1.0 : Math.min(0.92, stageAlphaVal * 0.85);
       const bg = ctx.createLinearGradient(0, 0, w, h);
-      bg.addColorStop(0, '#070c1a');
-      bg.addColorStop(0.55, '#0c1830');
-      bg.addColorStop(1, '#12102c');
+      if (resolvedDark) {
+        bg.addColorStop(0, `rgba(7, 12, 26, ${washAlpha.toFixed(3)})`);
+        bg.addColorStop(0.55, `rgba(12, 24, 48, ${washAlpha.toFixed(3)})`);
+        bg.addColorStop(1, `rgba(18, 16, 44, ${washAlpha.toFixed(3)})`);
+      } else {
+        bg.addColorStop(0, `rgba(244, 248, 255, ${washAlpha.toFixed(3)})`);
+        bg.addColorStop(0.52, `rgba(234, 242, 254, ${washAlpha.toFixed(3)})`);
+        bg.addColorStop(1, `rgba(242, 238, 255, ${washAlpha.toFixed(3)})`);
+      }
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
       const rgb = getComputedStyle(root).getPropertyValue('--accent-rgb').trim() || '10, 132, 255';
-      const ribbons = [
-        { amp: 52, freq: 0.0055, yBase: h * 0.45, speed: 1.0, alpha: 0.44, color: `rgba(${rgb},` },
-        { amp: 66, freq: 0.0042, yBase: h * 0.55, speed: -0.75, alpha: 0.34, color: 'rgba(100, 210, 255,' },
-        { amp: 42, freq: 0.0076, yBase: h * 0.50, speed: 1.3, alpha: 0.28, color: 'rgba(168, 122, 255,' },
-      ];
+      const ribbons = resolvedDark
+        ? [
+            { amp: 52, freq: 0.0055, yBase: h * 0.45, speed: 1.0, alpha: 0.44, color: `rgba(${rgb},` },
+            { amp: 66, freq: 0.0042, yBase: h * 0.55, speed: -0.75, alpha: 0.34, color: 'rgba(100, 210, 255,' },
+            { amp: 42, freq: 0.0076, yBase: h * 0.50, speed: 1.3, alpha: 0.28, color: 'rgba(168, 122, 255,' },
+          ]
+        : [
+            { amp: 52, freq: 0.0055, yBase: h * 0.45, speed: 1.0, alpha: 0.34, color: `rgba(${rgb},` },
+            { amp: 66, freq: 0.0042, yBase: h * 0.55, speed: -0.75, alpha: 0.28, color: 'rgba(56, 189, 248,' },
+            { amp: 42, freq: 0.0076, yBase: h * 0.50, speed: 1.3, alpha: 0.24, color: 'rgba(139, 92, 246,' },
+          ];
 
       ribbons.forEach((rb, idx) => {
         ctx.beginPath();
@@ -1043,7 +1069,7 @@
         ctx.closePath();
         const grad = ctx.createLinearGradient(0, rb.yBase - rb.amp, 0, h);
         grad.addColorStop(0, `${rb.color} ${rb.alpha})`);
-        grad.addColorStop(0.65, `${rb.color} 0.08)`);
+        grad.addColorStop(0.65, `${rb.color} ${resolvedDark ? '0.08' : '0.10'})`);
         grad.addColorStop(1, `${rb.color} 0)`);
         ctx.fillStyle = grad;
         ctx.fill();
@@ -1843,7 +1869,7 @@
   applyPlatformUI();
   window.addEventListener('resize', applyPlatformUI, { passive: true });
   buildRealPresetGrid();
-  applyTheme('azure', 'dark');
+  commitThemeVisuals('azure', 'system', true);
   initSmartNavbar();
   initLiquidShader();
   initHero3DAndHomeMockup();
