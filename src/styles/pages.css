@@ -1850,3 +1850,100 @@
   align-items: center;
   gap: var(--space-8);
 }
+
+/* ==================== Update Row & Feedback Modal ==================== */
+.update-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.update-version-badge {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--pill-track);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+}
+
+.update-status-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.update-status-text--error {
+  color: #ff453a;
+}
+
+.feedback-modal {
+  max-width: 520px;
+}
+
+.feedback-modal-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.feedback-type-row {
+  display: flex;
+  align-items: center;
+}
+
+.feedback-input,
+.feedback-textarea {
+  width: 100%;
+  border-radius: var(--radius-card-inner);
+  background: var(--pill-track);
+  border: 1px solid var(--border-subtle);
+  padding: 10px 14px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  outline: none;
+  cursor: text;
+  user-select: text;
+  transition: border-color 180ms var(--ease-apple), background-color 180ms var(--ease-apple);
+}
+
+.feedback-input::placeholder,
+.feedback-textarea::placeholder {
+  color: var(--text-tertiary);
+}
+
+.feedback-input:focus,
+.feedback-textarea:focus {
+  border-color: var(--accent);
+}
+
+.feedback-textarea {
+  resize: vertical;
+  min-height: 110px;
+}
+
+.feedback-modal button:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}

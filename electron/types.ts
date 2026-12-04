@@ -89,6 +89,24 @@ export interface DesktopVisibilityState {
   seq?: number;
 }
 
+export type UpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'installing'
+  | 'error';
+
+export interface UpdateState {
+  status: UpdateStatus;
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseNotes: string | null;
+  progress: number;
+  error: string | null;
+}
+
 export interface AppSettings {
   appearanceMode: AppearanceMode;
   presetId: PresetId;
@@ -101,6 +119,7 @@ export interface AppSettings {
   muted: boolean;
   contentFilter: ContentFilter;
   closeToTray: boolean;
+  autoUpdate: boolean;
   onboardingCompleted: boolean;
   lockTrigger: LockTrigger;
   sortBy: SortBy;

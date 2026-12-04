@@ -1,0 +1,12 @@
+{
+  "version": "1.0.0",
+  "releaseDate": "2026-12-04",
+  "releaseNotes": "Wallpaper++ v1.0.0 正式版",
+  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.0.0/Wallpaper++-1.0.0-Setup.exe",
+  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.0.0/Wallpaper++-1.0.0-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/latest",
+  "sha256": {
+    "setup": "",
+    "portable": ""
+  }
+}

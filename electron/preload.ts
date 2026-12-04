@@ -9,6 +9,7 @@ import type {
   MaterialMode,
   MediaDetails,
   ScanResult,
+  UpdateState,
 } from './types';
 
 const api = {
@@ -82,6 +83,19 @@ const api = {
   getAutoStart: (): Promise<AutoStartState> => ipcRenderer.invoke('system:getAutoStart'),
   setAutoStart: (next: AutoStartState): Promise<AutoStartState> =>
     ipcRenderer.invoke('system:setAutoStart', next),
+  openExternal: (url: string): Promise<boolean> =>
+    ipcRenderer.invoke('system:openExternal', url),
+
+  getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:getVersion'),
+  getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:getState'),
+  checkForUpdates: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
+  installUpdate: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('update:install'),
+  onUpdateStatusChanged: (cb: (state: UpdateState) => void): (() => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, state: UpdateState) => cb(state);
+    ipcRenderer.on('update:statusChanged', listener);
+    return () => ipcRenderer.removeListener('update:statusChanged', listener);
+  },
 
   applyMaterial: (payload: {
     mode: MaterialMode;

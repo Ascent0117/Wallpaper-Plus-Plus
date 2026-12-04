@@ -29,6 +29,7 @@ interface PlayerPageProps {
   volume: number;
   muted: boolean;
   onVolumeChange: (volume: number, muted: boolean) => void;
+  externalPaused?: boolean;
   messages: Messages;
 }
 
@@ -72,6 +73,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   volume,
   muted,
   onVolumeChange,
+  externalPaused = false,
   messages,
 }) => {
   const item = items[currentIndex];
@@ -118,6 +120,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
 
   // Video playback state
   const [isPlaying, setIsPlaying] = useState(true);
+  const wasPlayingBeforeExternalPauseRef = useRef(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [holdIndicator, setHoldIndicator] = useState<string | null>(null);
@@ -498,6 +501,37 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
     v.playbackRate = playbackRate;
   }, [playbackRate, holdIndicator, item?.id, stopSeekFallback]);
+
+  // Auto-pause video when Details modal (or any external overlay) opens, and resume on close
+  useEffect(() => {
+    if (item?.kind !== 'video') return;
+    const v = videoRef.current;
+    if (!v) return;
+
+    if (externalPaused) {
+      const currentlyPlaying = fallbackActiveRef.current ? !fallbackPausedRef.current : !v.paused;
+      wasPlayingBeforeExternalPauseRef.current = currentlyPlaying;
+      if (currentlyPlaying) {
+        if (fallbackActiveRef.current) {
+          fallbackPausedRef.current = true;
+          stopFallbackRaf();
+        } else {
+          v.pause();
+        }
+        setIsPlaying(false);
+      }
+    } else if (wasPlayingBeforeExternalPauseRef.current) {
+      wasPlayingBeforeExternalPauseRef.current = false;
+      if (fallbackActiveRef.current) {
+        fallbackPausedRef.current = false;
+        runFallbackLoop();
+        setIsPlaying(true);
+      } else {
+        v.play().catch(() => {});
+        setIsPlaying(true);
+      }
+    }
+  }, [externalPaused, item?.kind, runFallbackLoop, stopFallbackRaf]);
 
   // Watchdog: detect Chromium D3D11 hardware-decoder deadlock at high playbackRate (e.g. silent 4K60 @ 3x)
   // while the media is already buffered locally, and seamlessly hand off to seek-paced playback.

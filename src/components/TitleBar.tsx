@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   Film,
   Image as ImageIcon,
+  Info,
   LayoutGrid,
   Maximize2,
   Minimize2,
@@ -50,6 +51,7 @@ interface TitleBarProps {
   allSelected: boolean;
   onToggleSelectAll: () => void;
   onOpenTheme: () => void;
+  onOpenPlayerDetails?: () => void;
   onBack: () => void;
   onRefresh: () => void;
   isScanning: boolean;
@@ -78,6 +80,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   allSelected,
   onToggleSelectAll,
   onOpenTheme,
+  onOpenPlayerDetails,
   onBack,
   onRefresh,
   isScanning,
@@ -468,6 +471,24 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 <Settings size={15} strokeWidth={2} />
               </span>
               <span>{messages.theme}</span>
+            </button>
+            <div className="win-divider" />
+          </>
+        )}
+
+        {!hideChromeControls && route === 'player' && onOpenPlayerDetails && (
+          <>
+            <button
+              type="button"
+              className="pill-btn no-drag"
+              onClick={onOpenPlayerDetails}
+              title={messages.details}
+              aria-label={messages.details}
+            >
+              <span className="inline-label-icon">
+                <Info size={15} strokeWidth={2} />
+              </span>
+              <span>{messages.details}</span>
             </button>
             <div className="win-divider" />
           </>

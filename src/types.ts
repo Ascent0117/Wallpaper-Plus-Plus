@@ -83,6 +83,24 @@ export interface DesktopVisibilityState {
   seq?: number;
 }
 
+export type UpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'installing'
+  | 'error';
+
+export interface UpdateState {
+  status: UpdateStatus;
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseNotes: string | null;
+  progress: number;
+  error: string | null;
+}
+
 export interface AppSettings {
   appearanceMode: AppearanceMode;
   presetId: PresetId;
@@ -95,6 +113,7 @@ export interface AppSettings {
   muted: boolean;
   contentFilter: ContentFilter;
   closeToTray: boolean;
+  autoUpdate: boolean;
   onboardingCompleted: boolean;
   lockTrigger: LockTrigger;
   sortBy: SortBy;
@@ -145,6 +164,12 @@ export interface WppApi {
   onSystemThemeChanged: (cb: (data: { isDark: boolean }) => void) => () => void;
   getAutoStart: () => Promise<AutoStartState>;
   setAutoStart: (next: AutoStartState) => Promise<AutoStartState>;
+  openExternal: (url: string) => Promise<boolean>;
+  getAppVersion: () => Promise<string>;
+  getUpdateState: () => Promise<UpdateState>;
+  checkForUpdates: () => Promise<UpdateState>;
+  installUpdate: () => Promise<{ ok: boolean; error?: string }>;
+  onUpdateStatusChanged: (cb: (state: UpdateState) => void) => () => void;
   applyMaterial: (payload: {
     mode: MaterialMode;
     level: MaterialLevel;

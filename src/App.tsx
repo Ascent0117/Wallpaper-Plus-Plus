@@ -5,6 +5,7 @@ import { LockScreen } from './components/LockScreen';
 import { OnboardingView } from './components/OnboardingView';
 import { PasscodeModal, PasscodeModalPurpose } from './components/PasscodeModal';
 import { MediaDetailsModal } from './components/MediaDetailsModal';
+import { FeedbackModal } from './components/FeedbackModal';
 import { HomePage } from './pages/HomePage';
 import { PlayerPage } from './pages/PlayerPage';
 import { ThemePage } from './pages/ThemePage';
@@ -31,6 +32,7 @@ import {
   SortBy,
   SortOrder,
   StartupMode,
+  UpdateState,
 } from './types';
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -45,6 +47,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   muted: false,
   contentFilter: 'all',
   closeToTray: true,
+  autoUpdate: false,
   onboardingCompleted: false,
   lockTrigger: 'app',
   sortBy: 'recent',
@@ -77,10 +80,19 @@ export const App: React.FC = () => {
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
-  // Details modal & Toast state
+  // Details modal, Feedback modal & Toast state
   const [detailsItem, setDetailsItem] = useState<MediaItem | null>(null);
   const [detailsData, setDetailsData] = useState<MediaDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateState>({
+    status: 'idle',
+    currentVersion: '1.0.0',
+    latestVersion: null,
+    releaseNotes: null,
+    progress: 0,
+    error: null,
+  });
   const [toastText, setToastText] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -189,6 +201,7 @@ export const App: React.FC = () => {
     let cleanupTheme: (() => void) | undefined;
     let cleanupMax: (() => void) | undefined;
     let cleanupDesktop: (() => void) | undefined;
+    let cleanupUpdate: (() => void) | undefined;
 
     const init = async () => {
       if (!window.wpp) {
@@ -246,6 +259,11 @@ export const App: React.FC = () => {
       cleanupDesktop = window.wpp.onDesktopVisibilityChanged((vis) => {
         setDesktopVisibility(vis);
       });
+      const initialUpdate = await window.wpp.getUpdateState();
+      if (initialUpdate) setUpdateState(initialUpdate);
+      cleanupUpdate = window.wpp.onUpdateStatusChanged((nextUpdate) => {
+        setUpdateState(nextUpdate);
+      });
 
       await scanMedia();
     };
@@ -256,6 +274,7 @@ export const App: React.FC = () => {
       cleanupTheme?.();
       cleanupMax?.();
       cleanupDesktop?.();
+      cleanupUpdate?.();
     };
   }, []);
 
@@ -660,6 +679,9 @@ export const App: React.FC = () => {
         allSelected={allSelected}
         onToggleSelectAll={handleToggleSelectAll}
         onOpenTheme={() => setRoute('theme')}
+        onOpenPlayerDetails={
+          currentPlayerItem ? () => handleOpenDetails(currentPlayerItem) : undefined
+        }
         onBack={() => {
           setRoute('home');
           setPlayerQueue([]);
@@ -724,6 +746,7 @@ export const App: React.FC = () => {
           volume={settings.volume}
           muted={settings.muted}
           onVolumeChange={(volume, muted) => updateSettings({ volume, muted })}
+          externalPaused={Boolean(detailsItem)}
           messages={messages}
         />
       ) : (
@@ -767,6 +790,7 @@ export const App: React.FC = () => {
               lockStatus={lockStatus}
               desktopVisibility={desktopVisibility}
               workshopCount={workshopCount}
+              updateState={updateState}
               messages={messages}
               onAppearanceChange={handleAppearanceChange}
               onPresetChange={handlePresetChange}
@@ -775,6 +799,19 @@ export const App: React.FC = () => {
               onStartupModeChange={handleStartupModeChange}
               onSilentStartChange={handleSilentStartChange}
               onCloseToTrayChange={(closeToTray) => updateSettings({ closeToTray })}
+              onAutoUpdateChange={(autoUpdate) => {
+                updateSettings({ autoUpdate });
+                if (autoUpdate && updateState.status === 'available') {
+                  void window.wpp?.installUpdate();
+                }
+              }}
+              onCheckUpdate={() => {
+                void window.wpp?.checkForUpdates();
+              }}
+              onInstallUpdate={() => {
+                void window.wpp?.installUpdate();
+              }}
+              onOpenFeedback={() => setFeedbackOpen(true)}
               onPasscodeModeSelect={handlePasscodeModeSelect}
               onPasscodeChangeClick={() =>
                 setPasscodeModal({ purpose: 'change', targetMode: lockStatus.mode })
@@ -823,6 +860,15 @@ export const App: React.FC = () => {
             setDetailsItem(null);
             setDetailsData(null);
           }}
+        />
+      )}
+
+      {!isLocked && feedbackOpen && (
+        <FeedbackModal
+          appVersion={updateState.currentVersion}
+          messages={messages}
+          onSubmitted={(msg) => showToast(msg)}
+          onClose={() => setFeedbackOpen(false)}
         />
       )}
 

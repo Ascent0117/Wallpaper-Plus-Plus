@@ -34,6 +34,7 @@ import {
 } from './windowEffects';
 import { getAutoStartState, setAutoStartState } from './startupManager';
 import { DesktopBridge } from './desktopBridge';
+import { AppUpdater } from './updater';
 import {
   AppSettings,
   AutoStartState,
@@ -83,6 +84,7 @@ let lastRevealedAt = 0;
 const isSilentLaunch = process.argv.includes('--silent');
 const allowedRoots = new Set<string>();
 const desktopBridge = new DesktopBridge();
+let appUpdater: AppUpdater | null = null;
 let activeHotkeyAccelerator = '';
 let isRecordingHotkey = false;
 
@@ -649,6 +651,47 @@ function registerIpcHandlers(): void {
   ipcMain.handle('system:getTheme', () => ({ isDark: nativeTheme.shouldUseDarkColors }));
   ipcMain.handle('system:getAutoStart', () => getAutoStartState());
   ipcMain.handle('system:setAutoStart', (_evt, next: AutoStartState) => setAutoStartState(next));
+  ipcMain.handle('system:openExternal', async (_evt, rawUrl: string) => {
+    try {
+      const parsed = new URL(String(rawUrl || ''));
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+      await shell.openExternal(parsed.toString());
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  ipcMain.handle('app:getVersion', () => app.getVersion());
+  ipcMain.handle('update:getState', () =>
+    appUpdater
+      ? appUpdater.getState()
+      : {
+          status: 'idle',
+          currentVersion: app.getVersion(),
+          latestVersion: null,
+          releaseNotes: null,
+          progress: 0,
+          error: null,
+        }
+  );
+  ipcMain.handle('update:check', async () => {
+    if (!appUpdater) {
+      return {
+        status: 'idle',
+        currentVersion: app.getVersion(),
+        latestVersion: null,
+        releaseNotes: null,
+        progress: 0,
+        error: null,
+      };
+    }
+    return appUpdater.checkForUpdates({ background: false });
+  });
+  ipcMain.handle('update:install', async () => {
+    if (!appUpdater) return { ok: false, error: 'Updater unavailable' };
+    return appUpdater.downloadAndInstall();
+  });
 
   ipcMain.handle(
     'window:applyMaterial',
@@ -704,8 +747,25 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    if (process.platform === 'win32') {
+      app.setAppUserModelId('com.ascent0117.wallpaperplusplus');
+    }
     registerMediaProtocol();
     registerIpcHandlers();
+
+    appUpdater = new AppUpdater({
+      getAutoUpdate: () => Boolean(loadSettings().autoUpdate),
+      onBeforeInstallQuit: () => {
+        isQuitting = true;
+      },
+      getIconPath,
+    });
+    appUpdater.onStatusChanged((state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('update:statusChanged', state);
+      }
+    });
+    appUpdater.startAutoCheckSchedule();
 
     const initial = loadSettings();
     desktopBridge.start(initial.desktopControl);
@@ -732,6 +792,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    appUpdater?.stop();
     globalShortcut.unregisterAll();
     desktopBridge.shutdown();
     if (tray) {

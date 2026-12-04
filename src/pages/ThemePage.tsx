@@ -3,6 +3,7 @@ import {
   BellOff,
   Check,
   Command,
+  Download,
   FolderOpen,
   FolderPlus,
   Keyboard,
@@ -10,6 +11,7 @@ import {
   LayoutGrid,
   Link2,
   Lock,
+  MessageSquarePlus,
   Monitor,
   Moon,
   MousePointerClick,
@@ -21,6 +23,7 @@ import {
   Shield,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
@@ -45,6 +48,7 @@ import {
   PresetId,
   SettingsTab,
   StartupMode,
+  UpdateState,
 } from '../types';
 
 interface ThemePageProps {
@@ -55,6 +59,7 @@ interface ThemePageProps {
   lockStatus: LockStatus;
   desktopVisibility: DesktopVisibilityState;
   workshopCount: number;
+  updateState: UpdateState;
   messages: Messages;
   onAppearanceChange: (mode: AppearanceMode, origin?: { x: number; y: number }) => void;
   onPresetChange: (presetId: PresetId, origin?: { x: number; y: number }) => void;
@@ -63,6 +68,10 @@ interface ThemePageProps {
   onStartupModeChange: (mode: StartupMode) => void;
   onSilentStartChange: (enabled: boolean) => void;
   onCloseToTrayChange: (enabled: boolean) => void;
+  onAutoUpdateChange: (enabled: boolean) => void;
+  onCheckUpdate: () => void;
+  onInstallUpdate: () => void;
+  onOpenFeedback: () => void;
   onPasscodeModeSelect: (next: 'off' | LockMode) => void;
   onPasscodeChangeClick: () => void;
   onLockTriggerChange: (trigger: LockTrigger) => void;
@@ -86,6 +95,7 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   lockStatus,
   desktopVisibility,
   workshopCount,
+  updateState,
   messages,
   onAppearanceChange,
   onPresetChange,
@@ -94,6 +104,10 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   onStartupModeChange,
   onSilentStartChange,
   onCloseToTrayChange,
+  onAutoUpdateChange,
+  onCheckUpdate,
+  onInstallUpdate,
+  onOpenFeedback,
   onPasscodeModeSelect,
   onPasscodeChangeClick,
   onLockTriggerChange,
@@ -304,6 +318,108 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                   </div>
                 );
               })}
+            </div>
+          </div>
+        </section>
+
+        {/* Software Update Card */}
+        <section className="theme-section">
+          <div className="theme-card glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Download size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.checkUpdate}</span>
+                <span className="update-version-badge">v{updateState.currentVersion}</span>
+              </span>
+
+              <div className="update-row-right">
+                {updateState.status === 'available' && updateState.latestVersion ? (
+                  <button
+                    type="button"
+                    className="pill-btn pill-btn--accent"
+                    onClick={onInstallUpdate}
+                  >
+                    <span className="inline-label-icon">
+                      <Download size={14} strokeWidth={2.2} />
+                    </span>
+                    <span>
+                      {messages.updateNewVersion} v{updateState.latestVersion}
+                    </span>
+                  </button>
+                ) : updateState.status === 'downloading' ? (
+                  <span className="update-status-text">
+                    {messages.updateDownloading} {updateState.progress}%
+                  </span>
+                ) : updateState.status === 'installing' ? (
+                  <span className="update-status-text">{messages.updateInstalling}</span>
+                ) : (
+                  <>
+                    {updateState.status === 'checking' && (
+                      <span className="update-status-text">{messages.updateChecking}</span>
+                    )}
+                    {updateState.status === 'up-to-date' && (
+                      <span className="update-status-text">{messages.updateUpToDate}</span>
+                    )}
+                    {updateState.status === 'error' && (
+                      <span className="update-status-text update-status-text--error">
+                        {messages.updateFailed}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={onCheckUpdate}
+                      disabled={updateState.status === 'checking'}
+                      title={messages.checkUpdate}
+                      aria-label={messages.checkUpdate}
+                    >
+                      <RefreshCw
+                        size={15}
+                        strokeWidth={2}
+                        style={{
+                          transform:
+                            updateState.status === 'checking' ? 'rotate(360deg)' : 'none',
+                          transition:
+                            updateState.status === 'checking' ? 'transform 700ms linear' : 'none',
+                        }}
+                      />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Sparkles size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.autoUpdate}</span>
+              </span>
+              <JellyToggle
+                checked={settings.autoUpdate}
+                onChange={onAutoUpdateChange}
+                ariaLabel={messages.autoUpdate}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Feedback Card */}
+        <section className="theme-section">
+          <div className="theme-card glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <MessageSquarePlus size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.feedback}</span>
+              </span>
+              <button type="button" className="pill-btn" onClick={onOpenFeedback}>
+                <span>{messages.feedbackOpen}</span>
+              </button>
             </div>
           </div>
         </section>

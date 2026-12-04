@@ -120,6 +120,25 @@ export interface Messages {
   detailLabels: Record<string, string>;
   workshop: string;
   presetNames: Record<PresetId, string>;
+  checkUpdate: string;
+  autoUpdate: string;
+  updateChecking: string;
+  updateUpToDate: string;
+  updateNewVersion: string;
+  updateDownloading: string;
+  updateInstalling: string;
+  updateFailed: string;
+  feedback: string;
+  feedbackOpen: string;
+  feedbackBug: string;
+  feedbackFeature: string;
+  feedbackExp: string;
+  feedbackTitlePh: string;
+  feedbackBodyPh: string;
+  feedbackSubmit: string;
+  feedbackCopy: string;
+  feedbackOpened: string;
+  feedbackCopied: string;
 }
 
 const ZH: Messages = {
@@ -272,6 +291,25 @@ const ZH: Messages = {
     iris: '暮紫',
     rose: '绯樱',
   },
+  checkUpdate: '检查更新',
+  autoUpdate: '自动更新',
+  updateChecking: '检查中…',
+  updateUpToDate: '已是最新',
+  updateNewVersion: '新版本',
+  updateDownloading: '下载中',
+  updateInstalling: '静默更新中…',
+  updateFailed: '检查失败',
+  feedback: '意见与反馈',
+  feedbackOpen: '去反馈',
+  feedbackBug: '问题反馈',
+  feedbackFeature: '功能建议',
+  feedbackExp: '体验优化',
+  feedbackTitlePh: '简短标题 *',
+  feedbackBodyPh: '请描述你遇到的问题、复现步骤或功能建议… *',
+  feedbackSubmit: '提交到 GitHub Issues',
+  feedbackCopy: '复制内容',
+  feedbackOpened: '已打开 GitHub 反馈页面',
+  feedbackCopied: '已复制到剪贴板',
 };
 
 const EN: Messages = {
@@ -428,6 +466,25 @@ const EN: Messages = {
     iris: 'Iris',
     rose: 'Rose',
   },
+  checkUpdate: 'Check for Updates',
+  autoUpdate: 'Auto Update',
+  updateChecking: 'Checking…',
+  updateUpToDate: 'Up to date',
+  updateNewVersion: 'New Version',
+  updateDownloading: 'Downloading',
+  updateInstalling: 'Updating silently…',
+  updateFailed: 'Check failed',
+  feedback: 'Feedback & Suggestions',
+  feedbackOpen: 'Send Feedback',
+  feedbackBug: 'Bug Report',
+  feedbackFeature: 'Feature Idea',
+  feedbackExp: 'Experience',
+  feedbackTitlePh: 'Short title *',
+  feedbackBodyPh: 'Describe the issue, steps to reproduce, or your suggestion… *',
+  feedbackSubmit: 'Submit to GitHub Issues',
+  feedbackCopy: 'Copy Markdown',
+  feedbackOpened: 'Opened GitHub Issues',
+  feedbackCopied: 'Copied to clipboard',
 };
 
 export function resolveLocale(raw?: string): Locale {
