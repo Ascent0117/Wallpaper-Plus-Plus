@@ -161,6 +161,9 @@ export class AppUpdater {
 
   public startAutoCheckSchedule(): void {
     if (this.timer) clearInterval(this.timer);
+    if (process.argv.includes('--updated')) {
+      this.cleanupStaleCachedUpdates();
+    }
     setTimeout(() => {
       void this.checkForUpdates({ background: true });
     }, 6000);
@@ -561,98 +564,55 @@ export class AppUpdater {
     }
   }
 
+  /**
+   * Portable silent swap via minimal cmd batch (zero PowerShell / zero VBS to avoid AV false positives).
+   */
   private launchPortableSilentSwap(
     downloadedExe: string,
     targetExe: string,
     relaunchAfter: boolean
   ): void {
-    const psScriptPath = path.join(os.tmpdir(), `wpp-swap-${Date.now()}.ps1`);
-    const esc = (p: string) => p.replace(/'/g, "''");
-    const script = [
-      `$pidToWait = ${process.pid}`,
-      `$src = '${esc(downloadedExe)}'`,
-      `$dst = '${esc(targetExe)}'`,
-      `for ($i = 0; $i -lt 120; $i++) {`,
-      `  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }`,
-      `  Start-Sleep -Milliseconds 250`,
-      `}`,
-      `Start-Sleep -Milliseconds 400`,
-      `for ($j = 0; $j -lt 25; $j++) {`,
-      `  try {`,
-      `    Move-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop`,
-      `    break`,
-      `  } catch {`,
-      `    Start-Sleep -Milliseconds 300`,
-      `  }`,
-      `}`,
-      relaunchAfter ? `Start-Process -FilePath $dst` : '',
-      `Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue`,
-    ]
-      .filter(Boolean)
-      .join('\r\n');
+    const batPath = path.join(os.tmpdir(), `wpp-swap-${Date.now()}.cmd`);
+    const lines = [
+      '@echo off',
+      'setlocal',
+      `set "SRC=${downloadedExe}"`,
+      `set "DST=${targetExe}"`,
+      'for /L %%i in (1,1,40) do (',
+      '  move /Y "%SRC%" "%DST%" >nul 2>&1 && goto done',
+      '  ping -n 2 127.0.0.1 >nul',
+      ')',
+      ':done',
+      relaunchAfter ? 'start "" "%DST%" --updated' : '',
+      'del /F /Q "%~f0" >nul 2>&1',
+    ].filter(Boolean);
 
-    fs.writeFileSync(psScriptPath, script, 'utf8');
-    const child = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psScriptPath],
-      { detached: true, stdio: 'ignore', windowsHide: true }
-    );
+    fs.writeFileSync(batPath, lines.join('\r\n') + '\r\n', 'utf8');
+    const comspec = process.env.ComSpec || 'cmd.exe';
+    const child = spawn(comspec, ['/d', '/c', batPath], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
     child.unref();
   }
 
   /**
-   * Reliable NSIS silent upgrade:
-   * 1) Waits for ALL Wallpaper++ & helper processes inside $installDir to exit (prevents file lock aborts)
-   * 2) Passes exact `/S /D=$installDir` via cmd.exe so custom install directories are upgraded in place
-   * 3) Relaunches $appExe cleanly and removes the temporary installer & script
+   * Native NSIS silent upgrade (same mechanism as official electron-updater):
+   * Spawns Setup.exe directly with `--updated /S [--force-run]` — ZERO PowerShell, ZERO VBS, ZERO cmd.
+   * NSIS natively waits for the running app to exit, reads InstallLocation from registry, upgrades in place,
+   * and relaunches `Wallpaper++.exe --updated` (which then cleans up the cached %TEMP% installer).
    */
   private launchNsisSilentUpgrade(setupExe: string, relaunchAfter: boolean): void {
-    const appExe = process.execPath;
-    const installDir = path.dirname(appExe).replace(/[\\/]+$/, '');
-    const psScriptPath = path.join(os.tmpdir(), `wpp-upgrade-${Date.now()}.ps1`);
-    const esc = (p: string) => p.replace(/'/g, "''");
-    const script = [
-      `$pidToWait = ${process.pid}`,
-      `$setup = '${esc(setupExe)}'`,
-      `$appExe = '${esc(appExe)}'`,
-      `$installDir = '${esc(installDir)}'`,
-      `$installDirLower = $installDir.ToLower()`,
-      `# 1. Wait for main PID to exit`,
-      `for ($i = 0; $i -lt 80; $i++) {`,
-      `  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }`,
-      `  Start-Sleep -Milliseconds 150`,
-      `}`,
-      `# 2. Wait for all child processes (Chromium GPU/Renderer + wpp-desktop-helper) in $installDir`,
-      `for ($k = 0; $k -lt 30; $k++) {`,
-      `  $left = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {`,
-      `    $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($installDirLower)`,
-      `  }`,
-      `  if (-not $left) { break }`,
-      `  if ($k -ge 15) {`,
-      `    foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }`,
-      `  }`,
-      `  Start-Sleep -Milliseconds 200`,
-      `}`,
-      `Start-Sleep -Milliseconds 350`,
-      `# 3. Run NSIS silently targeting the exact current install directory (/D= MUST be last & unquoted)`,
-      `$cmdLine = '/c ""' + $setup + '" /S /D=' + $installDir + '"'`,
-      `$p = Start-Process -FilePath 'cmd.exe' -ArgumentList $cmdLine -WindowStyle Hidden -PassThru -Wait`,
-      `Start-Sleep -Milliseconds 500`,
-      relaunchAfter
-        ? `if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe -WorkingDirectory $installDir }`
-        : '',
-      `if ($p.ExitCode -eq 0) { Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue }`,
-      `Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue`,
-    ]
-      .filter(Boolean)
-      .join('\r\n');
-
-    fs.writeFileSync(psScriptPath, script, 'utf8');
-    const child = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psScriptPath],
-      { detached: true, stdio: 'ignore', windowsHide: true }
-    );
+    const args = ['--updated', '/S'];
+    if (relaunchAfter) {
+      args.push('--force-run');
+    }
+    const child = spawn(setupExe, args, {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
     child.unref();
   }
 }
