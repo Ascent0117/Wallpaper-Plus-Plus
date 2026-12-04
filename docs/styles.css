@@ -1444,10 +1444,12 @@ img {
 .player-stage {
   position: relative;
   aspect-ratio: 16 / 9;
+  margin: 0 8px 8px;
+  border-radius: 10px;
   background: var(--bg-stage);
   overflow: hidden;
-  border-top: 1px solid var(--border-subtle);
-  transition: background-color 280ms var(--ease-apple);
+  border: 1px solid var(--border-subtle);
+  transition: background-color 280ms var(--ease-apple), border-color 220ms var(--ease-apple);
 }
 
 #player-wave-canvas {

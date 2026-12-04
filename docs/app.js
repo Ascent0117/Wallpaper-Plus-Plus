@@ -1059,12 +1059,18 @@
       ribbons.forEach((rb, idx) => {
         ctx.beginPath();
         ctx.moveTo(0, h);
-        for (let x = 0; x <= w; x += 14) {
+        const step = 12;
+        for (let x = 0; x <= w; x += step) {
           const y = rb.yBase
             + Math.sin(x * rb.freq + phase * rb.speed + idx * 1.8) * rb.amp
             + Math.cos(x * rb.freq * 0.52 - phase * rb.speed * 0.65) * (rb.amp * 0.45);
           ctx.lineTo(x, y);
         }
+        // Always close the ribbon cleanly at exact right edge x = w (prevents diagonal notch!)
+        const endY = rb.yBase
+          + Math.sin(w * rb.freq + phase * rb.speed + idx * 1.8) * rb.amp
+          + Math.cos(w * rb.freq * 0.52 - phase * rb.speed * 0.65) * (rb.amp * 0.45);
+        ctx.lineTo(w, endY);
         ctx.lineTo(w, h);
         ctx.closePath();
         const grad = ctx.createLinearGradient(0, rb.yBase - rb.amp, 0, h);
