@@ -485,114 +485,12 @@ img {
   filter: brightness(1.08);
 }
 
-.btn-nav-soon {
-  display: none;
-  height: clamp(32px, 2.3vw, 38px);
-  padding: 0 clamp(13px, 1vw, 16px);
-  border-radius: var(--radius-pill);
-  align-items: center;
-  font-size: clamp(12.5px, 0.86vw, 13.5px);
-  font-weight: 600;
-  color: var(--text-secondary);
-  background: var(--bg-control);
-  border: 1px solid var(--border-subtle);
-  white-space: nowrap;
-}
-
-/* ==================== PLATFORM-ADAPTIVE RULES (WINDOWS / MACOS / IOS / ANDROID) ==================== */
-.hero-apple-soon,
-.apple-soon-card {
-  display: none;
-}
-
-.btn-soon-pill {
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: var(--radius-pill);
-  font-weight: 600;
-  color: var(--text-primary);
-  background: var(--bg-surface-strong);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.14), inset 0 1px 0 var(--hairline);
-  user-select: none;
-}
-
-/* macOS Desktop: Show Coming Soon instead of Windows Download */
-:root[data-platform='macos'] .hero-dl-btn,
-:root[data-platform='macos'] .btn-nav-download,
-:root[data-platform='macos'] .dl-win-only {
+:root[data-platform='mobile'] .hero-dl-btn,
+:root[data-platform='mobile'] .btn-nav-download,
+:root[data-platform='mobile'] .nav-link-download,
+:root[data-platform='mobile'] .page-dot--download,
+:root[data-platform='mobile'] #download {
   display: none !important;
-}
-
-:root[data-platform='macos'] .hero-apple-soon,
-:root[data-platform='macos'] .btn-nav-soon {
-  display: inline-flex;
-}
-
-:root[data-platform='macos'] .apple-soon-card {
-  display: flex;
-}
-
-/* iOS / iPadOS Mobile: No download buttons, showcase only + Apple Coming Soon badge */
-:root[data-platform='ios'] .hero-dl-btn,
-:root[data-platform='ios'] .btn-nav-download,
-:root[data-platform='ios'] .btn-nav-soon,
-:root[data-platform='ios'] .nav-link-download,
-:root[data-platform='ios'] .page-dot--download,
-:root[data-platform='ios'] #download {
-  display: none !important;
-}
-
-:root[data-platform='ios'] .hero-apple-soon {
-  display: inline-flex;
-}
-
-/* Android / Other Mobile: No download buttons, showcase only */
-:root[data-platform='android'] .hero-dl-btn,
-:root[data-platform='android'] .btn-nav-download,
-:root[data-platform='android'] .btn-nav-soon,
-:root[data-platform='android'] .nav-link-download,
-:root[data-platform='android'] .page-dot--download,
-:root[data-platform='android'] #download {
-  display: none !important;
-}
-
-.apple-soon-card {
-  max-width: 560px;
-  margin: 0 auto 24px;
-  padding: 36px 28px;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 12px;
-}
-
-.apple-soon-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: var(--bg-control);
-  border: 1px solid var(--border-subtle);
-  display: grid;
-  place-items: center;
-  color: var(--text-primary);
-  margin-bottom: 4px;
-}
-
-.apple-soon-card h3 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-}
-
-.apple-soon-card p {
-  margin: 0 0 4px;
-  font-size: 14.5px;
-  line-height: 1.6;
-  color: var(--text-secondary);
 }
 
 /* ==================== BUTTONS ==================== */

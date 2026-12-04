@@ -131,42 +131,17 @@
   const root = document.documentElement;
   const themeWaveEl = document.getElementById('theme-wave');
 
-  /* ==================== 0. PLATFORM DETECTION (WINDOWS / MACOS / IOS / ANDROID) ==================== */
   function detectPlatform() {
-    const params = new URLSearchParams(window.location.search);
-    const forced = params.get('platform');
-    if (forced && ['windows', 'macos', 'ios', 'android'].includes(forced)) {
-      return forced;
-    }
-
     const ua = navigator.userAgent || '';
-    const platformStr = navigator.platform || '';
-    const isIpadDesktopUA = /Macintosh|MacIntel/i.test(ua + platformStr) && navigator.maxTouchPoints > 1;
-
-    if (/iPhone|iPad|iPod/i.test(ua) || isIpadDesktopUA) {
-      return 'ios';
-    }
-    if (/Macintosh|Mac OS X|MacIntel/i.test(ua + platformStr)) {
-      return 'macos';
-    }
     const isCoarseMobile = window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 900;
-    if (/Android|Mobile|HarmonyOS|MicroMessenger|Phone/i.test(ua) || isCoarseMobile) {
-      return 'android';
+    if (/iPhone|iPad|iPod|Android|Mobile|HarmonyOS|MicroMessenger|Phone/i.test(ua) || isCoarseMobile) {
+      return 'mobile';
     }
-    return 'windows';
+    return 'desktop';
   }
 
   function applyPlatformUI() {
-    const platform = detectPlatform();
-    root.dataset.platform = platform;
-    const heroSoonSpan = document.querySelector('#hero-apple-soon span');
-    if (heroSoonSpan) {
-      if (platform === 'macos') {
-        heroSoonSpan.textContent = currentLang === 'en' ? 'Coming Soon for macOS' : 'macOS 版敬请期待';
-      } else {
-        heroSoonSpan.textContent = currentLang === 'en' ? 'Coming Soon for Apple' : 'Apple 端敬请期待';
-      }
-    }
+    root.dataset.platform = detectPlatform();
   }
 
   function resolveThemeDark(mode) {
@@ -1750,11 +1725,6 @@
     'nav.download': 'Download',
     'nav.feedback': 'Feedback',
     'nav.get': 'Download',
-    'apple.soonShort': 'Coming Soon',
-    'apple.heroSoon': 'Coming Soon for Apple',
-    'apple.dlTitle': 'Coming Soon for macOS',
-    'apple.dlDesc': 'Wallpaper++ is currently available for Windows 10 / 11. Apple ecosystem support is on the roadmap — star us on GitHub to stay updated.',
-    'apple.winFallback': 'View Windows Releases →',
     'hero.subtitle': 'Built for Steam Workshop — a smooth, comfortable video playback experience.',
     'hero.download': 'Download for Windows',
     'hero.star': 'Star on GitHub',
@@ -1883,6 +1853,7 @@
   });
 
   async function syncLatestRelease() {
+    const heroDlBtn = document.getElementById('hero-dl-btn');
     const setupLink = document.getElementById('dl-setup-link');
     const setupMeta = document.getElementById('dl-setup-meta');
     const portableLink = document.getElementById('dl-portable-link');
@@ -1892,6 +1863,7 @@
     function applyReleaseData(info) {
       if (!info || !info.version) return;
       const ver = info.version.replace(/^v/i, '');
+      if (info.setupUrl && heroDlBtn) heroDlBtn.href = info.setupUrl;
       if (info.setupUrl && setupLink) setupLink.href = info.setupUrl;
       if (info.portableUrl && portableLink) portableLink.href = info.portableUrl;
       if (setupMeta && info.setupName) {
