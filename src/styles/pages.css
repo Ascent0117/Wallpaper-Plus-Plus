@@ -1852,6 +1852,19 @@
 }
 
 /* ==================== Update Row & Feedback Modal ==================== */
+@keyframes wpp-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.wpp-spin {
+  animation: wpp-spin 720ms linear infinite;
+}
+
 .update-row-right {
   display: inline-flex;
   align-items: center;

@@ -378,12 +378,7 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                       <RefreshCw
                         size={15}
                         strokeWidth={2}
-                        style={{
-                          transform:
-                            updateState.status === 'checking' ? 'rotate(360deg)' : 'none',
-                          transition:
-                            updateState.status === 'checking' ? 'transform 700ms linear' : 'none',
-                        }}
+                        className={updateState.status === 'checking' ? 'wpp-spin' : undefined}
                       />
                     </button>
                   </>
