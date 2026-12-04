@@ -126,6 +126,9 @@ export interface Messages {
   updateUpToDate: string;
   updateNewVersion: string;
   updateDownloading: string;
+  updateReady: string;
+  updateReadyToast: string;
+  updateDeferredToast: string;
   updateInstalling: string;
   updateFailed: string;
   feedback: string;
@@ -297,6 +300,9 @@ const ZH: Messages = {
   updateUpToDate: '已是最新',
   updateNewVersion: '新版本',
   updateDownloading: '下载中',
+  updateReady: '立即更新',
+  updateReadyToast: '新版本已就绪，即将静默更新…',
+  updateDeferredToast: '新版本已下载，退出播放后自动更新',
   updateInstalling: '静默更新中…',
   updateFailed: '检查失败',
   feedback: '意见与反馈',
@@ -472,6 +478,9 @@ const EN: Messages = {
   updateUpToDate: 'Up to date',
   updateNewVersion: 'New Version',
   updateDownloading: 'Downloading',
+  updateReady: 'Restart to Update',
+  updateReadyToast: 'Update ready, restarting silently…',
+  updateDeferredToast: 'Update downloaded; will install after playback',
   updateInstalling: 'Updating silently…',
   updateFailed: 'Check failed',
   feedback: 'Feedback & Suggestions',

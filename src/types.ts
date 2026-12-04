@@ -89,6 +89,7 @@ export type UpdateStatus =
   | 'up-to-date'
   | 'available'
   | 'downloading'
+  | 'ready'
   | 'installing'
   | 'error';
 
@@ -166,6 +167,7 @@ export interface WppApi {
   setAutoStart: (next: AutoStartState) => Promise<AutoStartState>;
   openExternal: (url: string) => Promise<boolean>;
   getAppVersion: () => Promise<string>;
+  setViewingMedia: (viewing: boolean) => Promise<void>;
   getUpdateState: () => Promise<UpdateState>;
   checkForUpdates: () => Promise<UpdateState>;
   installUpdate: () => Promise<{ ok: boolean; error?: string }>;

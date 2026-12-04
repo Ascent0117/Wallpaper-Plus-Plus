@@ -1,8 +1,8 @@
 {
-  "version": "1.1.1",
+  "version": "1.1.2",
   "releaseDate": "2026-12-04",
-  "releaseNotes": "检查更新支持持续旋转动画，全面切换为纯 GitHub 自动更新通道并优化官网显示。",
-  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.1/Wallpaper++-1.1.1-Setup.exe",
-  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.1/Wallpaper++-1.1.1-Portable.exe",
-  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.1.1"
+  "releaseNotes": "修复安装版静默更新覆盖与重启、消除临时目录重复下载，观影期间暂缓退出不打断观看。",
+  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.2/Wallpaper++-1.1.2-Setup.exe",
+  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.2/Wallpaper++-1.1.2-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.1.2"
 }

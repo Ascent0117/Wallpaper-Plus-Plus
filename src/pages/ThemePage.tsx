@@ -348,6 +348,19 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                       {messages.updateNewVersion} v{updateState.latestVersion}
                     </span>
                   </button>
+                ) : updateState.status === 'ready' && updateState.latestVersion ? (
+                  <button
+                    type="button"
+                    className="pill-btn pill-btn--accent"
+                    onClick={onInstallUpdate}
+                  >
+                    <span className="inline-label-icon">
+                      <Download size={14} strokeWidth={2.2} />
+                    </span>
+                    <span>
+                      {messages.updateReady} v{updateState.latestVersion}
+                    </span>
+                  </button>
                 ) : updateState.status === 'downloading' ? (
                   <span className="update-status-text">
                     {messages.updateDownloading} {updateState.progress}%

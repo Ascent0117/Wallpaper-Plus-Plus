@@ -95,6 +95,7 @@ export type UpdateStatus =
   | 'up-to-date'
   | 'available'
   | 'downloading'
+  | 'ready'
   | 'installing'
   | 'error';
 

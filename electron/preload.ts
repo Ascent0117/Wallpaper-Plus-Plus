@@ -87,6 +87,8 @@ const api = {
     ipcRenderer.invoke('system:openExternal', url),
 
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:getVersion'),
+  setViewingMedia: (viewing: boolean): Promise<void> =>
+    ipcRenderer.invoke('app:setViewingMedia', viewing),
   getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:getState'),
   checkForUpdates: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
   installUpdate: (): Promise<{ ok: boolean; error?: string }> =>

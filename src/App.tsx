@@ -100,6 +100,7 @@ export const App: React.FC = () => {
   });
   const [toastText, setToastText] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const lastReadyToastKeyRef = useRef<string>('');
 
   const [locale, setLocale] = useState<Locale>(() => resolveLocale());
   const [systemDark, setSystemDark] = useState<boolean>(() =>
@@ -157,6 +158,32 @@ export const App: React.FC = () => {
     setSelectionMode(false);
     setSelectedIds(new Set());
   }, [activeTab, route]);
+
+  useEffect(() => {
+    const viewing = route === 'player';
+    void window.wpp?.setViewingMedia(viewing);
+    return () => {
+      if (viewing) void window.wpp?.setViewingMedia(false);
+    };
+  }, [route]);
+
+  useEffect(() => {
+    if (updateState.status !== 'ready' || !updateState.latestVersion) return;
+    const key = `${updateState.latestVersion}:${route === 'player' ? 'p' : 'n'}`;
+    if (lastReadyToastKeyRef.current === key) return;
+    lastReadyToastKeyRef.current = key;
+    showToast(
+      route === 'player' ? messages.updateDeferredToast : messages.updateReadyToast,
+      2400
+    );
+  }, [
+    updateState.status,
+    updateState.latestVersion,
+    route,
+    messages.updateDeferredToast,
+    messages.updateReadyToast,
+    showToast,
+  ]);
 
   const isDark = useMemo(() => {
     if (settings.appearanceMode === 'dark') return true;

@@ -690,7 +690,10 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('update:install', async () => {
     if (!appUpdater) return { ok: false, error: 'Updater unavailable' };
-    return appUpdater.downloadAndInstall();
+    return appUpdater.downloadAndInstall({ manual: true });
+  });
+  ipcMain.handle('app:setViewingMedia', (_evt, viewing: boolean) => {
+    appUpdater?.setViewingMedia(Boolean(viewing));
   });
 
   ipcMain.handle(
@@ -792,6 +795,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    appUpdater?.applyPendingOnQuit();
     appUpdater?.stop();
     globalShortcut.unregisterAll();
     desktopBridge.shutdown();

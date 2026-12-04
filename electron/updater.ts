@@ -11,6 +11,7 @@ const REPO_NAME = 'Wallpaper-Plus-Plus';
 const GITHUB_LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
 const GITHUB_LATEST_WEB = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
 const PERIODIC_CHECK_MS = 4 * 60 * 60 * 1000; // 4 hours
+const GRACE_RESTART_DELAY_MS = 2500;
 
 interface ResolvedRelease {
   version: string;
@@ -22,6 +23,13 @@ interface ResolvedRelease {
     setup?: string;
     portable?: string;
   };
+}
+
+interface PendingInstall {
+  version: string;
+  filePath: string;
+  isPortable: boolean;
+  portableTargetExe: string;
 }
 
 interface GitHubAsset {
@@ -43,6 +51,16 @@ function parseSha256Digest(digest?: string): string | undefined {
   return m ? m[1].toLowerCase() : undefined;
 }
 
+async function computeFileSha256(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex').toLowerCase()));
+    stream.on('error', reject);
+  });
+}
+
 export function compareVersions(a: string, b: string): number {
   const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -59,6 +77,10 @@ export function compareVersions(a: string, b: string): number {
 export class AppUpdater {
   private state: UpdateState;
   private release: ResolvedRelease | null = null;
+  private pendingInstall: PendingInstall | null = null;
+  private installSpawned = false;
+  private viewingMedia = false;
+  private graceTimer: NodeJS.Timeout | null = null;
   private listeners = new Set<(state: UpdateState) => void>();
   private notifiedVersion: string | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -105,6 +127,38 @@ export class AppUpdater {
     }
   }
 
+  private cancelGraceTimer(): void {
+    if (this.graceTimer) {
+      clearTimeout(this.graceTimer);
+      this.graceTimer = null;
+    }
+  }
+
+  public setViewingMedia(viewing: boolean): void {
+    const next = Boolean(viewing);
+    if (this.viewingMedia === next) return;
+    this.viewingMedia = next;
+
+    if (next) {
+      // User started watching video/image: abort any pending countdown restart immediately
+      this.cancelGraceTimer();
+    } else if (this.pendingInstall && this.state.status === 'ready' && this.getAutoUpdate()) {
+      // User finished watching media and left Player: gracefully apply cached update
+      this.scheduleInstallWithGrace(false);
+    }
+  }
+
+  /**
+   * Called from app before-quit: if a verified update is already downloaded and waiting,
+   * trigger the silent upgrade helper right as the user exits naturally.
+   */
+  public applyPendingOnQuit(): void {
+    if (!this.pendingInstall || this.installSpawned) return;
+    if (!fs.existsSync(this.pendingInstall.filePath)) return;
+    this.cancelGraceTimer();
+    this.spawnSilentInstaller(this.pendingInstall, false);
+  }
+
   public startAutoCheckSchedule(): void {
     if (this.timer) clearInterval(this.timer);
     setTimeout(() => {
@@ -116,9 +170,30 @@ export class AppUpdater {
   }
 
   public stop(): void {
+    this.cancelGraceTimer();
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+  }
+
+  private cleanupStaleCachedUpdates(keepFileName?: string): void {
+    try {
+      const tmpDir = os.tmpdir();
+      const entries = fs.readdirSync(tmpDir);
+      for (const name of entries) {
+        if (!name.startsWith('Wallpaper++-Update-')) continue;
+        if (keepFileName && name === keepFileName) continue;
+        if (name.endsWith('.exe') || name.endsWith('.exe.part')) {
+          try {
+            fs.unlinkSync(path.join(tmpDir, name));
+          } catch {
+            // Ignore locked files
+          }
+        }
+      }
+    } catch {
+      // Ignore temp dir read failures
     }
   }
 
@@ -128,7 +203,6 @@ export class AppUpdater {
    * 2) Fallback: GitHub /releases/latest redirect (zero API rate-limit!)
    */
   private async fetchLatestReleaseFromGitHub(): Promise<ResolvedRelease> {
-    // 1. Try GitHub Releases API first
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 12000);
@@ -153,7 +227,7 @@ export class AppUpdater {
           const firstLineNote = (data.body || '')
             .split(/\r?\n/)
             .map((l) => l.replace(/^[#*\-\s]+/, '').trim())
-            .find((l) => l.length > 0 && !/^更新内容/i.test(l));
+            .find((l) => l.length > 0 && !/^更新日志|^更新内容/i.test(l));
 
           return {
             version: ver,
@@ -172,7 +246,6 @@ export class AppUpdater {
       // Fall through to rate-limit-free GitHub web redirect
     }
 
-    // 2. Fallback: follow https://github.com/<owner>/<repo>/releases/latest redirect (no API rate limit)
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     const res = await net.fetch(GITHUB_LATEST_WEB, {
@@ -214,6 +287,15 @@ export class AppUpdater {
       return this.getState();
     }
 
+    // If an update is already downloaded and ready, don't re-trigger duplicate downloads
+    if (
+      this.state.status === 'ready' &&
+      this.pendingInstall &&
+      fs.existsSync(this.pendingInstall.filePath)
+    ) {
+      return this.getState();
+    }
+
     const isBackground = Boolean(opts?.background);
     if (!isBackground) {
       this.setState({ status: 'checking', error: null, progress: 0 });
@@ -237,12 +319,13 @@ export class AppUpdater {
         });
 
         if (this.getAutoUpdate()) {
-          void this.downloadAndInstall();
+          void this.downloadAndInstall({ manual: false });
         } else if (this.notifiedVersion !== latest) {
           this.notifiedVersion = latest;
           this.showWindowsUpdateNotification(latest, data.releaseNotes);
         }
       } else {
+        this.cleanupStaleCachedUpdates();
         this.setState({
           status: 'up-to-date',
           currentVersion: current,
@@ -284,13 +367,21 @@ export class AppUpdater {
       silent: false,
     });
     notif.on('click', () => {
-      void this.downloadAndInstall();
+      void this.downloadAndInstall({ manual: true });
     });
     notif.show();
   }
 
-  public async downloadAndInstall(): Promise<{ ok: boolean; error?: string }> {
+  public async downloadAndInstall(opts?: { manual?: boolean }): Promise<{ ok: boolean; error?: string }> {
+    const isManual = opts?.manual !== false;
+
     if (this.state.status === 'downloading' || this.state.status === 'installing') {
+      return { ok: true };
+    }
+
+    // If already downloaded & verified, apply directly without re-downloading!
+    if (this.pendingInstall && fs.existsSync(this.pendingInstall.filePath)) {
+      this.scheduleInstallWithGrace(isManual);
       return { ok: true };
     }
 
@@ -321,12 +412,43 @@ export class AppUpdater {
       return { ok: false, error: 'Silent update is only available in packaged builds' };
     }
 
-    this.setState({ status: 'downloading', progress: 0, error: null });
+    const safeVer = this.release.version.replace(/[^0-9A-Za-z.-]/g, '');
+    const fileName = `Wallpaper++-Update-${safeVer}-${isPortable ? 'portable' : 'setup'}.exe`;
+    const cachedFile = path.join(os.tmpdir(), fileName);
+    const partFile = `${cachedFile}.part`;
 
-    const tmpFile = path.join(
-      os.tmpdir(),
-      `Wallpaper++-Update-${this.release.version.replace(/[^0-9A-Za-z.-]/g, '')}-${Date.now()}.exe`
-    );
+    // Clean up older version installers while keeping current version's cached installer
+    this.cleanupStaleCachedUpdates(fileName);
+
+    // Dedupe: reuse existing verified installer in %TEMP% without downloading a second copy!
+    if (fs.existsSync(cachedFile)) {
+      try {
+        const stat = fs.statSync(cachedFile);
+        if (stat.size > 10 * 1024 * 1024) {
+          let valid = true;
+          if (expectedSha256) {
+            const existingHash = await computeFileSha256(cachedFile);
+            valid = existingHash === expectedSha256.trim().toLowerCase();
+          }
+          if (valid) {
+            this.pendingInstall = {
+              version: this.release.version,
+              filePath: cachedFile,
+              isPortable,
+              portableTargetExe: portableExe,
+            };
+            this.setState({ status: 'ready', progress: 100, error: null });
+            this.scheduleInstallWithGrace(isManual);
+            return { ok: true };
+          }
+        }
+      } catch {
+        // Fall through and re-download cleanly
+      }
+      try { fs.unlinkSync(cachedFile); } catch {}
+    }
+
+    this.setState({ status: 'downloading', progress: 0, error: null });
 
     try {
       const res = await net.fetch(downloadUrl, {
@@ -339,7 +461,7 @@ export class AppUpdater {
 
       const total = parseInt(res.headers.get('content-length') || '0', 10) || 0;
       const hash = crypto.createHash('sha256');
-      const out = fs.createWriteStream(tmpFile);
+      const out = fs.createWriteStream(partFile);
       const reader = res.body.getReader();
 
       let received = 0;
@@ -370,35 +492,80 @@ export class AppUpdater {
 
       const actualHash = hash.digest('hex').toLowerCase();
       if (expectedSha256 && expectedSha256.trim().toLowerCase() !== actualHash) {
-        try { fs.unlinkSync(tmpFile); } catch {}
+        try { fs.unlinkSync(partFile); } catch {}
         throw new Error('SHA-256 verification failed');
       }
 
-      this.setState({ status: 'installing', progress: 100 });
+      // Atomically commit verified installer to deterministic cache path
+      try {
+        if (fs.existsSync(cachedFile)) fs.unlinkSync(cachedFile);
+      } catch {}
+      fs.renameSync(partFile, cachedFile);
 
-      if (isPortable) {
-        this.launchPortableSilentSwap(tmpFile, portableExe);
-      } else {
-        this.launchNsisSilentUpgrade(tmpFile);
-      }
+      this.pendingInstall = {
+        version: this.release.version,
+        filePath: cachedFile,
+        isPortable,
+        portableTargetExe: portableExe,
+      };
 
-      this.onBeforeInstallQuit();
-      setTimeout(() => {
-        app.quit();
-      }, 280);
-
+      this.setState({ status: 'ready', progress: 100, error: null });
+      this.scheduleInstallWithGrace(isManual);
       return { ok: true };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       try {
-        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+        if (fs.existsSync(partFile)) fs.unlinkSync(partFile);
       } catch {}
       this.setState({ status: 'error', error: msg, progress: 0 });
       return { ok: false, error: msg };
     }
   }
 
-  private launchPortableSilentSwap(downloadedExe: string, targetExe: string): void {
+  private scheduleInstallWithGrace(isManual: boolean): void {
+    if (!this.pendingInstall || this.installSpawned) return;
+    this.cancelGraceTimer();
+
+    // Never interrupt while user is actively watching a video or viewing an image
+    if (!isManual && this.viewingMedia) {
+      this.setState({ status: 'ready', progress: 100 });
+      return;
+    }
+
+    const delayMs = isManual ? 300 : GRACE_RESTART_DELAY_MS;
+    this.graceTimer = setTimeout(() => {
+      this.graceTimer = null;
+      if (!this.pendingInstall || this.installSpawned) return;
+      if (!isManual && this.viewingMedia) {
+        // User entered Player during the grace window; defer cleanly
+        this.setState({ status: 'ready', progress: 100 });
+        return;
+      }
+      this.setState({ status: 'installing', progress: 100 });
+      this.spawnSilentInstaller(this.pendingInstall, true);
+      this.onBeforeInstallQuit();
+      setTimeout(() => {
+        app.quit();
+      }, 220);
+    }, delayMs);
+  }
+
+  private spawnSilentInstaller(pending: PendingInstall, relaunchAfter: boolean): void {
+    if (this.installSpawned) return;
+    this.installSpawned = true;
+
+    if (pending.isPortable) {
+      this.launchPortableSilentSwap(pending.filePath, pending.portableTargetExe, relaunchAfter);
+    } else {
+      this.launchNsisSilentUpgrade(pending.filePath, relaunchAfter);
+    }
+  }
+
+  private launchPortableSilentSwap(
+    downloadedExe: string,
+    targetExe: string,
+    relaunchAfter: boolean
+  ): void {
     const psScriptPath = path.join(os.tmpdir(), `wpp-swap-${Date.now()}.ps1`);
     const esc = (p: string) => p.replace(/'/g, "''");
     const script = [
@@ -409,8 +576,8 @@ export class AppUpdater {
       `  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }`,
       `  Start-Sleep -Milliseconds 250`,
       `}`,
-      `Start-Sleep -Milliseconds 300`,
-      `for ($j = 0; $j -lt 20; $j++) {`,
+      `Start-Sleep -Milliseconds 400`,
+      `for ($j = 0; $j -lt 25; $j++) {`,
       `  try {`,
       `    Move-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop`,
       `    break`,
@@ -418,9 +585,11 @@ export class AppUpdater {
       `    Start-Sleep -Milliseconds 300`,
       `  }`,
       `}`,
-      `Start-Process -FilePath $dst`,
+      relaunchAfter ? `Start-Process -FilePath $dst` : '',
       `Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue`,
-    ].join('\r\n');
+    ]
+      .filter(Boolean)
+      .join('\r\n');
 
     fs.writeFileSync(psScriptPath, script, 'utf8');
     const child = spawn(
@@ -431,26 +600,52 @@ export class AppUpdater {
     child.unref();
   }
 
-  private launchNsisSilentUpgrade(setupExe: string): void {
+  /**
+   * Reliable NSIS silent upgrade:
+   * 1) Waits for ALL Wallpaper++ & helper processes inside $installDir to exit (prevents file lock aborts)
+   * 2) Passes exact `/S /D=$installDir` via cmd.exe so custom install directories are upgraded in place
+   * 3) Relaunches $appExe cleanly and removes the temporary installer & script
+   */
+  private launchNsisSilentUpgrade(setupExe: string, relaunchAfter: boolean): void {
     const appExe = process.execPath;
+    const installDir = path.dirname(appExe).replace(/[\\/]+$/, '');
     const psScriptPath = path.join(os.tmpdir(), `wpp-upgrade-${Date.now()}.ps1`);
     const esc = (p: string) => p.replace(/'/g, "''");
     const script = [
       `$pidToWait = ${process.pid}`,
       `$setup = '${esc(setupExe)}'`,
       `$appExe = '${esc(appExe)}'`,
-      `for ($i = 0; $i -lt 120; $i++) {`,
+      `$installDir = '${esc(installDir)}'`,
+      `$installDirLower = $installDir.ToLower()`,
+      `# 1. Wait for main PID to exit`,
+      `for ($i = 0; $i -lt 80; $i++) {`,
       `  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }`,
-      `  Start-Sleep -Milliseconds 250`,
+      `  Start-Sleep -Milliseconds 150`,
       `}`,
-      `Start-Sleep -Milliseconds 300`,
-      `$proc = Start-Process -FilePath $setup -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait`,
-      `if (Test-Path -LiteralPath $appExe) {`,
-      `  Start-Process -FilePath $appExe`,
+      `# 2. Wait for all child processes (Chromium GPU/Renderer + wpp-desktop-helper) in $installDir`,
+      `for ($k = 0; $k -lt 30; $k++) {`,
+      `  $left = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {`,
+      `    $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($installDirLower)`,
+      `  }`,
+      `  if (-not $left) { break }`,
+      `  if ($k -ge 15) {`,
+      `    foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }`,
+      `  }`,
+      `  Start-Sleep -Milliseconds 200`,
       `}`,
-      `Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue`,
+      `Start-Sleep -Milliseconds 350`,
+      `# 3. Run NSIS silently targeting the exact current install directory (/D= MUST be last & unquoted)`,
+      `$cmdLine = '/c ""' + $setup + '" /S /D=' + $installDir + '"'`,
+      `$p = Start-Process -FilePath 'cmd.exe' -ArgumentList $cmdLine -WindowStyle Hidden -PassThru -Wait`,
+      `Start-Sleep -Milliseconds 500`,
+      relaunchAfter
+        ? `if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe -WorkingDirectory $installDir }`
+        : '',
+      `if ($p.ExitCode -eq 0) { Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue }`,
       `Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue`,
-    ].join('\r\n');
+    ]
+      .filter(Boolean)
+      .join('\r\n');
 
     fs.writeFileSync(psScriptPath, script, 'utf8');
     const child = spawn(
