@@ -1642,9 +1642,16 @@
       if (!isDesktopSnapEnabled()) return;
       if (e.ctrlKey) return; // Allow browser pinch-zoom
 
-      // Allow natural inner scrolling inside textarea or open dropdowns
-      if (e.target && e.target.closest && e.target.closest('textarea, .glass-dd-menu')) {
-        return;
+      // Only let textarea/dropdown consume wheel when it can actually scroll in that direction;
+      // otherwise keep full-page snap glide active (prevents losing snap when scrolling up on textarea!)
+      const scrollBox = e.target && e.target.closest && e.target.closest('textarea, .glass-dd-menu');
+      if (scrollBox) {
+        const canScrollDown =
+          e.deltaY > 0 && scrollBox.scrollTop + scrollBox.clientHeight < scrollBox.scrollHeight - 1;
+        const canScrollUp = e.deltaY < 0 && scrollBox.scrollTop > 1;
+        if (canScrollDown || canScrollUp) {
+          return;
+        }
       }
 
       e.preventDefault();
