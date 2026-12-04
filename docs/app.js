@@ -1868,6 +1868,94 @@
     applyLanguage(currentLang === 'zh' ? 'en' : 'zh');
   });
 
+  async function syncLatestRelease() {
+    const setupLink = document.getElementById('dl-setup-link');
+    const setupMeta = document.getElementById('dl-setup-meta');
+    const portableLink = document.getElementById('dl-portable-link');
+    const portableMeta = document.getElementById('dl-portable-meta');
+    const ddVersion = document.getElementById('dd-version');
+
+    function applyReleaseData(info) {
+      if (!info || !info.version) return;
+      const ver = info.version.replace(/^v/i, '');
+      if (info.setupUrl && setupLink) setupLink.href = info.setupUrl;
+      if (info.portableUrl && portableLink) portableLink.href = info.portableUrl;
+      if (setupMeta && info.setupName) {
+        const sz = info.setupSizeMb ? ` · ${info.setupSizeMb} MB` : '';
+        setupMeta.innerHTML = `<code>${info.setupName}</code>${sz}`;
+      }
+      if (portableMeta && info.portableName) {
+        const sz = info.portableSizeMb ? ` · ${info.portableSizeMb} MB` : '';
+        portableMeta.innerHTML = `<code>${info.portableName}</code>${sz}`;
+      }
+      if (ddVersion) {
+        const items = ddVersion.querySelectorAll('.glass-dd-item');
+        if (items[0]) {
+          items[0].dataset.optValue = `v${ver} (安装版 Setup)`;
+          const s = items[0].querySelector('span');
+          if (s) s.textContent = `v${ver} 安装版`;
+        }
+        if (items[1]) {
+          items[1].dataset.optValue = `v${ver} (便携版 Portable)`;
+          const s = items[1].querySelector('span');
+          if (s) s.textContent = `v${ver} 便携版`;
+        }
+        if (items[0]?.classList.contains('is-selected')) {
+          ddVersion.dataset.value = `v${ver} (安装版 Setup)`;
+          const trig = ddVersion.querySelector('.glass-dd-text');
+          if (trig) trig.textContent = `v${ver} 安装版`;
+        }
+      }
+    }
+
+    // 1) Try GitHub Releases Latest API directly (always live even before version.json is updated)
+    try {
+      const res = await fetch(`https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (res.ok) {
+        const rel = await res.json();
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        const setupAsset = assets.find((a) => /setup\.exe$/i.test(a.name || ''));
+        const portableAsset = assets.find((a) => /portable\.exe$/i.test(a.name || ''));
+        if (rel.tag_name && (setupAsset || portableAsset)) {
+          applyReleaseData({
+            version: rel.tag_name,
+            setupUrl: setupAsset?.browser_download_url,
+            setupName: setupAsset?.name,
+            setupSizeMb: setupAsset?.size ? (setupAsset.size / (1024 * 1024)).toFixed(2) : '',
+            portableUrl: portableAsset?.browser_download_url,
+            portableName: portableAsset?.name,
+            portableSizeMb: portableAsset?.size ? (portableAsset.size / (1024 * 1024)).toFixed(2) : '',
+          });
+          return;
+        }
+      }
+    } catch {
+      // Fall through to same-origin version.json
+    }
+
+    // 2) Fallback: same-origin version.json on wallpaper-plus-plus.pages.dev
+    try {
+      const res = await fetch(`./version.json?t=${Date.now()}`);
+      if (res.ok) {
+        const data = await res.json();
+        const ver = (data.version || '').replace(/^v/i, '');
+        if (ver) {
+          applyReleaseData({
+            version: ver,
+            setupUrl: data.setupUrl,
+            setupName: `Wallpaper++-${ver}-Setup.exe`,
+            portableUrl: data.portableUrl,
+            portableName: `Wallpaper++-${ver}-Portable.exe`,
+          });
+        }
+      }
+    } catch {
+      // Keep static HTML fallback
+    }
+  }
+
   /* ==================== BOOT ==================== */
   cacheDefaultZh();
   applyPlatformUI();
@@ -1882,4 +1970,5 @@
   initFeedbackForm();
   initScrollEffects();
   fetchGitHubStars();
+  syncLatestRelease();
 })();

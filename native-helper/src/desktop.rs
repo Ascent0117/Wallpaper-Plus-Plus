@@ -162,8 +162,10 @@ fn fade_windows(hwnds: &[HWND], from_alpha: u8, to_alpha: u8, duration_ms: u64) 
     }
 }
 
-/// Set desktop icons hidden (`true`) or visible (`false`) via native Windows Shell command
-/// with flicker-free alpha fade in/out.
+/// Set desktop icons hidden (`true`) or visible (`false`) via native Windows Shell command.
+/// Note: We intentionally do NOT add WS_EX_LAYERED to SysListView32 (a full-screen WS_CHILD),
+/// because allocating a layered redirection bitmap on SysListView32 causes Windows 10/11 DWM
+/// to flash the entire desktop black for a frame.
 pub fn set_desktop_icons_hidden(hide: bool) -> bool {
     let _guard = match DESKTOP_LOCK.lock() {
         Ok(g) => g,
@@ -180,41 +182,13 @@ pub fn set_desktop_icons_hidden(hide: bool) -> bool {
     };
 
     unsafe {
-        if hide {
-            // 1. Add WS_EX_LAYERED at 255 in a single uninterrupted sequence
-            let had_layered = ensure_layered_with_alpha(listview, 255);
-            // 2. Smoothly fade icons out to alpha = 0
-            fade_windows(&[listview], 255, 0, FADE_DURATION_MS);
-            let _ = DwmFlush();
-            // 3. Invoke native Windows Shell "Show desktop icons" toggle while alpha = 0
-            SendMessageW(defview, WM_COMMAND, TOGGLE_DESKTOP_ICONS_CMD, 0);
-            // 4. Wait until Explorer actually hides SysListView32 and DWM commits the frame
-            for _ in 0..30 {
-                if IsWindowVisible(listview) == 0 {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(5));
+        SendMessageW(defview, WM_COMMAND, TOGGLE_DESKTOP_ICONS_CMD, 0);
+        for _ in 0..30 {
+            let now_hidden = IsWindowVisible(listview) == 0;
+            if now_hidden == hide {
+                break;
             }
-            let _ = DwmFlush();
-            // 5. Remove temporary WS_EX_LAYERED WITHOUT setting alpha back to 255 (prevents flash!)
-            clear_layered(listview, had_layered, false);
-        } else {
-            // 1. Pre-set alpha = 0 BEFORE Explorer makes SysListView32 visible
-            let had_layered = ensure_layered_with_alpha(listview, 0);
-            // 2. Invoke native Windows Shell toggle while alpha = 0
-            SendMessageW(defview, WM_COMMAND, TOGGLE_DESKTOP_ICONS_CMD, 0);
-            for _ in 0..30 {
-                if IsWindowVisible(listview) != 0 {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-            let _ = DwmFlush();
-            // 3. Smoothly fade icons in from 0 to 255
-            fade_windows(&[listview], 0, 255, FADE_DURATION_MS);
-            let _ = DwmFlush();
-            // 4. Restore normal window style at full opacity
-            clear_layered(listview, had_layered, true);
+            thread::sleep(Duration::from_millis(5));
         }
     }
 

@@ -1,28 +1,37 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Copy, MessageSquarePlus, Send, X } from 'lucide-react';
 import { CapsuleTabs } from './CapsuleTabs';
 import { Messages } from '../i18n/strings';
 
-type FeedbackKind = 'bug' | 'feature' | 'experience';
+export type FeedbackKind = 'bug' | 'feature' | 'experience';
+
+export interface FeedbackDraft {
+  kind: FeedbackKind;
+  title: string;
+  body: string;
+}
 
 const REPO_ISSUES_URL = 'https://github.com/Ascent0117/Wallpaper-Plus-Plus/issues/new';
 
 interface FeedbackModalProps {
   appVersion: string;
+  draft: FeedbackDraft;
   messages: Messages;
+  onDraftChange: (next: FeedbackDraft) => void;
+  onClearDraft: () => void;
   onSubmitted: (msg: string) => void;
   onClose: () => void;
 }
 
 export const FeedbackModal: React.FC<FeedbackModalProps> = ({
   appVersion,
+  draft,
   messages,
+  onDraftChange,
+  onClearDraft,
   onSubmitted,
   onClose,
 }) => {
-  const [kind, setKind] = useState<FeedbackKind>('bug');
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
@@ -31,18 +40,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
     el.style.height = 'auto';
     const nextH = Math.min(Math.max(el.scrollHeight, 108), 260);
     el.style.height = `${nextH}px`;
-  }, [body]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
+  }, [draft.body]);
 
   const buildPayload = () => {
     const prefixMap: Record<FeedbackKind, string> = {
@@ -55,18 +53,18 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
       feature: 'enhancement',
       experience: 'feedback',
     };
-    const fullTitle = `${prefixMap[kind]}${title.trim()}`;
+    const fullTitle = `${prefixMap[draft.kind]}${draft.title.trim()}`;
     const markdownBody = [
-      body.trim(),
+      draft.body.trim(),
       '',
       '---',
       `- **App**: Wallpaper++ v${appVersion}`,
       `- **Platform**: Windows`,
     ].join('\n');
-    return { fullTitle, markdownBody, label: labelMap[kind] };
+    return { fullTitle, markdownBody, label: labelMap[draft.kind] };
   };
 
-  const canSubmit = title.trim().length > 0 && body.trim().length > 0;
+  const canSubmit = draft.title.trim().length > 0 && draft.body.trim().length > 0;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -75,15 +73,17 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
       markdownBody
     )}&labels=${encodeURIComponent(label)}`;
     await window.wpp?.openExternal(url);
+    onClearDraft();
     onSubmitted(messages.feedbackOpened);
     onClose();
   };
 
   const handleCopy = async () => {
-    if (!title.trim() && !body.trim()) return;
+    if (!draft.title.trim() && !draft.body.trim()) return;
     const { fullTitle, markdownBody } = buildPayload();
     try {
       await navigator.clipboard.writeText(`# ${fullTitle}\n\n${markdownBody}`);
+      onClearDraft();
       onSubmitted(messages.feedbackCopied);
     } catch {
       // Ignore clipboard denial
@@ -91,7 +91,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
   };
 
   return (
-    <div className="passcode-backdrop" onClick={onClose}>
+    <div className="passcode-backdrop">
       <div
         className="details-modal feedback-modal glass-floating"
         role="dialog"
@@ -122,8 +122,8 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
           <div className="feedback-type-row">
             <CapsuleTabs<FeedbackKind>
               compact
-              value={kind}
-              onChange={(val) => setKind(val)}
+              value={draft.kind}
+              onChange={(val) => onDraftChange({ ...draft, kind: val })}
               options={[
                 { value: 'bug', label: messages.feedbackBug },
                 { value: 'feature', label: messages.feedbackFeature },
@@ -135,8 +135,8 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
           <input
             type="text"
             className="feedback-input"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            value={draft.title}
+            onChange={(e) => onDraftChange({ ...draft, title: e.target.value })}
             placeholder={messages.feedbackTitlePh}
             maxLength={120}
             autoFocus
@@ -145,8 +145,8 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
           <textarea
             ref={textareaRef}
             className="feedback-textarea"
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
+            value={draft.body}
+            onChange={(e) => onDraftChange({ ...draft, body: e.target.value })}
             placeholder={messages.feedbackBodyPh}
             rows={4}
             maxLength={3000}
@@ -158,7 +158,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
             type="button"
             className="pill-btn"
             onClick={handleCopy}
-            disabled={!title.trim() && !body.trim()}
+            disabled={!draft.title.trim() && !draft.body.trim()}
           >
             <span className="inline-label-icon">
               <Copy size={14} strokeWidth={2} />

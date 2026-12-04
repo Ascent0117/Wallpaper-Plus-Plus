@@ -5,7 +5,7 @@ import { LockScreen } from './components/LockScreen';
 import { OnboardingView } from './components/OnboardingView';
 import { PasscodeModal, PasscodeModalPurpose } from './components/PasscodeModal';
 import { MediaDetailsModal } from './components/MediaDetailsModal';
-import { FeedbackModal } from './components/FeedbackModal';
+import { FeedbackDraft, FeedbackModal } from './components/FeedbackModal';
 import { HomePage } from './pages/HomePage';
 import { PlayerPage } from './pages/PlayerPage';
 import { ThemePage } from './pages/ThemePage';
@@ -85,6 +85,11 @@ export const App: React.FC = () => {
   const [detailsData, setDetailsData] = useState<MediaDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackDraft, setFeedbackDraft] = useState<FeedbackDraft>({
+    kind: 'bug',
+    title: '',
+    body: '',
+  });
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
     currentVersion: '1.0.0',
@@ -866,7 +871,10 @@ export const App: React.FC = () => {
       {!isLocked && feedbackOpen && (
         <FeedbackModal
           appVersion={updateState.currentVersion}
+          draft={feedbackDraft}
           messages={messages}
+          onDraftChange={setFeedbackDraft}
+          onClearDraft={() => setFeedbackDraft({ kind: 'bug', title: '', body: '' })}
           onSubmitted={(msg) => showToast(msg)}
           onClose={() => setFeedbackOpen(false)}
         />
