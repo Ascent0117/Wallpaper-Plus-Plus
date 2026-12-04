@@ -1489,15 +1489,8 @@
     });
   }
 
-  /* ==================== 9. SCROLL PROGRESS & REVEAL ==================== */
+  /* ==================== 9. SCROLL REVEAL & FULL-PAGE GLIDE ==================== */
   function initScrollEffects() {
-    const bar = document.getElementById('scroll-progress');
-    window.addEventListener('scroll', () => {
-      if (!bar) return;
-      const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-      bar.style.width = `${Math.min(100, (window.scrollY / max) * 100).toFixed(2)}%`;
-    }, { passive: true });
-
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {

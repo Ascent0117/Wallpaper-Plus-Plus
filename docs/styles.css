@@ -259,17 +259,6 @@ img {
   100% { opacity: 0; clip-path: circle(170vmax at var(--wave-x) var(--wave-y)); }
 }
 
-.scroll-progress {
-  position: fixed;
-  top: 0;
-  left: 0;
-  height: 2px;
-  width: 0%;
-  z-index: 120;
-  background: linear-gradient(90deg, var(--accent), #64d2ff);
-  pointer-events: none;
-}
-
 /* ==================== LAYOUT & SURFACES ==================== */
 .container {
   width: min(1180px, calc(100% - 48px));
@@ -1685,7 +1674,8 @@ img {
 
 .app-theme-card--stretch {
   flex: 1;
-  justify-content: space-between;
+  gap: 0;
+  padding: 6px 18px;
 }
 
 .app-theme-card--collapsible {
@@ -1693,22 +1683,47 @@ img {
 }
 
 .app-setting-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   min-height: 40px;
+}
+
+.app-setting-row::before {
+  content: '';
+  position: absolute;
+  inset: 4px -8px;
   border-radius: 10px;
+  background: transparent;
+  pointer-events: none;
   transition: background-color 260ms var(--ease-apple);
 }
 
-.app-setting-row.is-triggered {
+.app-setting-row > * {
+  position: relative;
+  z-index: 1;
+}
+
+.app-setting-row.is-triggered::before {
   background: var(--accent-soft);
 }
 
 .app-setting-row + .app-setting-row {
   padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
+}
+
+.app-theme-card--stretch .app-setting-row {
+  flex: 1;
+  min-height: 52px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.app-theme-card--stretch .app-setting-row + .app-setting-row {
+  padding-top: 0;
 }
 
 .app-row-label {
