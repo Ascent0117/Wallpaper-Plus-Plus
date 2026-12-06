@@ -1,5 +1,5 @@
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -8,25 +8,20 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::LVM_GETSELECTEDCOUNT;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetDoubleClickTime, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-    VK_DOWN, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LWIN, VK_RCONTROL, VK_RIGHT, VK_RMENU, VK_RWIN,
-    VK_UP,
+    GetDoubleClickTime, VK_LCONTROL, VK_RCONTROL,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetClassNameW, GetForegroundWindow, GetMessageW, GetParent,
-    GetSystemMetrics, SendMessageW, SetWindowsHookExW, TranslateMessage, WindowFromPoint,
-    KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, SM_CXDOUBLECLK, SM_CYDOUBLECLK, WH_KEYBOARD_LL,
-    WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetClassNameW, GetMessageW, GetParent, GetSystemMetrics,
+    SendMessageW, SetWindowsHookExW, TranslateMessage, WindowFromPoint, KBDLLHOOKSTRUCT, MSG,
+    MSLLHOOKSTRUCT, SM_CXDOUBLECLK, SM_CYDOUBLECLK, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN,
+    WM_KEYUP, WM_LBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 type TriggerCallback = Arc<dyn Fn(&'static str) + Send + Sync + 'static>;
-type WinSnapCallback = Arc<dyn Fn(&'static str) + Send + Sync + 'static>;
 
 static DESKTOP_DBLCLICK_ENABLED: AtomicBool = AtomicBool::new(true);
 static CTRL_DBLTAP_ENABLED: AtomicBool = AtomicBool::new(true);
-static APP_HWND: AtomicIsize = AtomicIsize::new(0);
 static ON_TRIGGER: OnceLock<TriggerCallback> = OnceLock::new();
-static ON_WIN_SNAP: OnceLock<WinSnapCallback> = OnceLock::new();
 
 #[derive(Default)]
 struct MouseState {
@@ -37,8 +32,6 @@ struct MouseState {
 #[derive(Default)]
 struct KeyboardState {
     ctrl_down: bool,
-    alt_down: bool,
-    win_down: bool,
     ctrl_down_time: Option<Instant>,
     other_key_during_ctrl: bool,
     last_clean_tap: Option<Instant>,
@@ -52,10 +45,6 @@ pub fn set_triggers(desktop_dblclick: bool, ctrl_dbltap: bool) {
     CTRL_DBLTAP_ENABLED.store(ctrl_dbltap, Ordering::Relaxed);
 }
 
-pub fn set_app_hwnd(hwnd: isize) {
-    APP_HWND.store(hwnd, Ordering::Relaxed);
-}
-
 fn fire_trigger(source: &'static str) {
     if let Some(cb) = ON_TRIGGER.get() {
         let cb = Arc::clone(cb);
@@ -63,33 +52,6 @@ fn fire_trigger(source: &'static str) {
             cb(source);
         });
     }
-}
-
-fn fire_win_snap(dir: &'static str) {
-    if let Some(cb) = ON_WIN_SNAP.get() {
-        let cb = Arc::clone(cb);
-        thread::spawn(move || {
-            cb(dir);
-        });
-    }
-}
-
-/// Injects an unassigned key-up (0xE8) so releasing Win after swallowing Win+Arrow
-/// never pops open the Windows Start Menu.
-unsafe fn suppress_start_menu_on_win_release() {
-    let input = INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: 0xE8,
-                wScan: 0,
-                dwFlags: KEYEVENTF_KEYUP,
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    };
-    SendInput(1, &input, std::mem::size_of::<INPUT>() as i32);
 }
 
 fn get_class_name(hwnd: HWND) -> String {
@@ -179,79 +141,38 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
 }
 
 unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 {
+    if code >= 0 && CTRL_DBLTAP_ENABLED.load(Ordering::Relaxed) {
         let info = &*(lparam as *const KBDLLHOOKSTRUCT);
         let vk = info.vkCode as u16;
         let is_ctrl = vk == VK_LCONTROL || vk == VK_RCONTROL;
-        let is_alt = vk == VK_LMENU || vk == VK_RMENU;
-        let is_win = vk == VK_LWIN || vk == VK_RWIN;
         let msg = wparam as u32;
 
         let state_lock = KEYBOARD_STATE.get_or_init(|| Mutex::new(KeyboardState::default()));
         if let Ok(mut st) = state_lock.lock() {
             match msg {
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
-                    if is_alt {
-                        st.alt_down = true;
-                    }
-                    if is_win {
-                        st.win_down = true;
-                    }
-
-                    // Native Win + Arrow snapping when Wallpaper++ is the active foreground window
-                    if st.win_down && !st.ctrl_down && !st.alt_down {
-                        let snap_dir = match vk {
-                            VK_LEFT => Some("left"),
-                            VK_RIGHT => Some("right"),
-                            VK_UP => Some("up"),
-                            VK_DOWN => Some("down"),
-                            _ => None,
-                        };
-                        if let Some(dir) = snap_dir {
-                            let target = APP_HWND.load(Ordering::Relaxed);
-                            if target != 0 && GetForegroundWindow() == (target as HWND) {
-                                drop(st);
-                                suppress_start_menu_on_win_release();
-                                fire_win_snap(dir);
-                                return 1;
-                            }
+                    if is_ctrl {
+                        if !st.ctrl_down {
+                            st.ctrl_down = true;
+                            st.ctrl_down_time = Some(Instant::now());
+                            st.other_key_during_ctrl = false;
                         }
-                    }
-
-                    if CTRL_DBLTAP_ENABLED.load(Ordering::Relaxed) {
-                        if is_ctrl {
-                            if !st.ctrl_down {
-                                st.ctrl_down = true;
-                                st.ctrl_down_time = Some(Instant::now());
-                                st.other_key_during_ctrl = false;
-                            }
-                        } else {
-                            // Any non-Ctrl key cancels Ctrl tap combos (Ctrl+C, Ctrl+V, etc.)
-                            if st.ctrl_down {
-                                st.other_key_during_ctrl = true;
-                            }
-                            st.last_clean_tap = None;
+                    } else {
+                        // Any non-Ctrl key cancels Ctrl tap combos (Ctrl+C, Ctrl+V, etc.)
+                        if st.ctrl_down {
+                            st.other_key_during_ctrl = true;
                         }
-                    } else if is_ctrl {
-                        st.ctrl_down = true;
+                        st.last_clean_tap = None;
                     }
                 }
                 WM_KEYUP | WM_SYSKEYUP => {
-                    if is_alt {
-                        st.alt_down = false;
-                    }
-                    if is_win {
-                        st.win_down = false;
-                    }
                     if is_ctrl && st.ctrl_down {
                         let now = Instant::now();
                         let short_press = st
                             .ctrl_down_time
                             .map(|t| now.duration_since(t) <= Duration::from_millis(320))
                             .unwrap_or(false);
-                        let clean = CTRL_DBLTAP_ENABLED.load(Ordering::Relaxed)
-                            && !st.other_key_during_ctrl
-                            && short_press;
+                        let clean = !st.other_key_during_ctrl && short_press;
 
                         st.ctrl_down = false;
                         st.ctrl_down_time = None;
@@ -281,13 +202,11 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
     CallNextHookEx(null_mut(), code, wparam, lparam)
 }
 
-pub fn start_hooks<F, G>(on_trigger: F, on_win_snap: G)
+pub fn start_hooks<F>(on_trigger: F)
 where
     F: Fn(&'static str) + Send + Sync + 'static,
-    G: Fn(&'static str) + Send + Sync + 'static,
 {
     let _ = ON_TRIGGER.set(Arc::new(on_trigger));
-    let _ = ON_WIN_SNAP.set(Arc::new(on_win_snap));
 
     thread::spawn(|| unsafe {
         let hmod = GetModuleHandleW(null_mut());

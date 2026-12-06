@@ -116,8 +116,6 @@ const api = {
   minimize: (): Promise<void> => ipcRenderer.invoke('window:minimize'),
   toggleMaximize: (): Promise<boolean> => ipcRenderer.invoke('window:toggleMaximize'),
   isMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:isMaximized'),
-  startDragMove: (payload: { ratioX: number; clientY: number }): void =>
-    ipcRenderer.send('window:startDragMove', payload),
   close: (): Promise<void> => ipcRenderer.invoke('window:close'),
   onMaximizeChanged: (cb: (isMaximized: boolean) => void): (() => void) => {
     const listener = (_evt: Electron.IpcRendererEvent, val: boolean) => cb(val);

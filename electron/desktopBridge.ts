@@ -5,17 +5,13 @@ import { ChildProcess, spawn } from 'node:child_process';
 import { DesktopControlConfig, DesktopTriggerSource, DesktopVisibilityState } from './types';
 
 type VisibilityListener = (state: DesktopVisibilityState) => void;
-export type WinSnapDirection = 'left' | 'right' | 'up' | 'down';
-type WinSnapListener = (dir: WinSnapDirection) => void;
 
 export class DesktopBridge {
   private proc: ChildProcess | null = null;
   private state: DesktopVisibilityState = { desktopHidden: false, taskbarHidden: false };
   private eventSeq = 0;
   private listeners = new Set<VisibilityListener>();
-  private winSnapListeners = new Set<WinSnapListener>();
   private lastConfig: DesktopControlConfig | null = null;
-  private lastAppHwnd = 0;
 
   private resolveHelperPath(): string | null {
     const raw = path.join(__dirname, '..', 'build', 'wpp-desktop-helper.exe');
@@ -50,17 +46,10 @@ export class DesktopBridge {
           try {
             const msg = JSON.parse(trimmed) as {
               event?: string;
-              dir?: WinSnapDirection;
               desktop_hidden?: boolean;
               taskbar_hidden?: boolean;
               source?: DesktopTriggerSource;
             };
-            if (msg.event === 'win_snap' && msg.dir) {
-              for (const fn of this.winSnapListeners) {
-                fn(msg.dir);
-              }
-              return;
-            }
             if (
               typeof msg.desktop_hidden === 'boolean' &&
               typeof msg.taskbar_hidden === 'boolean'
@@ -89,9 +78,6 @@ export class DesktopBridge {
       });
 
       this.syncConfig(initialConfig);
-      if (this.lastAppHwnd) {
-        this.send({ cmd: 'set_app_hwnd', hwnd: this.lastAppHwnd });
-      }
     } catch (err) {
       console.warn('[DesktopBridge] Failed to spawn helper:', err);
       this.proc = null;
@@ -110,16 +96,6 @@ export class DesktopBridge {
   public onVisibilityChanged(listener: VisibilityListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
-  }
-
-  public onWinSnap(listener: WinSnapListener): () => void {
-    this.winSnapListeners.add(listener);
-    return () => this.winSnapListeners.delete(listener);
-  }
-
-  public setAppWindowHandle(hwnd: number): void {
-    this.lastAppHwnd = Number.isFinite(hwnd) ? hwnd : 0;
-    this.send({ cmd: 'set_app_hwnd', hwnd: this.lastAppHwnd });
   }
 
   public getState(): DesktopVisibilityState {

@@ -197,7 +197,7 @@ button {
   background-clip: content-box;
 }
 
-/* Titlebar (uses native Win32 drag via startDragMove so double-click & edge-snap work reliably without thickFrame) */
+/* Titlebar (uses native Chromium HTCAPTION drag region for 100% native Windows 11 Snap, Snap Layouts & dblclick) */
 .titlebar {
   position: relative;
   z-index: 20;
@@ -207,7 +207,7 @@ button {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: var(--space-16);
-  -webkit-app-region: no-drag;
+  -webkit-app-region: drag;
   flex-shrink: 0;
 }
 
