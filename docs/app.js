@@ -1818,7 +1818,7 @@
     'pil.p4t': 'Purely Local',
     'pil.p4d': 'No .pkg unpacking, zero telemetry or tracking, MIT open source.',
     'dl.title': 'Download Wallpaper++',
-    'dl.desc': 'Latest v1.2.4 · Free & open source for Windows 10 / 11 (64-bit).',
+    'dl.desc': 'Latest v1.2.5 · Free & open source for Windows 10 / 11 (64-bit).',
     'dl.setupTitle': 'Installer',
     'dl.recommended': 'Recommended',
     'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',
@@ -1896,10 +1896,10 @@
 
     let officialSetupUrl =
       setupLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.4/Wallpaper++-1.2.4-Setup.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.5/Wallpaper++-1.2.5-Setup.exe`;
     let officialPortableUrl =
       portableLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.4/Wallpaper++-1.2.4-Portable.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.5/Wallpaper++-1.2.5-Portable.exe`;
     let autoUseOfficial = null; // null = pending, false = GitHub direct, true = Official CF CDN
     let autoProbePromise = null;
 

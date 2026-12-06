@@ -88,14 +88,6 @@ let lastNormalBounds: Electron.Rectangle | null = null;
 let snapState: 'left' | 'right' | null = null;
 let suppressEdgeSnapUntil = 0;
 let saveBoundsTimer: NodeJS.Timeout | null = null;
-let activeDrag: {
-  cursorStartX: number;
-  cursorStartY: number;
-  winStartX: number;
-  winStartY: number;
-  width: number;
-  height: number;
-} | null = null;
 const isSilentLaunch = process.argv.includes('--silent');
 const allowedRoots = new Set<string>();
 const desktopBridge = new DesktopBridge();
@@ -260,6 +252,7 @@ function revealMainWindow(): void {
 }
 
 function hideToTray(): void {
+  persistWindowBoundsNow();
   ensureTray();
   const settings = loadSettings();
   if (settings.lockTrigger === 'window') {
@@ -567,7 +560,6 @@ function createWindow(showOnReady = true): void {
   let lastDragEndHandledAt = 0;
   const handleWindowDragEnded = () => {
     if (
-      activeDrag ||
       !mainWindow ||
       mainWindow.isDestroyed() ||
       mainWindow.isMaximized() ||
@@ -576,7 +568,7 @@ function createWindow(showOnReady = true): void {
       return;
     }
     const now = Date.now();
-    if (now < suppressEdgeSnapUntil || now - lastDragEndHandledAt < 60) {
+    if (now < suppressEdgeSnapUntil || now - lastDragEndHandledAt < 80) {
       return;
     }
     lastDragEndHandledAt = now;
@@ -586,8 +578,8 @@ function createWindow(showOnReady = true): void {
     const wa = display.workArea;
     const curBounds = mainWindow.getBounds();
 
-    // Top-edge snap -> Maximize (generous 18px cursor zone OR window pushed to top edge)
-    if (cursor.y <= wa.y + 18 || curBounds.y <= wa.y - 2) {
+    // Top-edge snap -> Maximize (cursor within top 20px of workArea)
+    if (cursor.y <= wa.y + 20) {
       const base = getSafeNormalBounds(lastNormalBounds);
       const baseDisplay = screen.getDisplayMatching(base);
       if (baseDisplay.id !== display.id) {
@@ -609,12 +601,17 @@ function createWindow(showOnReady = true): void {
       }, 16);
       return;
     }
-    if (cursor.x <= wa.x + 20) {
-      snapMainWindowHalf('left', cursor);
+    // Left / Right edge snap -> Half-screen (defer 16ms so WM_EXITSIZEMOVE unwinds cleanly)
+    if (cursor.x <= wa.x + 24) {
+      suppressEdgeSnapUntil = Date.now() + 450;
+      const snapPoint = { ...cursor };
+      setTimeout(() => snapMainWindowHalf('left', snapPoint), 16);
       return;
     }
-    if (cursor.x >= wa.x + wa.width - 20) {
-      snapMainWindowHalf('right', cursor);
+    if (cursor.x >= wa.x + wa.width - 24) {
+      suppressEdgeSnapUntil = Date.now() + 450;
+      const snapPoint = { ...cursor };
+      setTimeout(() => snapMainWindowHalf('right', snapPoint), 16);
       return;
     }
     if (snapState) {
@@ -1081,10 +1078,10 @@ function registerIpcHandlers(): void {
       ? mainWindow.isMaximized() || isWorkAreaFilled(mainWindow)
       : false
   );
-  ipcMain.handle(
+  ipcMain.on(
     'window:startDragMove',
     (_evt, payload: { ratioX: number; clientY: number }) => {
-      if (!mainWindow || mainWindow.isDestroyed()) return false;
+      if (!mainWindow || mainWindow.isDestroyed()) return;
       const cursor = screen.getCursorScreenPoint();
       const ratioX = Math.max(0.1, Math.min(0.9, Number(payload?.ratioX) || 0.5));
       const clientY = Math.max(12, Math.min(36, Math.round(Number(payload?.clientY) || 22)));
@@ -1104,70 +1101,11 @@ function registerIpcHandlers(): void {
         });
       }
 
-      const b = mainWindow.getBounds();
-      activeDrag = {
-        cursorStartX: cursor.x,
-        cursorStartY: cursor.y,
-        winStartX: b.x,
-        winStartY: b.y,
-        width: b.width,
-        height: b.height,
-      };
-      return true;
+      // Hand off to Windows' native DWM hardware move loop (WM_SYSCOMMAND 0xF012):
+      // zero-lag 144Hz tracking + guaranteed WM_EXITSIZEMOVE on release without thickFrame/WS_CAPTION.
+      beginNativeWindowDrag(mainWindow);
     }
   );
-  ipcMain.on('window:dragMove', () => {
-    if (!activeDrag || !mainWindow || mainWindow.isDestroyed()) return;
-    const cursor = screen.getCursorScreenPoint();
-    const nextX = Math.round(activeDrag.winStartX + (cursor.x - activeDrag.cursorStartX));
-    const nextY = Math.round(activeDrag.winStartY + (cursor.y - activeDrag.cursorStartY));
-    mainWindow.setBounds({
-      x: nextX,
-      y: nextY,
-      width: activeDrag.width,
-      height: activeDrag.height,
-    });
-  });
-  ipcMain.handle('window:endDragMove', () => {
-    if (!activeDrag || !mainWindow || mainWindow.isDestroyed()) {
-      activeDrag = null;
-      return;
-    }
-    activeDrag = null;
-    const cursor = screen.getCursorScreenPoint();
-    const display = screen.getDisplayNearestPoint(cursor);
-    const wa = display.workArea;
-    const curBounds = mainWindow.getBounds();
-
-    // Top-edge snap -> Maximize
-    if (cursor.y <= wa.y + 18 || curBounds.y <= wa.y - 2) {
-      const base = getSafeNormalBounds(lastNormalBounds);
-      const baseDisplay = screen.getDisplayMatching(base);
-      if (baseDisplay.id !== display.id) {
-        lastNormalBounds = {
-          x: Math.round(wa.x + (wa.width - base.width) / 2),
-          y: Math.round(wa.y + (wa.height - base.height) / 2),
-          width: base.width,
-          height: base.height,
-        };
-      } else {
-        lastNormalBounds = base;
-      }
-      maximizeMainWindow();
-      return;
-    }
-    // Left / Right edge half-screen snap
-    if (cursor.x <= wa.x + 20) {
-      snapMainWindowHalf('left', cursor);
-      return;
-    }
-    if (cursor.x >= wa.x + wa.width - 20) {
-      snapMainWindowHalf('right', cursor);
-      return;
-    }
-    captureNormalBoundsIfValid();
-    schedulePersistBounds();
-  });
   ipcMain.handle('window:close', () => {
     if (loadSettings().closeToTray) {
       hideToTray();

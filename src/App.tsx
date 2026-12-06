@@ -225,10 +225,14 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Mouse Back side button (XButton1) -> close active modal or navigate back to Home
+  // Mouse Back side button (XButton1) -> close active modal or navigate back to Home (debounced against double-fire)
   useEffect(() => {
+    let lastBackAt = 0;
     const handleBackAction = () => {
       if (isLocked) return;
+      const now = performance.now();
+      if (now - lastBackAt < 140) return;
+      lastBackAt = now;
       if (detailsItem) {
         setDetailsItem(null);
         setDetailsData(null);

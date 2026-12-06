@@ -1,13 +1,13 @@
 {
-  "version": "1.2.4",
-  "releaseDate": "2026-12-06",
-  "releaseNotes": "彻底修复双击标题栏最大化/还原、边缘自动贴靠与窗口位置记忆（零破坏玻璃透明与模糊）；优化主页拉框多选穿窗平滑滚屏与边缘自然裁切。",
-  "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.4/Wallpaper++-1.2.4-Setup.exe",
-  "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.4/Wallpaper++-1.2.4-Portable.exe",
-  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.4",
+  "version": "1.2.5",
+  "releaseDate": "2026-12-07",
+  "releaseNotes": "彻底修复隐藏桌面角标重启/注销后变黑块（8档全分辨率防黑块透明图标+完整图标缓存清理）；改用 Win32 原生 WM_SYSCOMMAND (0xF012) 硬件级拖动彻底消除卡顿并修复双击标题栏/边缘贴靠/托盘记忆位置；手动检查更新不再弹系统通知。",
+  "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.5/Wallpaper++-1.2.5-Setup.exe",
+  "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.5/Wallpaper++-1.2.5-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.5",
   "sha256": {
-    "setup": "421327453e965975f47defd61e325c338f9dea8269a4af3651313d40d00d7b34",
-    "portable": "a430751701ed4fccfc5e23b00c3be64a719cac677b84e91ce352925617014081"
+    "setup": "0737bffb37fa5bbbef2f2a889af08d03c341c271a93ad1700676eab3afc2d5c8",
+    "portable": "c23331a789cd36de9b5a508ee2375722e7fe10972a529b48a53f5d64f28e3cd0"
   },
   "mirrorPrefixes": []
 }

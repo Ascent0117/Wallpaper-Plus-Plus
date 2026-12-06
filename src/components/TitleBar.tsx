@@ -200,14 +200,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
   const dragRef = useRef<{
     armed: boolean;
-    dragging: boolean;
-    pointerId: number | null;
     startX: number;
     startY: number;
   }>({
     armed: false,
-    dragging: false,
-    pointerId: null,
     startX: 0,
     startY: 0,
   });
@@ -218,8 +214,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     if (target.closest('.no-drag, button, input, [role="menu"]')) return;
     dragRef.current = {
       armed: true,
-      dragging: false,
-      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
     };
@@ -227,37 +221,19 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
   const handleTitlebarPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const d = dragRef.current;
-    if (!d.armed && !d.dragging) return;
-    if (d.dragging) {
-      window.wpp?.updateDragMove();
+    if (!d.armed) return;
+    if ((e.buttons & 1) === 0) {
+      d.armed = false;
       return;
     }
-    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 4) return;
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return;
     d.armed = false;
-    d.dragging = true;
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {}
     const ratioX = window.innerWidth > 0 ? e.clientX / window.innerWidth : 0.5;
-    void window.wpp?.startDragMove({ ratioX, clientY: e.clientY });
+    window.wpp?.startDragMove({ ratioX, clientY: e.clientY });
   };
 
-  const finishTitlebarDrag = (e: React.PointerEvent<HTMLElement>) => {
-    const d = dragRef.current;
-    const wasDragging = d.dragging;
-    d.armed = false;
-    d.dragging = false;
-    if (d.pointerId !== null) {
-      try {
-        if (e.currentTarget.hasPointerCapture(d.pointerId)) {
-          e.currentTarget.releasePointerCapture(d.pointerId);
-        }
-      } catch {}
-      d.pointerId = null;
-    }
-    if (wasDragging) {
-      void window.wpp?.endDragMove();
-    }
+  const cancelTitlebarDrag = () => {
+    dragRef.current.armed = false;
   };
 
   return (
@@ -265,14 +241,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       className="titlebar"
       onPointerDown={handleTitlebarPointerDown}
       onPointerMove={handleTitlebarPointerMove}
-      onPointerUp={finishTitlebarDrag}
-      onPointerCancel={finishTitlebarDrag}
+      onPointerUp={cancelTitlebarDrag}
+      onPointerCancel={cancelTitlebarDrag}
       onDoubleClick={(e) => {
         if (isLocked) return;
         const target = e.target as HTMLElement;
         if (target.closest('.no-drag, button, input, [role="menu"]')) return;
         dragRef.current.armed = false;
-        dragRef.current.dragging = false;
         void window.wpp?.toggleMaximize();
       }}
     >

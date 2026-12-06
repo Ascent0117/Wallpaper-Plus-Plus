@@ -62,8 +62,10 @@ export async function setShortcutArrowHidden(
       ? `Set-ItemProperty -Path $regPath -Name '29' -Value ($icoDst + ',0') -Type String`
       : `if (Test-Path $regPath) { Remove-ItemProperty -Path $regPath -Name '29' -ErrorAction SilentlyContinue }`,
     `Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue`,
-    `Start-Sleep -Milliseconds 300`,
-    `Get-ChildItem "$env:LOCALAPPDATA\\Microsoft\\Windows\\Explorer" -Filter 'iconcache*.db' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue`,
+    `$w = 0; while ((Get-Process -Name explorer -ErrorAction SilentlyContinue) -and $w -lt 15) { Start-Sleep -Milliseconds 100; $w++ }`,
+    `Remove-Item -LiteralPath "$env:LOCALAPPDATA\\IconCache.db" -Force -ErrorAction SilentlyContinue`,
+    `Get-ChildItem "$env:LOCALAPPDATA\\Microsoft\\Windows\\Explorer" -Filter 'iconcache*.db' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue`,
+    `Get-ChildItem "$env:LOCALAPPDATA\\Microsoft\\Windows\\Explorer" -Filter 'thumbcache*.db' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue`,
   ].filter(Boolean);
 
   fs.writeFileSync(psScriptPath, lines.join('\r\n') + '\r\n', 'utf8');
@@ -96,7 +98,11 @@ export async function setShortcutArrowHidden(
     if (!running) {
       const child = spawn('explorer.exe', [], { detached: true, stdio: 'ignore' });
       child.unref();
+      await new Promise((r) => setTimeout(r, 400));
     }
+
+    // Notify Windows shell to refresh icon cache immediately without opening Explorer windows
+    await execFileAsync('ie4uinit.exe', ['-show']).catch(() => {});
 
     return { ok: hidden === hide, hidden };
   } finally {

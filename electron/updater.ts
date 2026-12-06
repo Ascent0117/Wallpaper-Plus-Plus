@@ -410,7 +410,7 @@ export class AppUpdater {
 
         if (this.getAutoUpdate()) {
           void this.downloadAndInstall({ manual: false });
-        } else if (this.notifiedVersion !== latest) {
+        } else if (isBackground && this.notifiedVersion !== latest) {
           this.notifiedVersion = latest;
           this.showWindowsUpdateNotification(latest, data.releaseNotes);
         }

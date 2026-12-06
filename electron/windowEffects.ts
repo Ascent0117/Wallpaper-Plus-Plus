@@ -39,8 +39,8 @@ const SWP_NOMOVE = 0x0002;
 const SWP_NOZORDER = 0x0004;
 const SWP_NOACTIVATE = 0x0010;
 const SWP_FRAMECHANGED = 0x0020;
-const WM_NCLBUTTONDOWN = 0x00a1;
-const HTCAPTION = 2;
+const WM_SYSCOMMAND = 0x0112;
+const SC_DRAGMOVE = 0xf012; // SC_MOVE (0xF010) | HTCAPTION (0x0002): native DWM drag without WS_CAPTION
 
 interface Win32Apis {
   setWindowCompositionAttribute: (hwnd: number | bigint, data: unknown) => boolean;
@@ -176,7 +176,7 @@ function loadWin32Apis(): Win32Apis | null {
       },
       beginNativeDrag: (hwnd) => {
         rawReleaseCapture();
-        rawPostMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        rawPostMessage(hwnd, WM_SYSCOMMAND, SC_DRAGMOVE, 0);
       },
       setWin10RoundRegion: (hwnd, fallbackW, fallbackH, radiusPx) => {
         const winRect = { left: 0, top: 0, right: 0, bottom: 0 };
