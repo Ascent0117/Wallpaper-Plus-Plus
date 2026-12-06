@@ -198,8 +198,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     }, SORT_HOVER_CLOSE_DELAY_MS);
   };
 
-  const maxDragRef = useRef<{ active: boolean; startX: number; startY: number }>({
-    active: false,
+  const dragRef = useRef<{
+    armed: boolean;
+    dragging: boolean;
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+  }>({
+    armed: false,
+    dragging: false,
+    pointerId: null,
     startX: 0,
     startY: 0,
   });
@@ -208,20 +216,48 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
     if (target.closest('.no-drag, button, input, [role="menu"]')) return;
-    maxDragRef.current = { active: true, startX: e.clientX, startY: e.clientY };
+    dragRef.current = {
+      armed: true,
+      dragging: false,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+    };
   };
 
   const handleTitlebarPointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    const d = maxDragRef.current;
-    if (!d.active) return;
+    const d = dragRef.current;
+    if (!d.armed && !d.dragging) return;
+    if (d.dragging) {
+      window.wpp?.updateDragMove();
+      return;
+    }
     if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 4) return;
-    d.active = false;
+    d.armed = false;
+    d.dragging = true;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
     const ratioX = window.innerWidth > 0 ? e.clientX / window.innerWidth : 0.5;
     void window.wpp?.startDragMove({ ratioX, clientY: e.clientY });
   };
 
-  const cancelMaxDrag = () => {
-    maxDragRef.current.active = false;
+  const finishTitlebarDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const d = dragRef.current;
+    const wasDragging = d.dragging;
+    d.armed = false;
+    d.dragging = false;
+    if (d.pointerId !== null) {
+      try {
+        if (e.currentTarget.hasPointerCapture(d.pointerId)) {
+          e.currentTarget.releasePointerCapture(d.pointerId);
+        }
+      } catch {}
+      d.pointerId = null;
+    }
+    if (wasDragging) {
+      void window.wpp?.endDragMove();
+    }
   };
 
   return (
@@ -229,13 +265,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       className="titlebar"
       onPointerDown={handleTitlebarPointerDown}
       onPointerMove={handleTitlebarPointerMove}
-      onPointerUp={cancelMaxDrag}
-      onPointerCancel={cancelMaxDrag}
+      onPointerUp={finishTitlebarDrag}
+      onPointerCancel={finishTitlebarDrag}
       onDoubleClick={(e) => {
         if (isLocked) return;
         const target = e.target as HTMLElement;
         if (target.closest('.no-drag, button, input, [role="menu"]')) return;
-        maxDragRef.current.active = false;
+        dragRef.current.armed = false;
+        dragRef.current.dragging = false;
         void window.wpp?.toggleMaximize();
       }}
     >

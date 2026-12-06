@@ -88,6 +88,14 @@ let lastNormalBounds: Electron.Rectangle | null = null;
 let snapState: 'left' | 'right' | null = null;
 let suppressEdgeSnapUntil = 0;
 let saveBoundsTimer: NodeJS.Timeout | null = null;
+let activeDrag: {
+  cursorStartX: number;
+  cursorStartY: number;
+  winStartX: number;
+  winStartY: number;
+  width: number;
+  height: number;
+} | null = null;
 const isSilentLaunch = process.argv.includes('--silent');
 const allowedRoots = new Set<string>();
 const desktopBridge = new DesktopBridge();
@@ -559,6 +567,7 @@ function createWindow(showOnReady = true): void {
   let lastDragEndHandledAt = 0;
   const handleWindowDragEnded = () => {
     if (
+      activeDrag ||
       !mainWindow ||
       mainWindow.isDestroyed() ||
       mainWindow.isMaximized() ||
@@ -1077,15 +1086,88 @@ function registerIpcHandlers(): void {
     (_evt, payload: { ratioX: number; clientY: number }) => {
       if (!mainWindow || mainWindow.isDestroyed()) return false;
       const cursor = screen.getCursorScreenPoint();
+      const ratioX = Math.max(0.1, Math.min(0.9, Number(payload?.ratioX) || 0.5));
+      const clientY = Math.max(12, Math.min(36, Math.round(Number(payload?.clientY) || 22)));
+
       if (mainWindow.isMaximized() || isWorkAreaFilled(mainWindow)) {
-        const ratioX = Math.max(0.1, Math.min(0.9, Number(payload?.ratioX) || 0.5));
-        const clientY = Math.max(12, Math.min(36, Math.round(Number(payload?.clientY) || 22)));
         restoreMainWindow({ cursor, ratioX, clientY });
+      } else if (snapState) {
+        // Dragging away from a left/right half-snap immediately restores original width/height under cursor
+        const base = getSafeNormalBounds(lastNormalBounds);
+        snapState = null;
+        suppressEdgeSnapUntil = Date.now() + 120;
+        mainWindow.setBounds({
+          x: Math.round(cursor.x - base.width * ratioX),
+          y: Math.round(cursor.y - clientY),
+          width: base.width,
+          height: base.height,
+        });
       }
-      beginNativeWindowDrag(mainWindow);
+
+      const b = mainWindow.getBounds();
+      activeDrag = {
+        cursorStartX: cursor.x,
+        cursorStartY: cursor.y,
+        winStartX: b.x,
+        winStartY: b.y,
+        width: b.width,
+        height: b.height,
+      };
       return true;
     }
   );
+  ipcMain.on('window:dragMove', () => {
+    if (!activeDrag || !mainWindow || mainWindow.isDestroyed()) return;
+    const cursor = screen.getCursorScreenPoint();
+    const nextX = Math.round(activeDrag.winStartX + (cursor.x - activeDrag.cursorStartX));
+    const nextY = Math.round(activeDrag.winStartY + (cursor.y - activeDrag.cursorStartY));
+    mainWindow.setBounds({
+      x: nextX,
+      y: nextY,
+      width: activeDrag.width,
+      height: activeDrag.height,
+    });
+  });
+  ipcMain.handle('window:endDragMove', () => {
+    if (!activeDrag || !mainWindow || mainWindow.isDestroyed()) {
+      activeDrag = null;
+      return;
+    }
+    activeDrag = null;
+    const cursor = screen.getCursorScreenPoint();
+    const display = screen.getDisplayNearestPoint(cursor);
+    const wa = display.workArea;
+    const curBounds = mainWindow.getBounds();
+
+    // Top-edge snap -> Maximize
+    if (cursor.y <= wa.y + 18 || curBounds.y <= wa.y - 2) {
+      const base = getSafeNormalBounds(lastNormalBounds);
+      const baseDisplay = screen.getDisplayMatching(base);
+      if (baseDisplay.id !== display.id) {
+        lastNormalBounds = {
+          x: Math.round(wa.x + (wa.width - base.width) / 2),
+          y: Math.round(wa.y + (wa.height - base.height) / 2),
+          width: base.width,
+          height: base.height,
+        };
+      } else {
+        lastNormalBounds = base;
+      }
+      maximizeMainWindow();
+      return;
+    }
+    // Left / Right edge half-screen snap
+    if (cursor.x <= wa.x + 20) {
+      snapMainWindowHalf('left', cursor);
+      return;
+    }
+    if (cursor.x >= wa.x + wa.width - 20) {
+      snapMainWindowHalf('right', cursor);
+      return;
+    }
+    captureNormalBoundsIfValid();
+    schedulePersistBounds();
+  });
   ipcMain.handle('window:close', () => {
     if (loadSettings().closeToTray) {
       hideToTray();
