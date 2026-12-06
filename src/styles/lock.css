@@ -32,7 +32,7 @@
   align-items: center;
   background: transparent;
   border: 1px solid transparent;
-  overflow: hidden;
+  overflow: visible;
   transition:
     width 240ms var(--ease-apple),
     background-color 200ms var(--ease-apple),

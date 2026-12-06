@@ -282,7 +282,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       <div className="titlebar-right">
         {!hideChromeControls && route === 'home' && (
           <>
-            <div className={`search-pill no-drag${showSearchBox ? ' is-open' : ''}`}>
+            <div
+              className={`search-pill no-drag${showSearchBox ? ' is-open' : ''}`}
+              data-tooltip={showSearchBox ? undefined : messages.search}
+            >
               <button
                 type="button"
                 className="search-pill-trigger"
@@ -293,7 +296,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                     setSearchOpen(true);
                   }
                 }}
-                title={messages.search}
                 aria-label={messages.search}
               >
                 <Search size={15} strokeWidth={2} />
@@ -366,7 +368,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                     cancelSortTimers();
                     setSortOpen((v) => !v);
                   }}
-                  title={messages.sort}
+                  data-tooltip={sortOpen ? undefined : messages.sort}
                   aria-label={messages.sort}
                   aria-expanded={sortOpen}
                 >
@@ -449,7 +451,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               type="button"
               className="icon-btn no-drag"
               onClick={onRefresh}
-              title={messages.refresh}
+              data-tooltip={messages.refresh}
               aria-label={messages.refresh}
             >
               <RefreshCw
@@ -482,7 +484,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               type="button"
               className="pill-btn no-drag"
               onClick={onOpenPlayerDetails}
-              title={messages.details}
               aria-label={messages.details}
             >
               <span className="inline-label-icon">

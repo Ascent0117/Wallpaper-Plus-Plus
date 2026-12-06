@@ -1484,7 +1484,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                 type="button"
                 className="capsule-icon-btn capsule-icon-btn--accent"
                 onClick={toggleLoopMode}
-                title={loopMode === 'single' ? messages.loopSingle : messages.loopList}
+                data-tooltip={loopMode === 'single' ? messages.loopSingle : messages.loopList}
+                data-tooltip-pos="top"
                 aria-label={loopMode === 'single' ? messages.loopSingle : messages.loopList}
               >
                 {loopMode === 'single' ? (
@@ -1549,7 +1550,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                 type="button"
                 className="capsule-icon-btn"
                 onClick={toggleFullscreen}
-                title={messages.fullscreen}
+                data-tooltip={messages.fullscreen}
+                data-tooltip-pos="top"
                 aria-label={messages.fullscreen}
               >
                 {isFullscreen ? (
