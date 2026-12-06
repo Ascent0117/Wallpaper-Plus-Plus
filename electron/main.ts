@@ -84,6 +84,10 @@ let isQuitting = false;
 let isHidingToTray = false;
 let sessionUnlocked = false;
 let lastRevealedAt = 0;
+let lastNormalBounds: Electron.Rectangle | null = null;
+let snapState: 'left' | 'right' | null = null;
+let suppressEdgeSnapUntil = 0;
+let saveBoundsTimer: NodeJS.Timeout | null = null;
 const isSilentLaunch = process.argv.includes('--silent');
 const allowedRoots = new Set<string>();
 const desktopBridge = new DesktopBridge();
@@ -331,6 +335,168 @@ function ensureTray(): void {
   tray.on('double-click', () => revealMainWindow());
 }
 
+function isWorkAreaFilled(win: BrowserWindow): boolean {
+  const b = win.getBounds();
+  const wa = screen.getDisplayMatching(b).workArea;
+  return b.width >= wa.width - 16 && b.height >= wa.height - 16;
+}
+
+function getSafeNormalBounds(preferred?: Electron.Rectangle | null): Electron.Rectangle {
+  const fallbackRef =
+    mainWindow && !mainWindow.isDestroyed()
+      ? screen.getDisplayMatching(mainWindow.getBounds()).workArea
+      : screen.getPrimaryDisplay().workArea;
+  const src = preferred || lastNormalBounds;
+  if (src) {
+    const wa = screen.getDisplayMatching(src).workArea;
+    const maxW = Math.max(720, wa.width - 48);
+    const maxH = Math.max(520, wa.height - 48);
+    const width = Math.max(720, Math.min(Math.round(src.width), maxW));
+    const height = Math.max(520, Math.min(Math.round(src.height), maxH));
+    const minX = wa.x + 16;
+    const maxX = Math.max(minX, wa.x + wa.width - width - 16);
+    const minY = wa.y + 24;
+    const maxY = Math.max(minY, wa.y + wa.height - height - 16);
+    const x = Math.max(minX, Math.min(Math.round(src.x), maxX));
+    const y = Math.max(minY, Math.min(Math.round(src.y), maxY));
+    return { x, y, width, height };
+  }
+  const width = Math.max(720, Math.min(1180, fallbackRef.width - 64));
+  const height = Math.max(520, Math.min(760, fallbackRef.height - 64));
+  return {
+    x: Math.round(fallbackRef.x + (fallbackRef.width - width) / 2),
+    y: Math.round(fallbackRef.y + (fallbackRef.height - height) / 2),
+    width,
+    height,
+  };
+}
+
+function captureNormalBoundsIfValid(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMaximized() || mainWindow.isFullScreen() || snapState) return;
+  if (isWorkAreaFilled(mainWindow)) return;
+  const b = mainWindow.getBounds();
+  if (b.width >= 720 && b.height >= 520) {
+    lastNormalBounds = { ...b };
+  }
+}
+
+function reapplyWindowChromeAndMaterial(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const cur = loadSettings();
+  const dark = resolveIsDark(cur.appearanceMode);
+  initWindowChrome(mainWindow, dark);
+  applyWindowMaterial(mainWindow, cur.materialMode, cur.materialLevel, dark);
+  syncWin10RoundedCorners(mainWindow);
+}
+
+function persistWindowBoundsNow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const isMax = mainWindow.isMaximized();
+  const curBounds =
+    isMax || snapState || isWorkAreaFilled(mainWindow)
+      ? getSafeNormalBounds(lastNormalBounds)
+      : mainWindow.getBounds();
+  saveSettings({
+    windowBounds: {
+      x: curBounds.x,
+      y: curBounds.y,
+      width: Math.max(720, curBounds.width),
+      height: Math.max(520, curBounds.height),
+      isMaximized: isMax,
+    },
+  });
+}
+
+function schedulePersistBounds(): void {
+  if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+  saveBoundsTimer = setTimeout(() => {
+    saveBoundsTimer = null;
+    persistWindowBoundsNow();
+  }, 350);
+}
+
+function maximizeMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  captureNormalBoundsIfValid();
+  suppressEdgeSnapUntil = Date.now() + 500;
+  snapState = null;
+  if (!mainWindow.isMaximized()) {
+    mainWindow.maximize();
+  }
+}
+
+function restoreMainWindow(dragAnchor?: {
+  cursor: Electron.Point;
+  ratioX: number;
+  clientY: number;
+}): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  suppressEdgeSnapUntil = Date.now() + (dragAnchor ? 150 : 500);
+  snapState = null;
+  const base = getSafeNormalBounds(lastNormalBounds);
+  const target: Electron.Rectangle = dragAnchor
+    ? {
+        x: Math.round(dragAnchor.cursor.x - base.width * dragAnchor.ratioX),
+        y: Math.round(dragAnchor.cursor.y - dragAnchor.clientY),
+        width: base.width,
+        height: base.height,
+      }
+    : base;
+
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize();
+  }
+  mainWindow.setBounds(target);
+
+  // Guard against Win32 SW_RESTORE asynchronously re-applying a stale full-screen rcNormalPosition
+  if (!dragAnchor) {
+    setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized()) return;
+      if (isWorkAreaFilled(mainWindow)) {
+        suppressEdgeSnapUntil = Date.now() + 300;
+        mainWindow.setBounds(target);
+      }
+    }, 30);
+  }
+
+  reapplyWindowChromeAndMaterial();
+  schedulePersistBounds();
+  mainWindow.webContents.send('window:maximizeChanged', false);
+}
+
+function toggleMaximizeMainWindow(): boolean {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  if (mainWindow.isMaximized() || isWorkAreaFilled(mainWindow)) {
+    restoreMainWindow();
+    return false;
+  }
+  maximizeMainWindow();
+  return true;
+}
+
+function snapMainWindowHalf(side: 'left' | 'right', refPoint?: Electron.Point): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  captureNormalBoundsIfValid();
+  const display = refPoint
+    ? screen.getDisplayNearestPoint(refPoint)
+    : screen.getDisplayMatching(mainWindow.getBounds());
+  const wa = display.workArea;
+  suppressEdgeSnapUntil = Date.now() + 450;
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize();
+  }
+  const halfW = Math.floor(wa.width / 2);
+  mainWindow.setBounds({
+    x: side === 'left' ? wa.x : wa.x + halfW,
+    y: wa.y,
+    width: side === 'left' ? halfW : wa.width - halfW,
+    height: wa.height,
+  });
+  snapState = side;
+  schedulePersistBounds();
+}
+
 function createWindow(showOnReady = true): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (showOnReady) revealMainWindow();
@@ -340,14 +506,34 @@ function createWindow(showOnReady = true): void {
   const settings = loadSettings();
   isWindowRevealed = false;
 
+  const savedBounds = settings.windowBounds;
+  const initWidth = Math.max(720, Math.round(savedBounds?.width || 1180));
+  const initHeight = Math.max(520, Math.round(savedBounds?.height || 760));
+  let initX: number | undefined;
+  let initY: number | undefined;
+  if (typeof savedBounds?.x === 'number' && typeof savedBounds?.y === 'number') {
+    const sx = Math.round(savedBounds.x);
+    const sy = Math.round(savedBounds.y);
+    const visibleOnAnyDisplay = screen.getAllDisplays().some((d) => {
+      const wa = d.workArea;
+      return sx + initWidth >= wa.x + 80 && sx <= wa.x + wa.width - 80 && sy >= wa.y - 20 && sy <= wa.y + wa.height - 60;
+    });
+    if (visibleOnAnyDisplay) {
+      initX = sx;
+      initY = sy;
+    }
+  }
+  const shouldStartMaximized = Boolean(savedBounds?.isMaximized);
+
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 760,
+    width: initWidth,
+    height: initHeight,
+    x: initX,
+    y: initY,
     minWidth: 720,
     minHeight: 520,
     frame: false,
     transparent: true,
-    thickFrame: true,
     hasShadow: false,
     roundedCorners: true,
     autoHideMenuBar: true,
@@ -366,6 +552,46 @@ function createWindow(showOnReady = true): void {
   });
 
   mainWindow.setMenu(null);
+  snapState = null;
+  suppressEdgeSnapUntil = 0;
+  lastNormalBounds = mainWindow.getBounds();
+
+  // Native double-click on draggable titlebar blank area (WM_NCLBUTTONDBLCLK = 0x00A3) -> Maximize / Restore
+  if (process.platform === 'win32') {
+    mainWindow.hookWindowMessage(0x00a3, () => {
+      toggleMaximizeMainWindow();
+    });
+  }
+
+  // Mouse side back button (XButton1) -> Navigate back
+  mainWindow.on('app-command', (_evt, cmd) => {
+    if (cmd === 'browser-backward') {
+      mainWindow?.webContents.send('app:navigateBack');
+    }
+  });
+
+  // Keyboard window snap hotkeys: Ctrl + Alt + ArrowLeft / ArrowRight / ArrowUp / ArrowDown
+  mainWindow.webContents.on('before-input-event', (evt, input) => {
+    if (input.type !== 'keyDown' || !input.control || !input.alt || input.shift) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (input.key === 'ArrowLeft') {
+      evt.preventDefault();
+      snapMainWindowHalf('left');
+    } else if (input.key === 'ArrowRight') {
+      evt.preventDefault();
+      snapMainWindowHalf('right');
+    } else if (input.key === 'ArrowUp') {
+      evt.preventDefault();
+      maximizeMainWindow();
+    } else if (input.key === 'ArrowDown') {
+      evt.preventDefault();
+      if (mainWindow.isMaximized() || isWorkAreaFilled(mainWindow) || snapState) {
+        restoreMainWindow();
+      } else {
+        mainWindow.minimize();
+      }
+    }
+  });
 
   if (!showOnReady || settings.closeToTray) {
     ensureTray();
@@ -375,12 +601,16 @@ function createWindow(showOnReady = true): void {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (showOnReady) {
       revealMainWindow();
+      if (shouldStartMaximized && !mainWindow.isMaximized()) {
+        maximizeMainWindow();
+      }
     } else {
       ensureTray();
     }
   });
 
   mainWindow.on('close', (e) => {
+    persistWindowBoundsNow();
     if (!isQuitting && !isHidingToTray && loadSettings().closeToTray) {
       e.preventDefault();
       hideToTray();
@@ -388,25 +618,21 @@ function createWindow(showOnReady = true): void {
   });
 
   mainWindow.on('closed', () => {
+    if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+    saveBoundsTimer = null;
     mainWindow = null;
     isWindowRevealed = false;
   });
 
-  const reapplyWindowChromeAndMaterial = () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const cur = loadSettings();
-    const dark = resolveIsDark(cur.appearanceMode);
-    initWindowChrome(mainWindow, dark);
-    applyWindowMaterial(mainWindow, cur.materialMode, cur.materialLevel, dark);
-    syncWin10RoundedCorners(mainWindow);
-  };
-
   mainWindow.on('maximize', () => {
+    snapState = null;
     reapplyWindowChromeAndMaterial();
+    schedulePersistBounds();
     mainWindow?.webContents.send('window:maximizeChanged', true);
   });
   mainWindow.on('unmaximize', () => {
     reapplyWindowChromeAndMaterial();
+    schedulePersistBounds();
     mainWindow?.webContents.send('window:maximizeChanged', false);
   });
   mainWindow.on('restore', () => {
@@ -418,14 +644,80 @@ function createWindow(showOnReady = true): void {
       reapplyWindowChromeAndMaterial();
     }
   });
+  mainWindow.on('moved', () => {
+    if (
+      !mainWindow ||
+      mainWindow.isDestroyed() ||
+      mainWindow.isMaximized() ||
+      mainWindow.isFullScreen()
+    ) {
+      return;
+    }
+    if (Date.now() < suppressEdgeSnapUntil) {
+      return;
+    }
+    const cursor = screen.getCursorScreenPoint();
+    const display = screen.getDisplayNearestPoint(cursor);
+    const wa = display.workArea;
+    if (cursor.y <= wa.y + 8) {
+      // Preserve normal width/height before maximizing (and move restore target onto this display if dragged across monitors)
+      const base = getSafeNormalBounds(lastNormalBounds);
+      const baseDisplay = screen.getDisplayMatching(base);
+      if (baseDisplay.id !== display.id) {
+        lastNormalBounds = {
+          x: Math.round(wa.x + (wa.width - base.width) / 2),
+          y: Math.round(wa.y + (wa.height - base.height) / 2),
+          width: base.width,
+          height: base.height,
+        };
+      } else {
+        lastNormalBounds = base;
+      }
+      suppressEdgeSnapUntil = Date.now() + 500;
+      snapState = null;
+      // Defer maximize slightly so Win32 finishes WM_EXITSIZEMOVE cleanly without corrupting rcNormalPosition
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMaximized()) {
+          mainWindow.maximize();
+        }
+      }, 16);
+      return;
+    }
+    if (cursor.x <= wa.x + 12) {
+      snapMainWindowHalf('left', cursor);
+      return;
+    }
+    if (cursor.x >= wa.x + wa.width - 12) {
+      snapMainWindowHalf('right', cursor);
+      return;
+    }
+    if (snapState) {
+      // Restoring width/height when dragged away from a left/right edge snap
+      const base = getSafeNormalBounds(lastNormalBounds);
+      const cur = mainWindow.getBounds();
+      suppressEdgeSnapUntil = Date.now() + 300;
+      mainWindow.setBounds({
+        x: cur.x,
+        y: cur.y,
+        width: base.width,
+        height: base.height,
+      });
+      snapState = null;
+    }
+    captureNormalBoundsIfValid();
+    schedulePersistBounds();
+  });
   mainWindow.on('resize', () => {
     if (mainWindow && isWindowRevealed) {
       syncWin10RoundedCorners(mainWindow);
+      if (!mainWindow.isMaximized() && !snapState && Date.now() >= suppressEdgeSnapUntil) {
+        captureNormalBoundsIfValid();
+        schedulePersistBounds();
+      }
     }
   });
   mainWindow.on('focus', () => {
     if (!mainWindow || !isWindowRevealed) return;
-    reapplyWindowChromeAndMaterial();
     desktopBridge.requestSync();
   });
 
@@ -751,29 +1043,21 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle('window:minimize', () => mainWindow?.minimize());
-  ipcMain.handle('window:toggleMaximize', () => {
-    if (!mainWindow) return false;
-    if (mainWindow.isMaximized()) {
-      mainWindow.unmaximize();
-      return false;
-    }
-    mainWindow.maximize();
-    return true;
-  });
-  ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false);
+  ipcMain.handle('window:toggleMaximize', () => toggleMaximizeMainWindow());
+  ipcMain.handle('window:isMaximized', () =>
+    mainWindow && !mainWindow.isDestroyed()
+      ? mainWindow.isMaximized() || isWorkAreaFilled(mainWindow)
+      : false
+  );
   ipcMain.handle(
     'window:startDragMove',
     (_evt, payload: { ratioX: number; clientY: number }) => {
       if (!mainWindow || mainWindow.isDestroyed()) return false;
       const cursor = screen.getCursorScreenPoint();
-      if (mainWindow.isMaximized()) {
-        mainWindow.unmaximize();
-        const bounds = mainWindow.getBounds();
-        const ratio = Math.max(0.1, Math.min(0.9, Number(payload?.ratioX) || 0.5));
-        const offsetY = Math.max(12, Math.min(36, Math.round(Number(payload?.clientY) || 22)));
-        const nextX = Math.round(cursor.x - bounds.width * ratio);
-        const nextY = Math.round(cursor.y - offsetY);
-        mainWindow.setPosition(nextX, nextY);
+      if (mainWindow.isMaximized() || isWorkAreaFilled(mainWindow)) {
+        const ratioX = Math.max(0.1, Math.min(0.9, Number(payload?.ratioX) || 0.5));
+        const clientY = Math.max(12, Math.min(36, Math.round(Number(payload?.clientY) || 22)));
+        restoreMainWindow({ cursor, ratioX, clientY });
       }
       beginNativeWindowDrag(mainWindow);
       return true;

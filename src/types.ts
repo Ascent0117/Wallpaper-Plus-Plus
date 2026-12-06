@@ -189,6 +189,7 @@ export interface WppApi {
   startDragMove: (payload: { ratioX: number; clientY: number }) => Promise<boolean>;
   close: () => Promise<void>;
   onMaximizeChanged: (cb: (isMaximized: boolean) => void) => () => void;
+  onNavigateBack: (cb: () => void) => () => void;
 }
 
 declare global {

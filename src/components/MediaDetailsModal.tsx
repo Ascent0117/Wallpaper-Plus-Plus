@@ -29,14 +29,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   onClose,
 }) => {
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
+    const onEsc = (e: Event) => {
+      e.preventDefault();
+      onClose();
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('wpp:single-escape', onEsc);
+    return () => window.removeEventListener('wpp:single-escape', onEsc);
   }, [onClose]);
 
   const sections = details

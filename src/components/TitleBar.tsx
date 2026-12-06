@@ -99,6 +99,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   const sortWrapRef = useRef<HTMLDivElement>(null);
   const sortOpenTimerRef = useRef<number | null>(null);
   const sortCloseTimerRef = useRef<number | null>(null);
+  const sortOpenedByHoverRef = useRef(false);
 
   useEffect(() => {
     if (searchOpen) {
@@ -177,6 +178,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     if (sortOpen || sortOpenTimerRef.current !== null) return;
     sortOpenTimerRef.current = window.setTimeout(() => {
       sortOpenTimerRef.current = null;
+      sortOpenedByHoverRef.current = true;
       setSortOpen(true);
     }, SORT_HOVER_OPEN_DELAY_MS);
   };
@@ -190,6 +192,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       window.clearTimeout(sortCloseTimerRef.current);
     }
     sortCloseTimerRef.current = window.setTimeout(() => {
+      sortOpenedByHoverRef.current = false;
       setSortOpen(false);
       sortCloseTimerRef.current = null;
     }, SORT_HOVER_CLOSE_DELAY_MS);
@@ -407,10 +410,15 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               >
                 <button
                   type="button"
-                  className={`icon-btn${sortOpen || showHidden ? ' is-active' : ''}`}
+                  className="icon-btn"
                   data-tour="filter"
                   onClick={() => {
                     cancelSortTimers();
+                    if (sortOpen && sortOpenedByHoverRef.current) {
+                      sortOpenedByHoverRef.current = false;
+                      return;
+                    }
+                    sortOpenedByHoverRef.current = false;
                     setSortOpen((v) => !v);
                   }}
                   aria-label={messages.filter}

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { Sparkles, X } from 'lucide-react';
 import { TitleBar, AppRoute } from './components/TitleBar';
 import { LockScreen } from './components/LockScreen';
 import { OnboardingView } from './components/OnboardingView';
@@ -107,6 +108,9 @@ export const App: React.FC = () => {
   const [toastText, setToastText] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastReadyToastKeyRef = useRef<string>('');
+  const escLastTsRef = useRef<number>(0);
+  const singleEscTimerRef = useRef<number | null>(null);
+  const wasFullscreenRef = useRef<boolean>(false);
 
   const [locale, setLocale] = useState<Locale>(() => resolveLocale());
   const [systemDark, setSystemDark] = useState<boolean>(() =>
@@ -125,6 +129,7 @@ export const App: React.FC = () => {
     taskbarHidden: false,
   });
   const [shortcutArrowHidden, setShortcutArrowHidden] = useState<boolean>(false);
+  const [shortcutArrowConfirmTarget, setShortcutArrowConfirmTarget] = useState<boolean | null>(null);
   const [lockStatus, setLockStatus] = useState<LockStatus>({ enabled: false, mode: 'pin' });
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [bootReady, setBootReady] = useState<boolean>(false);
@@ -157,8 +162,108 @@ export const App: React.FC = () => {
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (singleEscTimerRef.current !== null) window.clearTimeout(singleEscTimerRef.current);
     };
   }, []);
+
+  // Global conflict-free Double-ESC (<=350ms -> close window, incl. fullscreen) vs Single-ESC (240ms -> wpp:single-escape)
+  useEffect(() => {
+    const DOUBLE_ESC_MS = 350;
+    const SINGLE_ESC_DELAY_MS = 240;
+
+    const triggerDoubleEscClose = () => {
+      if (singleEscTimerRef.current !== null) {
+        window.clearTimeout(singleEscTimerRef.current);
+        singleEscTimerRef.current = null;
+      }
+      escLastTsRef.current = 0;
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      void window.wpp?.close();
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.repeat) return;
+      // Don't hijack Escape while recording a custom hotkey or practicing Double-ESC in Onboarding
+      if (document.querySelector('.hotkey-recorder.is-recording, [data-esc-practice="true"]')) {
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const now = performance.now();
+      if (escLastTsRef.current > 0 && now - escLastTsRef.current <= DOUBLE_ESC_MS) {
+        triggerDoubleEscClose();
+        return;
+      }
+
+      escLastTsRef.current = now;
+      if (singleEscTimerRef.current !== null) {
+        window.clearTimeout(singleEscTimerRef.current);
+      }
+      singleEscTimerRef.current = window.setTimeout(() => {
+        singleEscTimerRef.current = null;
+        window.dispatchEvent(new CustomEvent('wpp:single-escape', { cancelable: true }));
+      }, SINGLE_ESC_DELAY_MS);
+    };
+
+    const onFullscreenChange = () => {
+      const nowFs = Boolean(document.fullscreenElement);
+      if (wasFullscreenRef.current && !nowFs) {
+        // If Chromium natively consumed the 1st Escape to exit fullscreen, allow a 2nd Escape within 420ms to close window
+        escLastTsRef.current = performance.now();
+      }
+      wasFullscreenRef.current = nowFs;
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+    };
+  }, []);
+
+  // Mouse Back side button (XButton1) -> close active modal or navigate back to Home
+  useEffect(() => {
+    const handleBackAction = () => {
+      if (isLocked) return;
+      if (detailsItem) {
+        setDetailsItem(null);
+        setDetailsData(null);
+      } else if (hiddenModalOpen) {
+        setHiddenModalOpen(false);
+      } else if (feedbackOpen) {
+        setFeedbackOpen(false);
+      } else if (passcodeModal) {
+        setPasscodeModal(null);
+      } else if (homeTourActive) {
+        setHomeTourActive(false);
+      } else if (route === 'player') {
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+        setRoute('home');
+        setPlayerQueue([]);
+      } else if (route === 'theme') {
+        setRoute('home');
+      }
+    };
+
+    const cleanupIpc = window.wpp?.onNavigateBack(handleBackAction);
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        handleBackAction();
+      }
+    };
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      cleanupIpc?.();
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [isLocked, detailsItem, hiddenModalOpen, feedbackOpen, passcodeModal, homeTourActive, route]);
 
   // Reset multi-select when changing tab or leaving home
   useEffect(() => {
@@ -424,6 +529,16 @@ export const App: React.FC = () => {
       setDesktopVisibility(next);
     }
   };
+
+  useEffect(() => {
+    if (shortcutArrowConfirmTarget === null) return;
+    const onEsc = (e: Event) => {
+      e.preventDefault();
+      setShortcutArrowConfirmTarget(null);
+    };
+    window.addEventListener('wpp:single-escape', onEsc);
+    return () => window.removeEventListener('wpp:single-escape', onEsc);
+  }, [shortcutArrowConfirmTarget]);
 
   const handleShortcutArrowHiddenChange = async (hide: boolean) => {
     const res = await window.wpp?.setShortcutArrowHidden(hide);
@@ -1013,7 +1128,7 @@ export const App: React.FC = () => {
               }}
               onDesktopHiddenChange={handleDesktopHiddenChange}
               onTaskbarHiddenChange={handleTaskbarHiddenChange}
-              onShortcutArrowHiddenChange={handleShortcutArrowHiddenChange}
+              onShortcutArrowHiddenChange={(hide) => setShortcutArrowConfirmTarget(hide)}
               onDesktopControlChange={handleDesktopControlChange}
               onDesktopHotkeyChange={handleDesktopHotkeyChange}
               onAddFolder={handleAddFolder}
@@ -1075,6 +1190,74 @@ export const App: React.FC = () => {
           onSubmitted={(msg) => showToast(msg)}
           onClose={() => setFeedbackOpen(false)}
         />
+      )}
+
+      {!isLocked && shortcutArrowConfirmTarget !== null && (
+        <div
+          className="passcode-backdrop"
+          onClick={() => setShortcutArrowConfirmTarget(null)}
+        >
+          <div
+            className="details-modal feedback-modal glass-floating"
+            style={{ width: 'min(430px, calc(100vw - 48px))' }}
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="details-modal-head">
+              <div className="feedback-modal-icon">
+                <Sparkles size={18} strokeWidth={2} />
+              </div>
+              <div className="details-modal-heading">
+                <h3 className="details-modal-title">
+                  {shortcutArrowConfirmTarget
+                    ? messages.hideShortcutArrow
+                    : messages.restoreShortcutArrow}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShortcutArrowConfirmTarget(null)}
+                aria-label={messages.cancel}
+              >
+                <X size={16} strokeWidth={2} />
+              </button>
+            </div>
+
+            <p
+              style={{
+                margin: 0,
+                fontSize: '13.5px',
+                lineHeight: 1.6,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {messages.shortcutArrowConfirmDesc}
+            </p>
+
+            <div className="details-modal-footer">
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => setShortcutArrowConfirmTarget(null)}
+              >
+                <span>{messages.cancel}</span>
+              </button>
+              <button
+                type="button"
+                className="pill-btn pill-btn--accent"
+                onClick={() => {
+                  const next = shortcutArrowConfirmTarget;
+                  setShortcutArrowConfirmTarget(null);
+                  void handleShortcutArrowHiddenChange(next);
+                }}
+              >
+                <span>{messages.confirmContinue}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {!isLocked && !showOnboarding && route === 'home' && homeTourActive && (

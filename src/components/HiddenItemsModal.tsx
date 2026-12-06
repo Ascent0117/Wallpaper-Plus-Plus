@@ -19,11 +19,12 @@ export const HiddenItemsModal: React.FC<HiddenItemsModalProps> = ({
   messages,
 }) => {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    const onEsc = (e: Event) => {
+      e.preventDefault();
+      onClose();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('wpp:single-escape', onEsc);
+    return () => window.removeEventListener('wpp:single-escape', onEsc);
   }, [onClose]);
 
   return (

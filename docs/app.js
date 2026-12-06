@@ -1787,7 +1787,7 @@
     'pil.p4t': 'Purely Local',
     'pil.p4d': 'No .pkg unpacking, zero telemetry or tracking, MIT open source.',
     'dl.title': 'Download Wallpaper++',
-    'dl.desc': 'Latest v1.2.1 · Free & open source for Windows 10 / 11 (64-bit).',
+    'dl.desc': 'Latest v1.2.2 · Free & open source for Windows 10 / 11 (64-bit).',
     'dl.setupTitle': 'Installer',
     'dl.recommended': 'Recommended',
     'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',

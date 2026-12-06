@@ -108,6 +108,14 @@ export interface UpdateState {
   error: string | null;
 }
 
+export interface WindowBoundsState {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  isMaximized?: boolean;
+}
+
 export interface AppSettings {
   appearanceMode: AppearanceMode;
   presetId: PresetId;
@@ -128,5 +136,6 @@ export interface AppSettings {
   recentViews: Record<string, number>;
   hiddenIds: string[];
   desktopControl: DesktopControlConfig;
+  windowBounds?: WindowBoundsState;
   lock?: StoredLockConfig;
 }

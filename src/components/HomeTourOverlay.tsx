@@ -59,17 +59,23 @@ export const HomeTourOverlay: React.FC<HomeTourOverlayProps> = ({ messages, onFi
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onFinish();
-      } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+      if (e.key === 'ArrowRight' || e.key === 'Enter') {
         if (isLast) onFinish();
         else setIdx((n) => n + 1);
       } else if (e.key === 'ArrowLeft' && idx > 0) {
         setIdx((n) => n - 1);
       }
     };
+    const onEsc = (e: Event) => {
+      e.preventDefault();
+      onFinish();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('wpp:single-escape', onEsc);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('wpp:single-escape', onEsc);
+    };
   }, [idx, isLast, onFinish]);
 
   const cardWidth = 300;

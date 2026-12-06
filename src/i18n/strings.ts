@@ -30,6 +30,9 @@ export interface Messages {
   desktopIcons: string;
   taskbar: string;
   hideShortcutArrow: string;
+  restoreShortcutArrow: string;
+  shortcutArrowConfirmDesc: string;
+  confirmContinue: string;
   onboardingStepShortcutArrow: string;
   onboardingDescShortcutArrow: string;
   dblDesktop: string;
@@ -57,6 +60,8 @@ export interface Messages {
   onboardingDescDblCtrl: string;
   onboardingStepHotkey: string;
   onboardingDescHotkey: string;
+  onboardingStepDblEsc: string;
+  onboardingDescDblEsc: string;
   onboardingStepAutoStart: string;
   onboardingDescAutoStart: string;
   onboardingTryHint: string;
@@ -204,6 +209,10 @@ const ZH: Messages = {
   desktopIcons: '桌面图标',
   taskbar: '任务栏',
   hideShortcutArrow: '隐藏桌面角标',
+  restoreShortcutArrow: '恢复桌面角标',
+  shortcutArrowConfirmDesc:
+    '此操作需要管理员授权，并会短暂刷新文件资源管理器（当前已打开的文件夹窗口将会被关闭），是否继续？',
+  confirmContinue: '继续',
   onboardingStepShortcutArrow: '隐藏桌面角标',
   onboardingDescShortcutArrow:
     '去除 Windows 桌面快捷方式左下角的小箭头，让桌面图标更清爽（需管理员授权并短暂刷新桌面）。',
@@ -232,6 +241,9 @@ const ZH: Messages = {
   onboardingDescDblCtrl: '在任意界面快速连按两次 Ctrl，即可一键隐匿或恢复桌面。',
   onboardingStepHotkey: '自定义快捷键',
   onboardingDescHotkey: '设置一组顺手的全局快捷键，随时一键隐藏或恢复桌面。',
+  onboardingStepDblEsc: '双击 ESC 快速退出',
+  onboardingDescDblEsc:
+    '在任意界面（包括全屏播放视频时）快速连按两次 ESC 键，即可立即关闭窗口；单击 ESC 仍用于退出全屏或返回上一级，互不冲突。',
   onboardingStepAutoStart: '开机自启',
   onboardingDescAutoStart: '开启后，桌面隐匿与快捷键将在每次开机时于后台静默就绪，无需手动启动。',
   onboardingTryHint: '现在试试看',
@@ -411,6 +423,10 @@ const EN: Messages = {
   desktopIcons: 'Desktop Icons',
   taskbar: 'Taskbar',
   hideShortcutArrow: 'Hide Shortcut Arrow',
+  restoreShortcutArrow: 'Restore Shortcut Arrow',
+  shortcutArrowConfirmDesc:
+    'This requires Administrator permission and will briefly restart File Explorer (open folder windows will be closed). Continue?',
+  confirmContinue: 'Continue',
   onboardingStepShortcutArrow: 'Hide Shortcut Arrow',
   onboardingDescShortcutArrow:
     'Remove the small shortcut arrow overlay on Windows desktop icons for a cleaner look (requires UAC and briefly refreshes Explorer).',
@@ -442,6 +458,9 @@ const EN: Messages = {
   onboardingStepHotkey: 'Custom Hotkey',
   onboardingDescHotkey:
     'Set a convenient global shortcut to toggle desktop visibility anytime.',
+  onboardingStepDblEsc: 'Double-Tap ESC to Close',
+  onboardingDescDblEsc:
+    'Press ESC twice quickly from anywhere (including fullscreen video) to close the window immediately; a single ESC still exits fullscreen or goes back.',
   onboardingStepAutoStart: 'Auto Start',
   onboardingDescAutoStart:
     'Start silently in the background on login so desktop hiding and shortcuts are always ready.',

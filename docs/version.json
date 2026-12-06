@@ -1,10 +1,10 @@
 {
-  "version": "1.2.1",
+  "version": "1.2.2",
   "releaseDate": "2026-12-06",
-  "releaseNotes": "新增播放器右侧播放列表抽屉、隐藏桌面快捷方式角标、首次引导主页聚光灯导览（含空状态演示卡片）与主页筛选显示已隐藏；修复右上角原生三键、左右留白框选、浅色透明通透度并统一锁屏与隐藏弹窗样式。",
-  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.1/Wallpaper++-1.2.1-Setup.exe",
-  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.1/Wallpaper++-1.2.1-Portable.exe",
-  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.1",
+  "releaseNotes": "恢复真正玻璃透底与硬件高斯模糊并消除截图顶部灰栏及前后台变色；优化浅色纯透明底与控件可读性；新增全屏适用的双击 ESC 零冲突关闭窗口及引导介绍；修复已隐藏项目圆角与筛选图标外观。",
+  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.2/Wallpaper++-1.2.2-Setup.exe",
+  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.2/Wallpaper++-1.2.2-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.2",
   "mirrorPrefixes": [
     "https://ghfast.top/",
     "https://gh-proxy.com/",

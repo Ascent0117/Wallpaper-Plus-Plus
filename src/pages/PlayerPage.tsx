@@ -765,20 +765,21 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       }
     };
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (playlistOpenRef.current) {
-          setPlaylistOpen(false);
-          resetStageIdleTimer();
-          scheduleHideControls();
-        } else if (document.fullscreenElement) {
-          document.exitFullscreen().catch(() => {});
-        } else {
-          onBack();
-        }
-        return;
+    const onSingleEsc = (e: Event) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      if (playlistOpenRef.current) {
+        setPlaylistOpen(false);
+        resetStageIdleTimer();
+        scheduleHideControls();
+      } else if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else {
+        onBack();
       }
+    };
 
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'BracketLeft') {
         e.preventDefault();
         goPrev();
@@ -846,10 +847,12 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('wpp:single-escape', onSingleEsc);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('wpp:single-escape', onSingleEsc);
       finishKeySeek(true);
     };
   }, [
@@ -1512,22 +1515,6 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                 {formatRate(playbackRate)}
               </button>
 
-              {/* Single / List Loop Toggle Button */}
-              <button
-                type="button"
-                className="capsule-icon-btn capsule-icon-btn--accent"
-                onClick={toggleLoopMode}
-                data-tooltip={loopMode === 'single' ? messages.loopSingle : messages.loopList}
-                data-tooltip-pos="top"
-                aria-label={loopMode === 'single' ? messages.loopSingle : messages.loopList}
-              >
-                {loopMode === 'single' ? (
-                  <Repeat1 size={17} strokeWidth={2.1} />
-                ) : (
-                  <Repeat size={17} strokeWidth={2.1} />
-                )}
-              </button>
-
               {/* Volume Button + Vertical Popover */}
               <div className={`player-volume${volumePopoverOpen ? ' is-open' : ''}`}>
                 <div className="volume-popover glass-floating">
@@ -1577,6 +1564,22 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                   )}
                 </button>
               </div>
+
+              {/* Single / List Loop Toggle Button */}
+              <button
+                type="button"
+                className="capsule-icon-btn"
+                onClick={toggleLoopMode}
+                data-tooltip={loopMode === 'single' ? messages.loopSingle : messages.loopList}
+                data-tooltip-pos="top"
+                aria-label={loopMode === 'single' ? messages.loopSingle : messages.loopList}
+              >
+                {loopMode === 'single' ? (
+                  <Repeat1 size={17} strokeWidth={2.1} />
+                ) : (
+                  <Repeat size={17} strokeWidth={2.1} />
+                )}
+              </button>
 
               {/* Playlist Drawer Toggle Button */}
               {hasMultiple && (

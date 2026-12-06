@@ -283,7 +283,7 @@
   color: var(--text-secondary);
   padding: 2px 7px;
   border-radius: var(--radius-pill);
-  background: var(--surface-pill);
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
 }
 
@@ -1951,9 +1951,10 @@
   gap: 4px;
   padding: 3px 8px;
   border-radius: var(--radius-pill);
-  background: rgba(18, 20, 26, 0.68);
+  background: rgba(18, 20, 26, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
   color: #fff;
   font-size: 11px;
   font-weight: 600;
@@ -1969,7 +1970,7 @@
   margin-left: 8px;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: var(--surface-pill);
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
   font-size: 12px;
   font-weight: 600;
@@ -1998,8 +1999,8 @@
   align-items: center;
   gap: var(--space-12);
   padding: 8px 10px;
-  border-radius: var(--radius-12);
-  background: var(--surface-pill);
+  border-radius: var(--radius-group-inner);
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
 }
 
@@ -2048,7 +2049,7 @@
 /* ==================== Floating Toast Feedback ==================== */
 .app-toast {
   position: fixed;
-  top: calc(var(--titlebar-height) + 12px);
+  top: calc(var(--titlebar-height) + 16px);
   left: 50%;
   transform: translateX(-50%);
   height: var(--size-32);

@@ -63,7 +63,7 @@ interface OnboardingViewProps {
   onComplete: () => void;
 }
 
-const TOTAL_STEPS = 10;
+const TOTAL_STEPS = 11;
 
 export const OnboardingView: React.FC<OnboardingViewProps> = ({
   settings,
@@ -89,11 +89,14 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const [triedDblDesktop, setTriedDblDesktop] = useState(false);
   const [triedDblCtrl, setTriedDblCtrl] = useState(false);
   const [ctrlTapCount, setCtrlTapCount] = useState(0);
+  const [triedDblEsc, setTriedDblEsc] = useState(false);
+  const [escTapCount, setEscTapCount] = useState(0);
   const [enablingShortcutArrow, setEnablingShortcutArrow] = useState(false);
   const [enablingAutoStart, setEnablingAutoStart] = useState(false);
 
   const lastSeqRef = useRef<number>(desktopVisibility.seq ?? 0);
   const lastCtrlTsRef = useRef<number>(0);
+  const lastEscPracticeTsRef = useRef<number>(0);
 
   const showMaterialLevel = settings.materialMode !== 'off';
   const dc = settings.desktopControl;
@@ -149,10 +152,35 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     },
     { icon: <Keyboard size={17} strokeWidth={2} />, title: messages.onboardingStepDblCtrl },
     { icon: <Command size={17} strokeWidth={2} />, title: messages.onboardingStepHotkey },
+    { icon: <Keyboard size={17} strokeWidth={2} />, title: messages.onboardingStepDblEsc },
     { icon: <Sparkles size={17} strokeWidth={2} />, title: messages.onboardingStepShortcutArrow },
     { icon: <Power size={17} strokeWidth={2} />, title: messages.onboardingStepAutoStart },
     { icon: <Lock size={17} strokeWidth={2} />, title: messages.onboardingStepSecurity },
   ];
+
+  // Local double-tap Esc practice detection on Step 7
+  useEffect(() => {
+    if (step !== 7) {
+      setEscTapCount(0);
+      lastEscPracticeTsRef.current = 0;
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.repeat) return;
+      e.preventDefault();
+      const now = performance.now();
+      if (lastEscPracticeTsRef.current > 0 && now - lastEscPracticeTsRef.current <= 420) {
+        setEscTapCount(2);
+        setTriedDblEsc(true);
+        lastEscPracticeTsRef.current = 0;
+      } else {
+        setEscTapCount(1);
+        lastEscPracticeTsRef.current = now;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [step]);
 
   const isLastStep = step === TOTAL_STEPS - 1;
 
@@ -542,8 +570,45 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 7: Optional Hide Desktop Shortcut Arrow */}
+          {/* Step 7: Interactive Guide — Double-Tap ESC to Close Window */}
           {step === 7 && (
+            <div className="onboarding-guide" data-esc-practice="true">
+              <div className="onboarding-keycap-pair" aria-hidden="true">
+                <span
+                  className={`onboarding-keycap${
+                    escTapCount >= 1 || triedDblEsc ? ' is-lit' : ''
+                  }`}
+                >
+                  Esc
+                </span>
+                <span className="onboarding-keycap-plus">×</span>
+                <span
+                  className={`onboarding-keycap${
+                    escTapCount >= 2 || triedDblEsc ? ' is-lit' : ''
+                  }`}
+                >
+                  Esc
+                </span>
+              </div>
+
+              <h2 className="onboarding-guide-title">{messages.onboardingStepDblEsc}</h2>
+              <p className="onboarding-desc">{messages.onboardingDescDblEsc}</p>
+
+              <div className={`onboarding-try-pill${triedDblEsc ? ' is-done' : ''}`}>
+                {triedDblEsc ? (
+                  <>
+                    <Check size={14} strokeWidth={2.6} />
+                    <span>{messages.onboardingTriedDone}</span>
+                  </>
+                ) : (
+                  <span>{messages.onboardingTryHint}</span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Step 8: Optional Hide Desktop Shortcut Arrow */}
+          {step === 8 && (
             <div className="onboarding-guide">
               <div className="onboarding-hero-badge">
                 <Sparkles size={28} strokeWidth={2} />
@@ -554,8 +619,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 8: Dedicated Auto Start Recommendation (No switch UI — clean copy + "不用了" / "开启") */}
-          {step === 8 && (
+          {/* Step 9: Dedicated Auto Start Recommendation (No switch UI — clean copy + "不用了" / "开启") */}
+          {step === 9 && (
             <div className="onboarding-guide">
               <div className="onboarding-hero-badge">
                 <Power size={28} strokeWidth={2} />
@@ -566,8 +631,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 9: Optional Privacy Passcode */}
-          {step === 9 && (
+          {/* Step 10: Optional Privacy Passcode */}
+          {step === 10 && (
             <div className="onboarding-security">
               <div className={`onboarding-lock-badge${lockStatus.enabled ? ' is-enabled' : ''}`}>
                 {lockStatus.enabled ? (
@@ -618,7 +683,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               <span>{messages.onboardingStart}</span>
               <ArrowRight size={16} strokeWidth={2.2} />
             </button>
-          ) : step === 7 || step === 8 ? (
+          ) : step === 8 || step === 9 ? (
             <>
               <button
                 type="button"
@@ -640,9 +705,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <button
                   type="button"
                   className="onboarding-primary-btn"
-                  disabled={step === 7 ? enablingShortcutArrow : enablingAutoStart}
+                  disabled={step === 8 ? enablingShortcutArrow : enablingAutoStart}
                   onClick={
-                    step === 7 ? handleEnableShortcutArrowAndNext : handleEnableAutoStartAndNext
+                    step === 8 ? handleEnableShortcutArrowAndNext : handleEnableAutoStartAndNext
                   }
                 >
                   <span>{messages.onboardingEnable}</span>

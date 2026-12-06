@@ -12,10 +12,9 @@ function isWindows11OrLater(): boolean {
 // Windows DWM & Composition Attribute constants
 const WCA_ACCENT_POLICY = 19;
 const ACCENT_DISABLED = 0;
-const ACCENT_ENABLE_TRANSPARENTGRADIENT = 2;
 const ACCENT_ENABLE_BLURBEHIND = 3;
 const ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
-// AccentFlags = 2 activates Acrylic/TransparentGradient luminosity composite (no border)
+// AccentFlags = 2 activates Acrylic luminosity composite (no border)
 const ACCENT_FLAG_DRAW_ALL_BORDERS = 2;
 
 const DWMWA_NCRENDERING_POLICY = 2;
@@ -34,9 +33,6 @@ const GWL_STYLE = -16;
 const WS_CAPTION = 0x00c00000;
 const WS_BORDER = 0x00800000;
 const WS_DLGFRAME = 0x00400000;
-const WS_THICKFRAME = 0x00040000;
-const WS_MINIMIZEBOX = 0x00020000;
-const WS_MAXIMIZEBOX = 0x00010000;
 const WS_SYSMENU = 0x00080000;
 const SWP_NOSIZE = 0x0001;
 const SWP_NOMOVE = 0x0002;
@@ -158,14 +154,13 @@ function loadWin32Apis(): Win32Apis | null {
       },
       stripNativeCaption: (hwnd, isWin10) => {
         const style = Number(rawGetWindowLong(hwnd, GWL_STYLE));
-        // Always strip WS_CAPTION & WS_SYSMENU so Windows never paints native min/max/close buttons
-        // or a top gray caption bar, while keeping WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
-        // so 4-edge resize and Win+Arrow Aero Snap remain active.
+        // Strip WS_CAPTION & WS_SYSMENU (and Win10 borders) WITHOUT adding WS_THICKFRAME,
+        // because WS_THICKFRAME disables per-pixel transparency on Electron transparent:true windows
+        // and causes DWM to paint a gray native titlebar on screenshots/focus.
         const mask = isWin10
           ? WS_CAPTION | WS_SYSMENU | WS_BORDER | WS_DLGFRAME
           : WS_CAPTION | WS_SYSMENU;
-        const wanted = WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
-        const nextStyle = (style & ~mask) | wanted;
+        const nextStyle = style & ~mask;
         if (nextStyle !== style) {
           rawSetWindowLong(hwnd, GWL_STYLE, nextStyle);
           rawSetWindowPos(
@@ -323,7 +318,9 @@ export function applyWindowMaterial(
     }
     setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, isDark ? 1 : 0);
 
-    if (mode === 'off') {
+    if (mode === 'off' || mode === 'transparent') {
+      // Disable Acrylic blur while preserving Chromium's native per-pixel DWM alpha sheet (-1)
+      // so 'transparent' mode cleanly reveals the desktop behind the window with zero gray bar.
       apis.setWindowCompositionAttribute(hwnd, {
         AccentState: ACCENT_DISABLED,
         AccentFlags: 0,
@@ -331,19 +328,6 @@ export function applyWindowMaterial(
         AnimationId: 0,
       });
       apis.dwmSetMargins(hwnd, -1);
-      return;
-    }
-
-    if (mode === 'transparent') {
-      // Use ACCENT_ENABLE_TRANSPARENTGRADIENT with alpha=1 (visually invisible) so DWM
-      // composites the full alpha surface cleanly and never paints a gray native caption bar at top.
-      apis.dwmSetMargins(hwnd, -1);
-      apis.setWindowCompositionAttribute(hwnd, {
-        AccentState: ACCENT_ENABLE_TRANSPARENTGRADIENT,
-        AccentFlags: ACCENT_FLAG_DRAW_ALL_BORDERS,
-        GradientColor: makeAbgr(0, 0, 0, 1),
-        AnimationId: 0,
-      });
       return;
     }
 

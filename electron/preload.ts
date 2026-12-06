@@ -123,6 +123,11 @@ const api = {
     ipcRenderer.on('window:maximizeChanged', listener);
     return () => ipcRenderer.removeListener('window:maximizeChanged', listener);
   },
+  onNavigateBack: (cb: () => void): (() => void) => {
+    const listener = () => cb();
+    ipcRenderer.on('app:navigateBack', listener);
+    return () => ipcRenderer.removeListener('app:navigateBack', listener);
+  },
 };
 
 contextBridge.exposeInMainWorld('wpp', api);

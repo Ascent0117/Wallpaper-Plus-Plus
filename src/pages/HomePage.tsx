@@ -295,6 +295,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   const marqueeRef = useRef<{
     active: boolean;
     started: boolean;
+    fromCard: boolean;
+    wasInSelectionMode: boolean;
     scrollEl: HTMLElement | null;
     startContentX: number;
     startContentY: number;
@@ -306,6 +308,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   }>({
     active: false,
     started: false,
+    fromCard: false,
+    wasInSelectionMode: false,
     scrollEl: null,
     startContentX: 0,
     startContentY: 0,
@@ -323,24 +327,25 @@ export const HomePage: React.FC<HomePageProps> = ({
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
-  // Close context menu on outside click, Escape, or scroll
+  // Close context menu on outside click, Single-Escape, or scroll
   useEffect(() => {
     if (!contextMenu) return;
     const close = () => setContextMenu(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+    const onEsc = (e: Event) => {
+      e.preventDefault();
+      close();
     };
     window.addEventListener('pointerdown', close);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('wpp:single-escape', onEsc);
     window.addEventListener('scroll', close, true);
     return () => {
       window.removeEventListener('pointerdown', close);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('wpp:single-escape', onEsc);
       window.removeEventListener('scroll', close, true);
     };
   }, [contextMenu]);
 
-  // Global keyboard shortcuts on Home: Ctrl+A (Select All), Escape (Exit Selection Mode)
+  // Global keyboard shortcuts on Home: Ctrl+A (Select All), Single-Escape (Exit Selection Mode)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -353,14 +358,20 @@ export const HomePage: React.FC<HomePageProps> = ({
         if (itemsRef.current.length === 0) return;
         e.preventDefault();
         onSelectionChange(new Set(itemsRef.current.map((i) => i.id)), true);
-      } else if (e.key === 'Escape' && selectionModeRef.current) {
-        e.preventDefault();
-        onSelectionChange(new Set(), false);
-        anchorIndexRef.current = null;
       }
     };
+    const onEsc = (e: Event) => {
+      if (e.defaultPrevented || !selectionModeRef.current) return;
+      e.preventDefault();
+      onSelectionChange(new Set(), false);
+      anchorIndexRef.current = null;
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('wpp:single-escape', onEsc);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('wpp:single-escape', onEsc);
+    };
   }, [onSelectionChange]);
 
   // Marquee drag box: scroll-anchored start, auto-scroll outside edges, >=35% card overlap threshold
@@ -476,7 +487,8 @@ export const HomePage: React.FC<HomePageProps> = ({
         const anchorY = m.scrollEl
           ? m.startContentY - m.scrollEl.scrollTop + sr.top
           : m.startContentY;
-        if (Math.hypot(e.clientX - anchorX, e.clientY - anchorY) < 7) return;
+        const threshold = m.fromCard && !m.wasInSelectionMode ? 12 : 7;
+        if (Math.hypot(e.clientX - anchorX, e.clientY - anchorY) < threshold) return;
         m.started = true;
         suppressNextClickRef.current = true;
       }
@@ -503,12 +515,17 @@ export const HomePage: React.FC<HomePageProps> = ({
       const m = marqueeRef.current;
       if (!m.active) return;
       const wasDragging = m.started;
+      const wasSelecting = m.wasInSelectionMode;
       stopAutoScroll();
       m.active = false;
       m.started = false;
+      m.fromCard = false;
       m.scrollEl = null;
       setMarqueeRect(null);
       if (wasDragging) {
+        if (!wasSelecting && selectedIdsRef.current.size === 0) {
+          onSelectionChange(new Set(), false);
+        }
         window.setTimeout(() => {
           suppressNextClickRef.current = false;
         }, 40);
@@ -521,7 +538,6 @@ export const HomePage: React.FC<HomePageProps> = ({
       if (!target) return;
       if (target.closest('.batch-bar, .context-menu, button, input')) return;
       const onCard = Boolean(target.closest('[data-card-id]'));
-      if (!selectionModeRef.current && onCard) return;
 
       const scrollEl = pageRef.current?.closest('.scroll-area') as HTMLElement | null;
       const sr = scrollEl ? scrollEl.getBoundingClientRect() : { left: 0, top: 0 };
@@ -532,6 +548,8 @@ export const HomePage: React.FC<HomePageProps> = ({
       marqueeRef.current = {
         active: true,
         started: false,
+        fromCard: onCard,
+        wasInSelectionMode: selectionModeRef.current,
         scrollEl,
         startContentX: scrollEl ? e.clientX - sr.left + scrollEl.scrollLeft : e.clientX,
         startContentY: scrollEl ? e.clientY - sr.top + scrollEl.scrollTop : e.clientY,
@@ -565,6 +583,18 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const handleCardLongPress = useCallback(
     (item: MediaItem, index: number) => {
+      // Cancel armed marquee so slight post-long-press hand movement never starts a drag box
+      const m = marqueeRef.current;
+      if (m.autoScrollRaf !== null) {
+        window.cancelAnimationFrame(m.autoScrollRaf);
+        m.autoScrollRaf = null;
+      }
+      m.active = false;
+      m.started = false;
+      m.fromCard = false;
+      m.scrollEl = null;
+      setMarqueeRect(null);
+
       const next = new Set(selectedIdsRef.current);
       next.add(item.id);
       anchorIndexRef.current = index;

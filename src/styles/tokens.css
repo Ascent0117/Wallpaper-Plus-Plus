@@ -43,7 +43,7 @@
 
   /* 4. Alignment & Typography */
   --page-rail: var(--space-24);
-  --titlebar-height: 56px;
+  --titlebar-height: 48px;
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text',
     'Segoe UI Variable Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   --lh-title: 28px;
