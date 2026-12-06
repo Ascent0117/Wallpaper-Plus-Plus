@@ -11,14 +11,7 @@ const REPO_NAME = 'Wallpaper-Plus-Plus';
 const GITHUB_LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
 const GITHUB_LATEST_WEB = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
 const FALLBACK_MANIFEST_URL = 'https://wallpaper-plus-plus.pages.dev/version.json';
-const DEFAULT_MIRROR_PREFIXES = [
-  'https://hk.gh-proxy.com/',
-  'https://edgeone.gh-proxy.org/',
-  'https://gh.catmak.name/',
-  'https://cdn.gh-proxy.org/',
-  'https://gh-proxy.org/',
-  'https://gh-proxy.com/',
-];
+const OFFICIAL_RELAY_BASE = 'https://wallpaper-plus-plus.pages.dev/dl';
 const PERIODIC_CHECK_MS = 4 * 60 * 60 * 1000; // 4 hours
 const GRACE_RESTART_DELAY_MS = 2500;
 const CONCURRENT_CHUNKS = 6;
@@ -692,24 +685,35 @@ export class AppUpdater {
   }
 
   /**
-   * Builds ordered download URL candidates:
-   * - Hot-loads optional `mirrorPrefixes` from pages.dev/version.json (3s cap) merged with verified defaults.
-   * - Includes both healthy China mirrors AND the official GitHub direct URL so parallel racing picks
-   *   whichever route is fastest under the user's current network / proxy.
+   * Builds ordered official download URL candidates (zero third-party community mirrors):
+   * - Always pairs official GitHub Direct AND our dedicated Cloudflare Pages `/dl/` relay so
+   *   parallel 64KB racing picks whichever is faster, and 9s stall failover seamlessly switches
+   *   between them (even when the user toggles a proxy mid-download).
+   * - Still honors optional hot-pushed `mirrorPrefixes` from pages.dev/version.json if ever needed.
    */
   private async buildDownloadCandidates(
-    officialUrl: string,
+    rawUrl: string,
     parentSignal: AbortSignal
   ): Promise<string[]> {
-    const isOfficialGithubRelease = new RegExp(
-      `^https://github\\.com/${REPO_OWNER}/${REPO_NAME}/releases/download/`,
+    const githubMatch = new RegExp(
+      `^https://github\\.com/${REPO_OWNER}/${REPO_NAME}/releases/download/(v[0-9]+(?:\\.[0-9]+)*)/([^/?#]+)$`,
       'i'
-    ).test(officialUrl);
-    if (!isOfficialGithubRelease) {
-      return [officialUrl];
+    ).exec(rawUrl);
+    const relayMatch =
+      /^https:\/\/wallpaper-plus-plus\.pages\.dev\/dl\/(v[0-9]+(?:\.[0-9]+)*)\/([^/?#]+)$/i.exec(
+        rawUrl
+      );
+    const matched = githubMatch || relayMatch;
+    if (!matched) {
+      return [rawUrl];
     }
 
-    const remotePrefixes: string[] = [];
+    const tag = matched[1];
+    const fileName = matched[2];
+    const githubDirectUrl = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${tag}/${fileName}`;
+    const officialRelayUrl = `${OFFICIAL_RELAY_BASE}/${tag}/${fileName}`;
+
+    const extraUrls: string[] = [];
     try {
       const ctrl = new AbortController();
       const onParentAbort = () => ctrl.abort();
@@ -726,7 +730,7 @@ export class AppUpdater {
             for (const raw of data.mirrorPrefixes) {
               if (typeof raw === 'string' && /^https:\/\/[a-z0-9.-]+/i.test(raw.trim())) {
                 const norm = raw.trim().replace(/\/+$/, '') + '/';
-                remotePrefixes.push(norm);
+                extraUrls.push(`${norm}${githubDirectUrl}`);
               }
             }
           }
@@ -736,11 +740,10 @@ export class AppUpdater {
         parentSignal.removeEventListener('abort', onParentAbort);
       }
     } catch {
-      // Ignore hot-config fetch errors and use built-in defaults
+      // Ignore hot-config fetch errors
     }
 
-    const mergedPrefixes = Array.from(new Set([...remotePrefixes, ...DEFAULT_MIRROR_PREFIXES]));
-    return [officialUrl, ...mergedPrefixes.map((p) => `${p}${officialUrl}`)];
+    return Array.from(new Set([githubDirectUrl, officialRelayUrl, ...extraUrls]));
   }
 
   private async raceDownloadCandidates(
