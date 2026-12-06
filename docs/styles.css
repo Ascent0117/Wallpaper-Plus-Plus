@@ -1908,6 +1908,18 @@ img {
   width: 24px;
   height: 24px;
   border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(205, 224, 255, 0.74));
+  color: #1c3d6e;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.24);
+}
+
+.iso-desk-icon i svg {
+  width: 13px;
+  height: 13px;
+  display: block;
 }
 
 .iso-desk-icon i::after {
@@ -1918,7 +1930,7 @@ img {
   width: 9px;
   height: 9px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.95);
   color: #1d4ed8;
   font-style: normal;
   font-size: 7px;
@@ -1932,8 +1944,6 @@ img {
 #iso-layer-icons.is-arrows-hidden .iso-desk-icon i::after {
   opacity: 0;
   transform: scale(0.4);
-}
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(190, 215, 255, 0.65));
 }
 
 .layer-taskbar {
@@ -2715,6 +2725,10 @@ img {
   .iso-desk-icon i {
     width: 17px;
     height: 17px;
+  }
+  .iso-desk-icon i svg {
+    width: 10px;
+    height: 10px;
   }
   .iso-desk-icon span {
     font-size: 8px;
