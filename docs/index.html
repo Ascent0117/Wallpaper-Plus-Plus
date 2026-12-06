@@ -623,11 +623,14 @@
           <p class="section-desc" id="dl-desc" data-i18n="dl.desc">当前最新版 v1.2.3 · 开源免费，支持 Windows 10 / 11（64 位）。</p>
         </div>
 
-        <div class="dl-route-bar reveal-up" id="dl-route-bar" role="radiogroup" aria-label="下载线路">
-          <button type="button" class="dl-route-pill is-active" data-route-mode="auto" data-i18n="dl.routeAuto">智能优选</button>
-          <button type="button" class="dl-route-pill" data-route-mode="fixed" data-route-prefix="https://hk.gh-proxy.com/" data-i18n="dl.routeCn1">国内加速 1</button>
-          <button type="button" class="dl-route-pill" data-route-mode="fixed" data-route-prefix="https://edgeone.gh-proxy.org/" data-i18n="dl.routeCn2">国内加速 2</button>
-          <button type="button" class="dl-route-pill" data-route-mode="fixed" data-route-prefix="" data-i18n="dl.routeDirect">GitHub 直连</button>
+        <div class="dl-route-wrap reveal-up">
+          <div class="dl-route-bar" id="dl-route-bar" role="radiogroup" aria-label="下载线路">
+            <div class="dl-route-thumb" id="dl-route-thumb" aria-hidden="true"></div>
+            <button type="button" class="dl-route-pill is-active" data-route-mode="auto" data-i18n="dl.routeAuto">智能优选</button>
+            <button type="button" class="dl-route-pill" data-route-mode="fixed" data-route-prefix="https://hk.gh-proxy.com/" data-i18n="dl.routeCn1">国内加速 1</button>
+            <button type="button" class="dl-route-pill" data-route-mode="fixed" data-route-prefix="https://edgeone.gh-proxy.org/" data-i18n="dl.routeCn2">国内加速 2</button>
+            <button type="button" class="dl-route-pill" data-route-mode="fixed" data-route-prefix="" data-i18n="dl.routeDirect">GitHub 直连</button>
+          </div>
         </div>
 
         <div class="download-grid reveal-up">

@@ -1882,7 +1882,10 @@
     applyTheme(currentPreset, appearanceMode);
     applyPlatformUI();
     window.__wppSyncHotkeyLabel?.();
-    requestAnimationFrame(() => window.__wppSyncNavThumb?.());
+    requestAnimationFrame(() => {
+      window.__wppSyncNavThumb?.();
+      window.__wppSyncRouteThumb?.();
+    });
   }
 
   document.getElementById('lang-toggle')?.addEventListener('click', () => {
@@ -1898,7 +1901,23 @@
     const portableMeta = document.getElementById('dl-portable-meta');
     const ddVersion = document.getElementById('dd-version');
     const routeBar = document.getElementById('dl-route-bar');
+    const routeThumb = document.getElementById('dl-route-thumb');
     const routePills = routeBar ? Array.from(routeBar.querySelectorAll('.dl-route-pill')) : [];
+
+    function syncRouteThumb() {
+      if (!routeThumb) return;
+      const activeBtn = routePills.find((p) => p.classList.contains('is-active'));
+      if (activeBtn && activeBtn.offsetWidth > 0) {
+        routeThumb.style.width = `${activeBtn.offsetWidth}px`;
+        routeThumb.style.transform = `translate3d(${activeBtn.offsetLeft - 3}px, 0, 0)`;
+        routeThumb.classList.add('is-ready');
+      } else {
+        routeThumb.classList.remove('is-ready');
+      }
+    }
+
+    window.__wppSyncRouteThumb = syncRouteThumb;
+    window.addEventListener('resize', syncRouteThumb, { passive: true });
 
     let officialSetupUrl =
       setupLink?.getAttribute('href') ||
@@ -2029,12 +2048,14 @@
         routeMode = btn.dataset.routeMode || 'fixed';
         fixedPrefix = btn.dataset.routePrefix || '';
         routePills.forEach((p) => p.classList.toggle('is-active', p === btn));
+        syncRouteThumb();
         applyDownloadHrefs();
       });
     });
 
-    // Apply initial hrefs and pre-warm background route race for instant clicks
+    // Apply initial hrefs, position sliding thumb, and pre-warm background route race
     applyDownloadHrefs();
+    requestAnimationFrame(syncRouteThumb);
 
     function applyReleaseData(info) {
       if (!info || !info.version) return;
