@@ -39,6 +39,8 @@ const SWP_NOMOVE = 0x0002;
 const SWP_NOZORDER = 0x0004;
 const SWP_NOACTIVATE = 0x0010;
 const SWP_FRAMECHANGED = 0x0020;
+const SWP_SHOWWINDOW = 0x0040;
+const SWP_HIDEWINDOW = 0x0080;
 const WM_SYSCOMMAND = 0x0112;
 const SC_DRAGMOVE = 0xf012; // SC_MOVE (0xF010) | HTCAPTION (0x0002): native DWM drag without WS_CAPTION
 
@@ -53,6 +55,15 @@ interface Win32Apis {
   dwmSetMargins: (hwnd: number | bigint, margin: number) => number;
   stripNativeCaption: (hwnd: number | bigint, isWin10: boolean) => void;
   beginNativeDrag: (hwnd: number | bigint) => void;
+  showWindowBehind: (
+    hwnd: number | bigint,
+    insertAfterHwnd: number | bigint,
+    x: number,
+    y: number,
+    w: number,
+    h: number
+  ) => void;
+  hideWindowNoActivate: (hwnd: number | bigint) => void;
   setWin10RoundRegion: (hwnd: number | bigint, fallbackW: number, fallbackH: number, radiusPx: number) => void;
   clearWin10Region: (hwnd: number | bigint) => void;
 }
@@ -97,6 +108,11 @@ function loadWin32Apis(): Win32Apis | null {
       bottom: 'long',
     });
 
+    const POINT = koffi.struct('POINT', {
+      x: 'long',
+      y: 'long',
+    });
+
     const user32 = koffi.load('user32.dll');
     const dwmapi = koffi.load('dwmapi.dll');
     const gdi32 = koffi.load('gdi32.dll');
@@ -126,6 +142,7 @@ function loadWin32Apis(): Win32Apis | null {
       'int __stdcall SetWindowRgn(uintptr_t hwnd, uintptr_t hRgn, int bRedraw)'
     );
     const rawReleaseCapture = user32.func('int __stdcall ReleaseCapture()');
+    const rawGetCursorPos = user32.func('int __stdcall GetCursorPos(_Out_ POINT *lpPoint)');
     const rawPostMessage = user32.func(
       'int __stdcall PostMessageW(uintptr_t hwnd, uint32 msg, uintptr_t wParam, intptr_t lParam)'
     );
@@ -175,8 +192,33 @@ function loadWin32Apis(): Win32Apis | null {
         }
       },
       beginNativeDrag: (hwnd) => {
+        const pt = { x: 0, y: 0 };
+        rawGetCursorPos(pt);
+        const lParam = (((pt.y & 0xffff) << 16) | (pt.x & 0xffff)) | 0;
         rawReleaseCapture();
-        rawPostMessage(hwnd, WM_SYSCOMMAND, SC_DRAGMOVE, 0);
+        rawPostMessage(hwnd, WM_SYSCOMMAND, SC_DRAGMOVE, lParam);
+      },
+      showWindowBehind: (hwnd, insertAfterHwnd, x, y, w, h) => {
+        rawSetWindowPos(
+          hwnd,
+          insertAfterHwnd,
+          x,
+          y,
+          w,
+          h,
+          SWP_NOACTIVATE | SWP_SHOWWINDOW
+        );
+      },
+      hideWindowNoActivate: (hwnd) => {
+        rawSetWindowPos(
+          hwnd,
+          0,
+          0,
+          0,
+          0,
+          0,
+          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW
+        );
       },
       setWin10RoundRegion: (hwnd, fallbackW, fallbackH, radiusPx) => {
         const winRect = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -268,6 +310,51 @@ export function beginNativeWindowDrag(win: BrowserWindow): void {
   if (!apis || win.isDestroyed()) return;
   try {
     apis.beginNativeDrag(getHwnd(win));
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function getWindowNumericHwnd(win: BrowserWindow): number {
+  if (win.isDestroyed()) return 0;
+  try {
+    return Number(getHwnd(win));
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Atomically positions and shows an overlay window directly behind `anchorWin`
+ * without stealing focus or disrupting an active Win32 modal drag loop.
+ */
+export function showOverlayBehindWindow(
+  overlayWin: BrowserWindow,
+  anchorWin: BrowserWindow,
+  dipBounds: Electron.Rectangle
+): void {
+  const apis = loadWin32Apis();
+  if (!apis || overlayWin.isDestroyed() || anchorWin.isDestroyed()) return;
+  try {
+    const phys = screen.dipToScreenRect(overlayWin, dipBounds);
+    apis.showWindowBehind(
+      getHwnd(overlayWin),
+      getHwnd(anchorWin),
+      phys.x,
+      phys.y,
+      phys.width,
+      phys.height
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function hideOverlayWindow(overlayWin: BrowserWindow): void {
+  const apis = loadWin32Apis();
+  if (!apis || overlayWin.isDestroyed()) return;
+  try {
+    apis.hideWindowNoActivate(getHwnd(overlayWin));
   } catch {
     // Non-fatal
   }

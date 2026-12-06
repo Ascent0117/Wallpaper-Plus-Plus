@@ -1,13 +1,13 @@
 {
   "version": "1.2.5",
   "releaseDate": "2026-12-07",
-  "releaseNotes": "彻底修复隐藏桌面角标重启/注销后变黑块（8档全分辨率防黑块透明图标+完整图标缓存清理）；改用 Win32 原生 WM_SYSCOMMAND (0xF012) 硬件级拖动彻底消除卡顿并修复双击标题栏/边缘贴靠/托盘记忆位置；手动检查更新不再弹系统通知。",
+  "releaseNotes": "彻底修复隐藏桌面角标重启/注销后变黑块；新增拖动实时毛玻璃贴靠预览框、Rust助手原生支持Win+方向键分屏、防手抖双击标题栏与丝滑硬件拖动；修复计划任务权限导致注销/重启后无法从快捷方式打开应用；手动检查更新不再弹系统通知。",
   "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.5/Wallpaper++-1.2.5-Setup.exe",
   "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.5/Wallpaper++-1.2.5-Portable.exe",
   "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.5",
   "sha256": {
-    "setup": "0737bffb37fa5bbbef2f2a889af08d03c341c271a93ad1700676eab3afc2d5c8",
-    "portable": "c23331a789cd36de9b5a508ee2375722e7fe10972a529b48a53f5d64f28e3cd0"
+    "setup": "d2c76e3229500cefb343cbd900cb38b20c46f31b7283f9100404bc058cf43454",
+    "portable": "468c8e88be25ad8bdd23229598643a48e533fea2c93b2dd57735267026ca3da4"
   },
   "mirrorPrefixes": []
 }

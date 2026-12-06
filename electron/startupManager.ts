@@ -116,10 +116,12 @@ function deleteScheduledTask(): void {
 
 function createScheduledTask(silentStart: boolean): void {
   const cmd = buildLaunchCommand(silentStart);
+  // Use /RL LIMITED (Medium Integrity) so Windows UIPI NEVER blocks desktop shortcut
+  // clicks (Medium Integrity) from waking up a silent-booted tray instance!
   try {
     execFileSync(
       'schtasks.exe',
-      ['/Create', '/TN', TASK_NAME, '/TR', cmd, '/SC', 'ONLOGON', '/RL', 'HIGHEST', '/F'],
+      ['/Create', '/TN', TASK_NAME, '/TR', cmd, '/SC', 'ONLOGON', '/RL', 'LIMITED', '/F'],
       {
         encoding: 'utf8',
         timeout: 3000,
@@ -129,10 +131,42 @@ function createScheduledTask(silentStart: boolean): void {
     );
     if (queryScheduledTask().exists) return;
   } catch {
-    // Standard ONLOGON HIGHEST task requires UAC elevation
+    // Existing elevated task may require UAC to overwrite once
   }
   const escaped = cmd.replace(/"/g, '\\"');
-  runSchtasksElevated(`/Create /TN ${TASK_NAME} /TR "${escaped}" /SC ONLOGON /RL HIGHEST /F`);
+  runSchtasksElevated(`/Create /TN ${TASK_NAME} /TR "${escaped}" /SC ONLOGON /RL LIMITED /F`);
+}
+
+/**
+ * Automatically downgrades legacy /RL HIGHEST tasks (from <= v1.2.4) to /RL LIMITED
+ * when possible without popping an unexpected UAC prompt, so reboot/logout shortcut launches
+ * are never blocked by Windows UIPI.
+ */
+export function migrateElevatedScheduledTaskIfNeeded(): void {
+  if (process.platform !== 'win32') return;
+  try {
+    const xml = execFileSync('schtasks.exe', ['/Query', '/TN', TASK_NAME, '/XML'], {
+      encoding: 'utf8',
+      timeout: 3000,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    if (!/HighestAvailable/i.test(xml)) return;
+    const silentStart = xml.includes('--silent');
+    const cmd = buildLaunchCommand(silentStart);
+    execFileSync(
+      'schtasks.exe',
+      ['/Create', '/TN', TASK_NAME, '/TR', cmd, '/SC', 'ONLOGON', '/RL', 'LIMITED', '/F'],
+      {
+        encoding: 'utf8',
+        timeout: 3000,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }
+    );
+  } catch {
+    // Non-fatal: cross-integrity .wake watcher still guarantees shortcut launch works
+  }
 }
 
 export function getAutoStartState(): AutoStartState {
