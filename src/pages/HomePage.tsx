@@ -536,23 +536,25 @@ export const HomePage: React.FC<HomePageProps> = ({
       if (e.button !== 0 || itemsRef.current.length === 0) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
+      const scrollEl = pageRef.current?.closest('.scroll-area') as HTMLElement | null;
+      if (!scrollEl || !scrollEl.contains(target)) return;
       if (target.closest('.batch-bar, .context-menu, button, input')) return;
       const onCard = Boolean(target.closest('[data-card-id]'));
 
-      const scrollEl = pageRef.current?.closest('.scroll-area') as HTMLElement | null;
-      const sr = scrollEl ? scrollEl.getBoundingClientRect() : { left: 0, top: 0 };
+      const sr = scrollEl.getBoundingClientRect();
 
       // Ignore clicks on the native vertical scrollbar track on the far right edge
-      if (scrollEl && e.clientX >= sr.left + scrollEl.clientWidth) return;
+      if (e.clientX >= sr.left + scrollEl.clientWidth) return;
 
+      suppressNextClickRef.current = false;
       marqueeRef.current = {
         active: true,
         started: false,
         fromCard: onCard,
         wasInSelectionMode: selectionModeRef.current,
         scrollEl,
-        startContentX: scrollEl ? e.clientX - sr.left + scrollEl.scrollLeft : e.clientX,
-        startContentY: scrollEl ? e.clientY - sr.top + scrollEl.scrollTop : e.clientY,
+        startContentX: e.clientX - sr.left + scrollEl.scrollLeft,
+        startContentY: e.clientY - sr.top + scrollEl.scrollTop,
         currentClientX: e.clientX,
         currentClientY: e.clientY,
         additive: e.ctrlKey || e.metaKey,
@@ -561,18 +563,21 @@ export const HomePage: React.FC<HomePageProps> = ({
       };
     };
 
-    const scrollHost = (pageRef.current?.closest('.scroll-area') as HTMLElement | null) ?? pageRef.current;
-    scrollHost?.addEventListener('pointerdown', onScrollAreaPointerDown);
+    // Bind pointerdown on window (checking scrollEl.contains dynamically) so marquee still works
+    // even if HomePage first mounted in the empty state (e.g. during initial scan or when all items were hidden).
+    window.addEventListener('pointerdown', onScrollAreaPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('blur', onPointerUp);
     window.addEventListener('scroll', onScroll, true);
     return () => {
       stopAutoScroll();
-      scrollHost?.removeEventListener('pointerdown', onScrollAreaPointerDown);
+      window.removeEventListener('pointerdown', onScrollAreaPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('blur', onPointerUp);
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [onSelectionChange]);
@@ -651,7 +656,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     const hiddenByFilter = !isSearching && totalInTab > 0;
 
     return (
-      <div className="home-page">
+      <div ref={pageRef} className="home-page">
         <div className="empty-state">
           <Card3D
             maxTilt={8.5}
