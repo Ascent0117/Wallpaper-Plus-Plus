@@ -405,14 +405,26 @@
     let downloadVisible = false;
 
     function syncNavVisibility() {
+      const glideTarget = window.__wppNavGlideTarget || null;
+      const keepOpenDuringNavGlide =
+        Boolean(glideTarget) && glideTarget !== 'top' && glideTarget !== 'download';
       const isDesktop = window.innerWidth >= 769 && window.innerHeight >= 600;
       const pastHero = isDesktop && typeof window.__wppGetShowcaseY === 'function'
         ? window.scrollY >= Math.max(70, window.__wppGetShowcaseY() * 0.55)
         : (!heroVisible && window.scrollY > 120);
-      const show = pastHero && !downloadVisible;
+      const dlRect = downloadSec ? downloadSec.getBoundingClientRect() : null;
+      const dlInView = Boolean(
+        dlRect &&
+          dlRect.height > 0 &&
+          dlRect.top < window.innerHeight * 0.92 &&
+          dlRect.bottom > window.innerHeight * 0.08
+      );
+      const show = keepOpenDuringNavGlide ? true : (pastHero && !dlInView);
       navbar.classList.toggle('is-visible', show);
       navbar.setAttribute('aria-hidden', String(!show));
     }
+
+    window.__wppSyncNavVisibility = syncNavVisibility;
 
     const io = new IntersectionObserver(
       (entries) => {
@@ -1507,6 +1519,7 @@
 
     let glideRaf = null;
     let isGliding = false;
+    let glideTargetId = null;
     let prevWheelAbs = 0;
     let lastWheelAt = 0;
     let awaitingInertiaDecay = false;
@@ -1565,19 +1578,26 @@
     function syncActiveDot() {
       const pages = getVisiblePages();
       if (!pages.length) return;
-      const activeId = pages[getCurrentPageIndex(pages)].id;
+      const activeId = glideTargetId || pages[getCurrentPageIndex(pages)].id;
       dots.forEach((d) => d.classList.toggle('is-active', d.dataset.target === activeId));
       syncNavThumb(activeId);
     }
 
-    function glideToY(targetY, duration = 760) {
+    function glideToY(targetY, duration = 760, targetId = null) {
       if (glideRaf) cancelAnimationFrame(glideRaf);
       const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const clampedTarget = Math.min(maxScroll, Math.max(0, targetY));
 
+      const clearGlideTarget = () => {
+        glideTargetId = null;
+        window.__wppNavGlideTarget = null;
+      };
+
       if (reducedMotion) {
+        clearGlideTarget();
         window.scrollTo(0, clampedTarget);
         syncActiveDot();
+        window.__wppSyncNavVisibility?.();
         return;
       }
 
@@ -1585,11 +1605,19 @@
       const dist = clampedTarget - startY;
       if (Math.abs(dist) < 2) {
         isGliding = false;
+        clearGlideTarget();
         syncActiveDot();
+        window.__wppSyncNavVisibility?.();
         return;
       }
 
       isGliding = true;
+      glideTargetId = targetId;
+      window.__wppNavGlideTarget = targetId;
+      if (targetId) {
+        syncActiveDot();
+        window.__wppSyncNavVisibility?.();
+      }
       const startTime = performance.now();
 
       function step(now) {
@@ -1603,16 +1631,18 @@
         } else {
           glideRaf = null;
           isGliding = false;
+          clearGlideTarget();
           syncActiveDot();
+          window.__wppSyncNavVisibility?.();
         }
       }
 
       glideRaf = requestAnimationFrame(step);
     }
 
-    function glideToElement(el) {
+    function glideToElement(el, lockNavTarget = false) {
       if (!el) return;
-      glideToY(getPageTargetY(el), 560);
+      glideToY(getPageTargetY(el), 560, lockNavTarget ? el.id : null);
     }
 
     function isDesktopSnapEnabled() {
@@ -1707,8 +1737,9 @@
         const target = id ? document.getElementById(id) : null;
         if (target) {
           e.preventDefault();
+          const fromTopNav = Boolean(link.closest('#nav-links'));
           syncNavThumb(id);
-          glideToElement(target);
+          glideToElement(target, fromTopNav);
         }
       });
     });
