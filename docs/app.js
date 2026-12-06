@@ -1926,9 +1926,9 @@
       portableLink?.getAttribute('href') ||
       `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.3/Wallpaper++-1.2.3-Portable.exe`;
     let mirrorPool = [
-      'https://hk.gh-proxy.com/',
       'https://edgeone.gh-proxy.org/',
       'https://cdn.gh-proxy.org/',
+      'https://github.akams.cn/',
       'https://gh-proxy.org/',
       'https://gh-proxy.com/',
     ];
@@ -1939,7 +1939,7 @@
 
     function getEffectivePrefix() {
       if (routeMode === 'fixed') return fixedPrefix;
-      return autoBestPrefix !== null ? autoBestPrefix : mirrorPool[0] || '';
+      return autoBestPrefix !== null ? autoBestPrefix : '';
     }
 
     function buildAcceleratedUrl(rawUrl, prefixOverride) {
@@ -1957,7 +1957,22 @@
       if (portableHref && portableLink) portableLink.href = portableHref;
     }
 
-    // Parallel browser-side 32KB CORS throughput race (verifies HTTP 206 + 'MZ' PE magic)
+    // Fast check whether visitor can reach github.com directly (1.8s cap; avoids slowing down proxy/overseas users)
+    function probeGithubDirectInBrowser() {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1800);
+      return fetch(`https://github.com/favicon.ico?_=${Date.now()}`, {
+        method: 'GET',
+        mode: 'no-cors',
+        cache: 'no-store',
+        signal: ctrl.signal,
+      })
+        .then(() => true)
+        .catch(() => false)
+        .finally(() => clearTimeout(timer));
+    }
+
+    // Parallel browser-side 32KB CORS throughput race for mainland fallback (verifies HTTP 206 + 'MZ' PE magic)
     function probeMirrorInBrowser(prefix, targetUrl) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 3800);
@@ -1992,30 +2007,39 @@
         applyDownloadHrefs();
         return Promise.resolve('');
       }
-      autoRacePromise = new Promise((resolve) => {
-        const winners = [];
-        let remaining = candidates.length;
-        let graceTimer = null;
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          if (graceTimer) clearTimeout(graceTimer);
-          winners.sort((a, b) => b.score - a.score);
-          autoBestPrefix = winners.length > 0 ? winners[0].prefix : '';
+
+      autoRacePromise = probeGithubDirectInBrowser().then((directOk) => {
+        if (directOk) {
+          // Visitor reaches github.com directly & quickly -> never throttle through a community proxy!
+          autoBestPrefix = '';
           applyDownloadHrefs();
-          resolve(autoBestPrefix);
-        };
-        candidates.forEach((p) => {
-          probeMirrorInBrowser(p, officialSetupUrl).then((res) => {
-            remaining--;
-            if (res) {
-              winners.push(res);
-              if (!graceTimer && remaining > 0) {
-                graceTimer = setTimeout(finish, 600);
+          return '';
+        }
+        return new Promise((resolve) => {
+          const winners = [];
+          let remaining = candidates.length;
+          let graceTimer = null;
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            if (graceTimer) clearTimeout(graceTimer);
+            winners.sort((a, b) => b.score - a.score);
+            autoBestPrefix = winners.length > 0 ? winners[0].prefix : '';
+            applyDownloadHrefs();
+            resolve(autoBestPrefix);
+          };
+          candidates.forEach((p) => {
+            probeMirrorInBrowser(p, officialSetupUrl).then((res) => {
+              remaining--;
+              if (res) {
+                winners.push(res);
+                if (!graceTimer && remaining > 0) {
+                  graceTimer = setTimeout(finish, 600);
+                }
               }
-            }
-            if (remaining <= 0) finish();
+              if (remaining <= 0) finish();
+            });
           });
         });
       });
