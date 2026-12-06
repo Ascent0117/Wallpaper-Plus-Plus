@@ -3,15 +3,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { app, net, Notification, shell } from 'electron';
+import { app, net, Notification, session, shell } from 'electron';
 import { UpdateState } from './types';
 
 const REPO_OWNER = 'Ascent0117';
 const REPO_NAME = 'Wallpaper-Plus-Plus';
 const GITHUB_LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
 const GITHUB_LATEST_WEB = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
+const FALLBACK_MANIFEST_URL = 'https://wallpaper-plus-plus.pages.dev/version.json';
+const DEFAULT_MIRROR_PREFIXES = [
+  'https://ghfast.top/',
+  'https://gh-proxy.com/',
+  'https://hk.gh-proxy.com/',
+];
 const PERIODIC_CHECK_MS = 4 * 60 * 60 * 1000; // 4 hours
 const GRACE_RESTART_DELAY_MS = 2500;
+const CONCURRENT_CHUNKS = 6;
+const MIN_CHUNKED_BYTES = 8 * 1024 * 1024;
+const CHUNK_MAX_RETRIES = 3;
 
 interface ResolvedRelease {
   version: string;
@@ -201,14 +210,18 @@ export class AppUpdater {
   }
 
   /**
-   * 100% Pure GitHub update check (decoupled from website domain):
+   * Proxy-resilient update check:
+   * 0) Reload system proxy config so toggling Clash/v2rayN after app boot works immediately
    * 1) Primary: GitHub Releases Latest API (returns tag, notes, assets, and native sha256 digest)
-   * 2) Fallback: GitHub /releases/latest redirect (zero API rate-limit!)
+   * 2) Fallback 1: GitHub /releases/latest GET redirect:manual (reads Location header; zero rate-limit & proxy-friendly)
+   * 3) Fallback 2: Official static manifest (pages.dev/version.json) if GitHub is unreachable under current proxy
    */
   private async fetchLatestReleaseFromGitHub(): Promise<ResolvedRelease> {
+    await session.defaultSession.forceReloadProxyConfig().catch(() => {});
+
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 12000);
+      const timeout = setTimeout(() => controller.abort(), 15000);
       const res = await net.fetch(GITHUB_LATEST_API, {
         signal: controller.signal,
         headers: {
@@ -249,35 +262,71 @@ export class AppUpdater {
       // Fall through to rate-limit-free GitHub web redirect
     }
 
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      const res = await net.fetch(GITHUB_LATEST_WEB, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': `Wallpaper++/${app.getVersion()}`,
+        },
+      });
+      clearTimeout(timeout);
+      void res.body?.cancel().catch(() => {});
+
+      const targetUrl = res.headers.get('location') || res.url || '';
+      const match = /\/releases\/tag\/(v?[0-9]+(?:\.[0-9]+)*)/i.exec(targetUrl);
+      if (match) {
+        const tag = match[1];
+        const ver = tag.replace(/^v/i, '');
+        const baseDl = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${tag}`;
+        return {
+          version: ver,
+          setupUrl: `${baseDl}/Wallpaper++-${ver}-Setup.exe`,
+          portableUrl: `${baseDl}/Wallpaper++-${ver}-Portable.exe`,
+          releasePageUrl: targetUrl.startsWith('http')
+            ? targetUrl
+            : `https://github.com${targetUrl}`,
+        };
+      }
+    } catch {
+      // Fall through to static manifest fallback
+    }
+
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
-    const res = await net.fetch(GITHUB_LATEST_WEB, {
-      method: 'HEAD',
-      redirect: 'follow',
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    const res = await net.fetch(FALLBACK_MANIFEST_URL, {
       signal: controller.signal,
       headers: {
         'User-Agent': `Wallpaper++/${app.getVersion()}`,
+        'Cache-Control': 'no-cache',
       },
     });
     clearTimeout(timeout);
 
     if (!res.ok) {
-      throw new Error(`GitHub HTTP ${res.status}`);
+      throw new Error(`Update check failed: HTTP ${res.status}`);
     }
 
-    const match = /\/releases\/tag\/(v?[0-9]+(?:\.[0-9]+)*)/i.exec(res.url || '');
-    if (!match) {
-      throw new Error('Unable to resolve latest GitHub release tag');
+    const manifest = (await res.json()) as {
+      version?: string;
+      releaseNotes?: string;
+      setupUrl?: string;
+      portableUrl?: string;
+      releasePageUrl?: string;
+    };
+    const ver = (manifest.version || '').replace(/^v/i, '').trim();
+    if (!ver) {
+      throw new Error('Unable to resolve latest release version');
     }
-
-    const tag = match[1];
-    const ver = tag.replace(/^v/i, '');
-    const baseDl = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${tag}`;
     return {
       version: ver,
-      setupUrl: `${baseDl}/Wallpaper++-${ver}-Setup.exe`,
-      portableUrl: `${baseDl}/Wallpaper++-${ver}-Portable.exe`,
-      releasePageUrl: res.url || GITHUB_LATEST_WEB,
+      releaseNotes: manifest.releaseNotes,
+      setupUrl: manifest.setupUrl,
+      portableUrl: manifest.portableUrl,
+      releasePageUrl: manifest.releasePageUrl || GITHUB_LATEST_WEB,
     };
   }
 
@@ -454,49 +503,38 @@ export class AppUpdater {
     this.setState({ status: 'downloading', progress: 0, error: null });
 
     try {
-      const res = await net.fetch(downloadUrl, {
-        redirect: 'follow',
-        headers: { 'User-Agent': `Wallpaper++/${app.getVersion()}` },
-      });
-      if (!res.ok || !res.body) {
-        throw new Error(`Download failed: HTTP ${res.status}`);
-      }
+      await session.defaultSession.forceReloadProxyConfig().catch(() => {});
+      const candidates = await this.buildDownloadCandidates(downloadUrl, Boolean(expectedSha256));
+      let lastErr: unknown = null;
+      let downloadedOk = false;
 
-      const total = parseInt(res.headers.get('content-length') || '0', 10) || 0;
-      const hash = crypto.createHash('sha256');
-      const out = fs.createWriteStream(partFile);
-      const reader = res.body.getReader();
+      for (const candidateUrl of candidates) {
+        try {
+          try {
+            if (fs.existsSync(partFile)) fs.unlinkSync(partFile);
+          } catch {}
+          this.setState({ progress: 0 });
+          await this.downloadFileMultiPart(candidateUrl, partFile);
 
-      let received = 0;
-      let lastReported = -1;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const buf = Buffer.from(value);
-        hash.update(buf);
-        out.write(buf);
-        received += buf.length;
-
-        if (total > 0) {
-          const pct = Math.min(99, Math.floor((received / total) * 100));
-          if (pct !== lastReported) {
-            lastReported = pct;
-            this.setState({ progress: pct });
+          if (expectedSha256) {
+            const actualHash = await computeFileSha256(partFile);
+            if (expectedSha256.trim().toLowerCase() !== actualHash) {
+              try { fs.unlinkSync(partFile); } catch {}
+              throw new Error('SHA-256 verification failed');
+            }
           }
+          downloadedOk = true;
+          break;
+        } catch (err) {
+          lastErr = err;
+          try {
+            if (fs.existsSync(partFile)) fs.unlinkSync(partFile);
+          } catch {}
         }
       }
 
-      await new Promise<void>((resolve, reject) => {
-        out.on('finish', resolve);
-        out.on('error', reject);
-        out.end();
-      });
-
-      const actualHash = hash.digest('hex').toLowerCase();
-      if (expectedSha256 && expectedSha256.trim().toLowerCase() !== actualHash) {
-        try { fs.unlinkSync(partFile); } catch {}
-        throw new Error('SHA-256 verification failed');
+      if (!downloadedOk) {
+        throw lastErr instanceof Error ? lastErr : new Error('All download sources failed');
       }
 
       // Atomically commit verified installer to deterministic cache path
@@ -523,6 +561,197 @@ export class AppUpdater {
       this.setState({ status: 'error', error: msg, progress: 0 });
       return { ok: false, error: msg };
     }
+  }
+
+  /**
+   * Builds ordered download URL candidates:
+   * - Only uses community GitHub mirror prefixes when an official GitHub SHA-256 digest is available
+   *   (guarantees 100% cryptographic integrity even over third-party mirrors).
+   * - Hot-loads optional `mirrorPrefixes` from pages.dev/version.json (3.5s cap) before built-in defaults.
+   * - Always keeps the official GitHub direct URL as the final fallback.
+   */
+  private async buildDownloadCandidates(
+    officialUrl: string,
+    hasOfficialSha256: boolean
+  ): Promise<string[]> {
+    if (!hasOfficialSha256 || !/^https:\/\/github\.com\//i.test(officialUrl)) {
+      return [officialUrl];
+    }
+
+    const remotePrefixes: string[] = [];
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 3500);
+      const res = await net.fetch(FALLBACK_MANIFEST_URL, {
+        signal: ctrl.signal,
+        headers: { 'User-Agent': `Wallpaper++/${app.getVersion()}` },
+      });
+      clearTimeout(t);
+      if (res.ok) {
+        const data = (await res.json()) as { mirrorPrefixes?: unknown };
+        if (Array.isArray(data?.mirrorPrefixes)) {
+          for (const raw of data.mirrorPrefixes) {
+            if (typeof raw === 'string' && /^https:\/\/[a-z0-9.-]+/i.test(raw.trim())) {
+              const norm = raw.trim().replace(/\/+$/, '') + '/';
+              remotePrefixes.push(norm);
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore hot-config fetch errors and use built-in defaults
+    }
+
+    const mergedPrefixes = Array.from(new Set([...remotePrefixes, ...DEFAULT_MIRROR_PREFIXES]));
+    return [...mergedPrefixes.map((p) => `${p}${officialUrl}`), officialUrl];
+  }
+
+  /**
+   * Concurrent multi-connection HTTP Range downloader (6 parallel chunks with per-chunk resume retry).
+   * Seamlessly falls back to single-stream download if server does not support Range requests.
+   */
+  private async downloadFileMultiPart(downloadUrl: string, partFile: string): Promise<void> {
+    const ua = `Wallpaper++/${app.getVersion()}`;
+    let resolvedUrl = downloadUrl;
+    let totalBytes = 0;
+    let supportsRange = false;
+
+    try {
+      const probeCtrl = new AbortController();
+      const probeTimeout = setTimeout(() => probeCtrl.abort(), 15000);
+      const probeRes = await net.fetch(downloadUrl, {
+        redirect: 'follow',
+        signal: probeCtrl.signal,
+        headers: { 'User-Agent': ua, Range: 'bytes=0-0' },
+      });
+      clearTimeout(probeTimeout);
+      if (probeRes.url) resolvedUrl = probeRes.url;
+      if (probeRes.status === 206) {
+        const cr = probeRes.headers.get('content-range') || '';
+        const m = /\/(\d+)$/.exec(cr);
+        if (m) {
+          totalBytes = parseInt(m[1], 10) || 0;
+          supportsRange = totalBytes >= MIN_CHUNKED_BYTES;
+        }
+      }
+      void probeRes.body?.cancel().catch(() => {});
+    } catch {
+      supportsRange = false;
+    }
+
+    if (!supportsRange || totalBytes <= 0) {
+      await this.downloadFileSingleStream(resolvedUrl, partFile);
+      return;
+    }
+
+    const fh = await fs.promises.open(partFile, 'w');
+    try {
+      await fh.truncate(totalBytes);
+      const chunkCount = CONCURRENT_CHUNKS;
+      const chunkSize = Math.ceil(totalBytes / chunkCount);
+      let received = 0;
+      let lastReported = -1;
+
+      const reportProgress = (delta: number) => {
+        received += delta;
+        const pct = Math.min(99, Math.floor((received / totalBytes) * 100));
+        if (pct !== lastReported) {
+          lastReported = pct;
+          this.setState({ progress: pct });
+        }
+      };
+
+      const downloadRange = async (rangeStart: number, rangeEnd: number): Promise<void> => {
+        let cursor = rangeStart;
+        for (let attempt = 0; attempt <= CHUNK_MAX_RETRIES; attempt++) {
+          try {
+            const res = await net.fetch(resolvedUrl, {
+              redirect: 'follow',
+              headers: {
+                'User-Agent': ua,
+                Range: `bytes=${cursor}-${rangeEnd}`,
+              },
+            });
+            if (res.status !== 206 || !res.body) {
+              throw new Error(`Chunk HTTP ${res.status}`);
+            }
+            const reader = res.body.getReader();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              const buf = Buffer.from(value);
+              const remaining = rangeEnd - cursor + 1;
+              const writeLen = Math.min(buf.length, remaining);
+              if (writeLen > 0) {
+                await fh.write(buf, 0, writeLen, cursor);
+                cursor += writeLen;
+                reportProgress(writeLen);
+              }
+              if (cursor > rangeEnd) {
+                void reader.cancel().catch(() => {});
+                break;
+              }
+            }
+            if (cursor > rangeEnd) return;
+            throw new Error('Chunk truncated before end');
+          } catch (err) {
+            if (attempt >= CHUNK_MAX_RETRIES) throw err;
+            await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+          }
+        }
+      };
+
+      const tasks: Promise<void>[] = [];
+      for (let i = 0; i < chunkCount; i++) {
+        const start = i * chunkSize;
+        if (start >= totalBytes) break;
+        const end = Math.min(totalBytes - 1, start + chunkSize - 1);
+        tasks.push(downloadRange(start, end));
+      }
+
+      await Promise.all(tasks);
+    } finally {
+      await fh.close().catch(() => {});
+    }
+  }
+
+  private async downloadFileSingleStream(downloadUrl: string, partFile: string): Promise<void> {
+    const res = await net.fetch(downloadUrl, {
+      redirect: 'follow',
+      headers: { 'User-Agent': `Wallpaper++/${app.getVersion()}` },
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Download failed: HTTP ${res.status}`);
+    }
+
+    const total = parseInt(res.headers.get('content-length') || '0', 10) || 0;
+    const out = fs.createWriteStream(partFile);
+    const reader = res.body.getReader();
+
+    let received = 0;
+    let lastReported = -1;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const buf = Buffer.from(value);
+      out.write(buf);
+      received += buf.length;
+
+      if (total > 0) {
+        const pct = Math.min(99, Math.floor((received / total) * 100));
+        if (pct !== lastReported) {
+          lastReported = pct;
+          this.setState({ progress: pct });
+        }
+      }
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      out.on('finish', resolve);
+      out.on('error', reject);
+      out.end();
+    });
   }
 
   private scheduleInstallWithGrace(isManual: boolean): void {
