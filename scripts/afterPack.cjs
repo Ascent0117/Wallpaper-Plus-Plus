@@ -14,6 +14,9 @@ exports.default = async function afterPack(context) {
   const rceditModule = require('rcedit');
   const rcedit = typeof rceditModule === 'function' ? rceditModule : rceditModule.rcedit;
 
+  const appVer = (context.packager.appInfo && context.packager.appInfo.version) || '1.0.0';
+  const winVer = `${appVer.replace(/[^0-9.]/g, '')}.0`;
+
   await rcedit(exePath, {
     icon: iconPath,
     'version-string': {
@@ -24,8 +27,8 @@ exports.default = async function afterPack(context) {
       CompanyName: 'Ascent0117',
       LegalCopyright: 'Copyright (c) 2026 Ascent0117',
     },
-    'file-version': '1.0.0.0',
-    'product-version': '1.0.0.0',
+    'file-version': winVer,
+    'product-version': winVer,
   });
 
   console.log('[afterPack] Embedded unified icon & metadata into', exePath);
