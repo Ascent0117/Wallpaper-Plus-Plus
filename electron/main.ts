@@ -556,10 +556,80 @@ function createWindow(showOnReady = true): void {
   suppressEdgeSnapUntil = 0;
   lastNormalBounds = mainWindow.getBounds();
 
-  // Native double-click on draggable titlebar blank area (WM_NCLBUTTONDBLCLK = 0x00A3) -> Maximize / Restore
+  let lastDragEndHandledAt = 0;
+  const handleWindowDragEnded = () => {
+    if (
+      !mainWindow ||
+      mainWindow.isDestroyed() ||
+      mainWindow.isMaximized() ||
+      mainWindow.isFullScreen()
+    ) {
+      return;
+    }
+    const now = Date.now();
+    if (now < suppressEdgeSnapUntil || now - lastDragEndHandledAt < 60) {
+      return;
+    }
+    lastDragEndHandledAt = now;
+
+    const cursor = screen.getCursorScreenPoint();
+    const display = screen.getDisplayNearestPoint(cursor);
+    const wa = display.workArea;
+    const curBounds = mainWindow.getBounds();
+
+    // Top-edge snap -> Maximize (generous 18px cursor zone OR window pushed to top edge)
+    if (cursor.y <= wa.y + 18 || curBounds.y <= wa.y - 2) {
+      const base = getSafeNormalBounds(lastNormalBounds);
+      const baseDisplay = screen.getDisplayMatching(base);
+      if (baseDisplay.id !== display.id) {
+        lastNormalBounds = {
+          x: Math.round(wa.x + (wa.width - base.width) / 2),
+          y: Math.round(wa.y + (wa.height - base.height) / 2),
+          width: base.width,
+          height: base.height,
+        };
+      } else {
+        lastNormalBounds = base;
+      }
+      suppressEdgeSnapUntil = Date.now() + 500;
+      snapState = null;
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMaximized()) {
+          mainWindow.maximize();
+        }
+      }, 16);
+      return;
+    }
+    if (cursor.x <= wa.x + 20) {
+      snapMainWindowHalf('left', cursor);
+      return;
+    }
+    if (cursor.x >= wa.x + wa.width - 20) {
+      snapMainWindowHalf('right', cursor);
+      return;
+    }
+    if (snapState) {
+      const base = getSafeNormalBounds(lastNormalBounds);
+      suppressEdgeSnapUntil = Date.now() + 300;
+      mainWindow.setBounds({
+        x: curBounds.x,
+        y: curBounds.y,
+        width: base.width,
+        height: base.height,
+      });
+      snapState = null;
+    }
+    captureNormalBoundsIfValid();
+    schedulePersistBounds();
+  };
+
+  // Hook native Win32 WM_NCLBUTTONDBLCLK (0x00A3) + WM_EXITSIZEMOVE (0x0232) for 100% reliable edge snap & bounds save
   if (process.platform === 'win32') {
     mainWindow.hookWindowMessage(0x00a3, () => {
       toggleMaximizeMainWindow();
+    });
+    mainWindow.hookWindowMessage(0x0232, () => {
+      handleWindowDragEnded();
     });
   }
 
@@ -645,67 +715,7 @@ function createWindow(showOnReady = true): void {
     }
   });
   mainWindow.on('moved', () => {
-    if (
-      !mainWindow ||
-      mainWindow.isDestroyed() ||
-      mainWindow.isMaximized() ||
-      mainWindow.isFullScreen()
-    ) {
-      return;
-    }
-    if (Date.now() < suppressEdgeSnapUntil) {
-      return;
-    }
-    const cursor = screen.getCursorScreenPoint();
-    const display = screen.getDisplayNearestPoint(cursor);
-    const wa = display.workArea;
-    if (cursor.y <= wa.y + 8) {
-      // Preserve normal width/height before maximizing (and move restore target onto this display if dragged across monitors)
-      const base = getSafeNormalBounds(lastNormalBounds);
-      const baseDisplay = screen.getDisplayMatching(base);
-      if (baseDisplay.id !== display.id) {
-        lastNormalBounds = {
-          x: Math.round(wa.x + (wa.width - base.width) / 2),
-          y: Math.round(wa.y + (wa.height - base.height) / 2),
-          width: base.width,
-          height: base.height,
-        };
-      } else {
-        lastNormalBounds = base;
-      }
-      suppressEdgeSnapUntil = Date.now() + 500;
-      snapState = null;
-      // Defer maximize slightly so Win32 finishes WM_EXITSIZEMOVE cleanly without corrupting rcNormalPosition
-      setTimeout(() => {
-        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMaximized()) {
-          mainWindow.maximize();
-        }
-      }, 16);
-      return;
-    }
-    if (cursor.x <= wa.x + 12) {
-      snapMainWindowHalf('left', cursor);
-      return;
-    }
-    if (cursor.x >= wa.x + wa.width - 12) {
-      snapMainWindowHalf('right', cursor);
-      return;
-    }
-    if (snapState) {
-      // Restoring width/height when dragged away from a left/right edge snap
-      const base = getSafeNormalBounds(lastNormalBounds);
-      const cur = mainWindow.getBounds();
-      suppressEdgeSnapUntil = Date.now() + 300;
-      mainWindow.setBounds({
-        x: cur.x,
-        y: cur.y,
-        width: base.width,
-        height: base.height,
-      });
-      snapState = null;
-    }
-    captureNormalBoundsIfValid();
-    schedulePersistBounds();
+    handleWindowDragEnded();
   });
   mainWindow.on('resize', () => {
     if (mainWindow && isWindowRevealed) {

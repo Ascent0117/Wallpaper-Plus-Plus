@@ -297,6 +297,8 @@ export const HomePage: React.FC<HomePageProps> = ({
     started: boolean;
     fromCard: boolean;
     wasInSelectionMode: boolean;
+    pointerId: number | null;
+    captureEl: HTMLElement | null;
     scrollEl: HTMLElement | null;
     startContentX: number;
     startContentY: number;
@@ -310,6 +312,8 @@ export const HomePage: React.FC<HomePageProps> = ({
     started: false,
     fromCard: false,
     wasInSelectionMode: false,
+    pointerId: null,
+    captureEl: null,
     scrollEl: null,
     startContentX: 0,
     startContentY: 0,
@@ -400,16 +404,13 @@ export const HomePage: React.FC<HomePageProps> = ({
       const right = Math.max(anchorClientX, m.currentClientX);
       const bottom = Math.max(anchorClientY, m.currentClientY);
 
-      // Clamp visual marquee rectangle inside scroll viewport so it never overlaps the TitleBar
-      const visLeft = Math.max(scrollRect.left, left);
-      const visTop = Math.max(scrollRect.top, top);
-      const visRight = Math.min(scrollRect.right, right);
-      const visBottom = Math.min(scrollRect.bottom, bottom);
+      // Keep true unclamped geometry inside .marquee-clip-layer (overflow: hidden below TitleBar)
+      // so dragging past window edges clips naturally off-screen without hitting a fake wall.
       setMarqueeRect({
-        left: visLeft,
-        top: visTop,
-        width: Math.max(0, visRight - visLeft),
-        height: Math.max(0, visBottom - visTop),
+        left,
+        top: top - scrollRect.top,
+        width: Math.max(0, right - left),
+        height: Math.max(0, bottom - top),
       });
 
       const container = pageRef.current;
@@ -491,6 +492,15 @@ export const HomePage: React.FC<HomePageProps> = ({
         if (Math.hypot(e.clientX - anchorX, e.clientY - anchorY) < threshold) return;
         m.started = true;
         suppressNextClickRef.current = true;
+        // Capture pointer so dragging outside the window still tracks mouse & auto-scrolls smoothly
+        if (m.scrollEl && m.pointerId !== null) {
+          try {
+            m.scrollEl.setPointerCapture(m.pointerId);
+            m.captureEl = m.scrollEl;
+          } catch {
+            // Ignore capture errors on synthetic events
+          }
+        }
       }
 
       updateMarquee();
@@ -517,9 +527,18 @@ export const HomePage: React.FC<HomePageProps> = ({
       const wasDragging = m.started;
       const wasSelecting = m.wasInSelectionMode;
       stopAutoScroll();
+      if (m.captureEl && m.pointerId !== null) {
+        try {
+          if (m.captureEl.hasPointerCapture(m.pointerId)) {
+            m.captureEl.releasePointerCapture(m.pointerId);
+          }
+        } catch {}
+      }
       m.active = false;
       m.started = false;
       m.fromCard = false;
+      m.pointerId = null;
+      m.captureEl = null;
       m.scrollEl = null;
       setMarqueeRect(null);
       if (wasDragging) {
@@ -552,6 +571,8 @@ export const HomePage: React.FC<HomePageProps> = ({
         started: false,
         fromCard: onCard,
         wasInSelectionMode: selectionModeRef.current,
+        pointerId: e.pointerId,
+        captureEl: null,
         scrollEl,
         startContentX: e.clientX - sr.left + scrollEl.scrollLeft,
         startContentY: e.clientY - sr.top + scrollEl.scrollTop,
@@ -748,17 +769,19 @@ export const HomePage: React.FC<HomePageProps> = ({
         ))}
       </div>
 
-      {/* Marquee Box Selection Overlay */}
+      {/* Marquee Box Selection Overlay (clipped naturally below TitleBar & at window edges) */}
       {marqueeRect && (
-        <div
-          className="marquee-selection-box"
-          style={{
-            left: marqueeRect.left,
-            top: marqueeRect.top,
-            width: marqueeRect.width,
-            height: marqueeRect.height,
-          }}
-        />
+        <div className="marquee-clip-layer" aria-hidden="true">
+          <div
+            className="marquee-selection-box"
+            style={{
+              left: marqueeRect.left,
+              top: marqueeRect.top,
+              width: marqueeRect.width,
+              height: marqueeRect.height,
+            }}
+          />
+        </div>
       )}
 
       {/* Multi-Select Floating Batch Bar */}

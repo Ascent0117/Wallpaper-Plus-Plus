@@ -1716,9 +1716,19 @@
   transform: scale(1.06);
 }
 
-.marquee-selection-box {
+.marquee-clip-layer {
   position: fixed;
+  top: var(--titlebar-height);
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 120;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.marquee-selection-box {
+  position: absolute;
   pointer-events: none;
   border-radius: 6px;
   border: 1.5px solid var(--accent);

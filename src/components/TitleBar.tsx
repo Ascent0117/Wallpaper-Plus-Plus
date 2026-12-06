@@ -205,7 +205,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   });
 
   const handleTitlebarPointerDown = (e: React.PointerEvent<HTMLElement>) => {
-    if (!isMaximized || e.button !== 0) return;
+    if (e.button !== 0) return;
     const target = e.target as HTMLElement;
     if (target.closest('.no-drag, button, input, [role="menu"]')) return;
     maxDragRef.current = { active: true, startX: e.clientX, startY: e.clientY };
@@ -214,7 +214,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   const handleTitlebarPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const d = maxDragRef.current;
     if (!d.active) return;
-    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return;
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 4) return;
     d.active = false;
     const ratioX = window.innerWidth > 0 ? e.clientX / window.innerWidth : 0.5;
     void window.wpp?.startDragMove({ ratioX, clientY: e.clientY });
@@ -226,15 +226,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
   return (
     <header
-      className={`titlebar${isMaximized ? ' is-maximized-drag' : ''}`}
+      className="titlebar"
       onPointerDown={handleTitlebarPointerDown}
       onPointerMove={handleTitlebarPointerMove}
       onPointerUp={cancelMaxDrag}
       onPointerCancel={cancelMaxDrag}
       onDoubleClick={(e) => {
-        if (!isMaximized) return;
+        if (isLocked) return;
         const target = e.target as HTMLElement;
         if (target.closest('.no-drag, button, input, [role="menu"]')) return;
+        maxDragRef.current.active = false;
         void window.wpp?.toggleMaximize();
       }}
     >
