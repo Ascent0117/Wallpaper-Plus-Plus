@@ -1818,7 +1818,11 @@
     'pil.p4t': 'Purely Local',
     'pil.p4d': 'No .pkg unpacking, zero telemetry or tracking, MIT open source.',
     'dl.title': 'Download Wallpaper++',
-    'dl.desc': 'Latest v1.2.2 · Free & open source for Windows 10 / 11 (64-bit).',
+    'dl.desc': 'Latest v1.2.3 · Free & open source for Windows 10 / 11 (64-bit).',
+    'dl.routeAuto': 'Auto Fastest',
+    'dl.routeCn1': 'China Mirror 1',
+    'dl.routeCn2': 'China Mirror 2',
+    'dl.routeDirect': 'GitHub Direct',
     'dl.setupTitle': 'Installer',
     'dl.recommended': 'Recommended',
     'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',
@@ -1893,6 +1897,144 @@
     const portableLink = document.getElementById('dl-portable-link');
     const portableMeta = document.getElementById('dl-portable-meta');
     const ddVersion = document.getElementById('dd-version');
+    const routeBar = document.getElementById('dl-route-bar');
+    const routePills = routeBar ? Array.from(routeBar.querySelectorAll('.dl-route-pill')) : [];
+
+    let officialSetupUrl =
+      setupLink?.getAttribute('href') ||
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.3/Wallpaper++-1.2.3-Setup.exe`;
+    let officialPortableUrl =
+      portableLink?.getAttribute('href') ||
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.3/Wallpaper++-1.2.3-Portable.exe`;
+    let mirrorPool = [
+      'https://hk.gh-proxy.com/',
+      'https://edgeone.gh-proxy.org/',
+      'https://cdn.gh-proxy.org/',
+      'https://gh-proxy.org/',
+      'https://gh-proxy.com/',
+    ];
+    let routeMode = 'auto';
+    let fixedPrefix = '';
+    let autoBestPrefix = null;
+    let autoRacePromise = null;
+
+    function getEffectivePrefix() {
+      if (routeMode === 'fixed') return fixedPrefix;
+      return autoBestPrefix !== null ? autoBestPrefix : mirrorPool[0] || '';
+    }
+
+    function buildAcceleratedUrl(rawUrl, prefixOverride) {
+      if (!rawUrl) return rawUrl;
+      const prefix = prefixOverride !== undefined ? prefixOverride : getEffectivePrefix();
+      if (!prefix || !/^https:\/\/github\.com\//i.test(rawUrl)) return rawUrl;
+      return `${prefix}${rawUrl}`;
+    }
+
+    function applyDownloadHrefs() {
+      const setupHref = buildAcceleratedUrl(officialSetupUrl);
+      const portableHref = buildAcceleratedUrl(officialPortableUrl);
+      if (setupHref && heroDlBtn) heroDlBtn.href = setupHref;
+      if (setupHref && setupLink) setupLink.href = setupHref;
+      if (portableHref && portableLink) portableLink.href = portableHref;
+    }
+
+    // Parallel browser-side 32KB CORS throughput race (verifies HTTP 206 + 'MZ' PE magic)
+    function probeMirrorInBrowser(prefix, targetUrl) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3800);
+      const started = performance.now();
+      return fetch(`${prefix}${targetUrl}`, {
+        method: 'GET',
+        mode: 'cors',
+        signal: ctrl.signal,
+        headers: { Range: 'bytes=0-32767' },
+      })
+        .then(async (res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (ct.includes('text/html') || (res.status !== 206 && res.status !== 200)) {
+            return null;
+          }
+          const buf = new Uint8Array(await res.arrayBuffer());
+          if (buf.length < 4096 || buf[0] !== 0x4d || buf[1] !== 0x5a) {
+            return null;
+          }
+          const elapsedSec = Math.max(0.05, (performance.now() - started) / 1000);
+          return { prefix, score: buf.length / elapsedSec };
+        })
+        .catch(() => null)
+        .finally(() => clearTimeout(timer));
+    }
+
+    function raceBestMirrorForVisitor() {
+      if (autoRacePromise) return autoRacePromise;
+      const candidates = mirrorPool.filter((p) => /^https:\/\//i.test(p));
+      if (!candidates.length || !/^https:\/\/github\.com\//i.test(officialSetupUrl)) {
+        autoBestPrefix = '';
+        applyDownloadHrefs();
+        return Promise.resolve('');
+      }
+      autoRacePromise = new Promise((resolve) => {
+        const winners = [];
+        let remaining = candidates.length;
+        let graceTimer = null;
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (graceTimer) clearTimeout(graceTimer);
+          winners.sort((a, b) => b.score - a.score);
+          autoBestPrefix = winners.length > 0 ? winners[0].prefix : '';
+          applyDownloadHrefs();
+          resolve(autoBestPrefix);
+        };
+        candidates.forEach((p) => {
+          probeMirrorInBrowser(p, officialSetupUrl).then((res) => {
+            remaining--;
+            if (res) {
+              winners.push(res);
+              if (!graceTimer && remaining > 0) {
+                graceTimer = setTimeout(finish, 600);
+              }
+            }
+            if (remaining <= 0) finish();
+          });
+        });
+      });
+      return autoRacePromise;
+    }
+
+    // Intercept download button clicks in Auto mode only if background race hasn't settled yet
+    [heroDlBtn, setupLink, portableLink].forEach((anchor) => {
+      if (!anchor) return;
+      anchor.addEventListener('click', (e) => {
+        if (routeMode !== 'auto' || autoBestPrefix !== null) return;
+        e.preventDefault();
+        const labelEl = anchor.querySelector('span');
+        const origText = labelEl ? labelEl.textContent : '';
+        if (labelEl) labelEl.textContent = currentLang === 'en' ? 'Selecting fastest…' : '选线中…';
+        anchor.style.pointerEvents = 'none';
+        raceBestMirrorForVisitor().then((bestPrefix) => {
+          if (labelEl) labelEl.textContent = origText;
+          anchor.style.pointerEvents = '';
+          const rawUrl = anchor === portableLink ? officialPortableUrl : officialSetupUrl;
+          const finalUrl = buildAcceleratedUrl(rawUrl, bestPrefix);
+          anchor.href = finalUrl;
+          window.location.href = finalUrl;
+        });
+      });
+    });
+
+    routePills.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        routeMode = btn.dataset.routeMode || 'fixed';
+        fixedPrefix = btn.dataset.routePrefix || '';
+        routePills.forEach((p) => p.classList.toggle('is-active', p === btn));
+        applyDownloadHrefs();
+      });
+    });
+
+    // Apply initial hrefs and pre-warm background route race for instant clicks
+    applyDownloadHrefs();
 
     function applyReleaseData(info) {
       if (!info || !info.version) return;
@@ -1902,9 +2044,22 @@
       if (dlDescEl) {
         dlDescEl.textContent = currentLang === 'en' ? I18N_EN['dl.desc'] : I18N_ZH['dl.desc'];
       }
-      if (info.setupUrl && heroDlBtn) heroDlBtn.href = info.setupUrl;
-      if (info.setupUrl && setupLink) setupLink.href = info.setupUrl;
-      if (info.portableUrl && portableLink) portableLink.href = info.portableUrl;
+      if (info.setupUrl) officialSetupUrl = info.setupUrl;
+      if (info.portableUrl) officialPortableUrl = info.portableUrl;
+      if (Array.isArray(info.mirrorPrefixes) && info.mirrorPrefixes.length > 0) {
+        mirrorPool = info.mirrorPrefixes.filter((p) => typeof p === 'string' && /^https:\/\//i.test(p));
+        const fixedPills = routePills.filter((p) => p.dataset.routeMode === 'fixed');
+        if (fixedPills[0] && mirrorPool[0]) fixedPills[0].dataset.routePrefix = mirrorPool[0];
+        if (fixedPills[1] && mirrorPool[1]) fixedPills[1].dataset.routePrefix = mirrorPool[1];
+        const curBtn = routePills.find((b) => b.classList.contains('is-active'));
+        if (curBtn && curBtn.dataset.routeMode === 'fixed') {
+          fixedPrefix = curBtn.dataset.routePrefix || '';
+        }
+      }
+      applyDownloadHrefs();
+      if (autoBestPrefix === null) {
+        void raceBestMirrorForVisitor();
+      }
       if (setupMeta && info.setupName) {
         const sz = info.setupSizeMb ? ` · ${info.setupSizeMb} MB` : '';
         setupMeta.innerHTML = `<code>${info.setupName}</code>${sz}`;
@@ -1973,6 +2128,7 @@
             setupName: `Wallpaper++-${ver}-Setup.exe`,
             portableUrl: data.portableUrl,
             portableName: `Wallpaper++-${ver}-Portable.exe`,
+            mirrorPrefixes: Array.isArray(data.mirrorPrefixes) ? data.mirrorPrefixes : undefined,
           });
         }
       }

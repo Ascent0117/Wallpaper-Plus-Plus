@@ -99,6 +99,7 @@ const api = {
   checkForUpdates: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
   installUpdate: (): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('update:install'),
+  cancelUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('update:cancel'),
   onUpdateStatusChanged: (cb: (state: UpdateState) => void): (() => void) => {
     const listener = (_evt: Electron.IpcRendererEvent, state: UpdateState) => cb(state);
     ipcRenderer.on('update:statusChanged', listener);

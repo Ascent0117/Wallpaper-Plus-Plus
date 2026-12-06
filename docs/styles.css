@@ -2211,6 +2211,48 @@ img {
 }
 
 /* ==================== DOWNLOAD SECTION ==================== */
+.dl-route-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+  margin: 0 auto clamp(14px, 1.8vh, 20px);
+  border-radius: var(--radius-pill);
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.dl-route-pill {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 180ms var(--ease-apple), color 180ms var(--ease-apple),
+    box-shadow 180ms var(--ease-apple);
+}
+
+.dl-route-pill:hover {
+  color: var(--text-primary);
+}
+
+.dl-route-pill.is-active {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 3px 10px rgba(var(--accent-rgb), 0.3);
+}
+
 .download-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

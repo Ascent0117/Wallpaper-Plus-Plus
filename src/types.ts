@@ -176,6 +176,7 @@ export interface WppApi {
   getUpdateState: () => Promise<UpdateState>;
   checkForUpdates: () => Promise<UpdateState>;
   installUpdate: () => Promise<{ ok: boolean; error?: string }>;
+  cancelUpdate: () => Promise<UpdateState>;
   onUpdateStatusChanged: (cb: (state: UpdateState) => void) => () => void;
   applyMaterial: (payload: {
     mode: MaterialMode;

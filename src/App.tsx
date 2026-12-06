@@ -1116,6 +1116,9 @@ export const App: React.FC = () => {
               onInstallUpdate={() => {
                 void window.wpp?.installUpdate();
               }}
+              onCancelUpdate={() => {
+                void window.wpp?.cancelUpdate();
+              }}
               onOpenFeedback={() => setFeedbackOpen(true)}
               onPasscodeModeSelect={handlePasscodeModeSelect}
               onPasscodeChangeClick={() =>

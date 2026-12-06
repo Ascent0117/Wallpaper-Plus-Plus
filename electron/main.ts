@@ -1014,6 +1014,19 @@ function registerIpcHandlers(): void {
     if (!appUpdater) return { ok: false, error: 'Updater unavailable' };
     return appUpdater.downloadAndInstall({ manual: true });
   });
+  ipcMain.handle('update:cancel', () => {
+    if (!appUpdater) {
+      return {
+        status: 'idle',
+        currentVersion: app.getVersion(),
+        latestVersion: null,
+        releaseNotes: null,
+        progress: 0,
+        error: null,
+      };
+    }
+    return appUpdater.cancelDownload();
+  });
   ipcMain.handle('app:setViewingMedia', (_evt, viewing: boolean) => {
     appUpdater?.setViewingMedia(Boolean(viewing));
   });

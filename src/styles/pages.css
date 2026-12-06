@@ -2245,6 +2245,164 @@
   color: #ff453a;
 }
 
+.update-swap-btn {
+  position: relative;
+  min-width: 96px;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.update-swap-btn--error {
+  color: #ff453a;
+  border-color: rgba(255, 69, 58, 0.34);
+}
+
+.update-swap-btn--error:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.update-swap-default,
+.update-swap-hover {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: opacity 150ms var(--ease-apple), transform 180ms var(--ease-apple);
+}
+
+.update-swap-hover {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.update-swap-btn:hover .update-swap-default {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.update-swap-btn:hover .update-swap-hover {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Perimeter-ring + inner liquid fill single morphing progress/cancel pill button */
+.update-progress-pill {
+  position: relative;
+  height: var(--size-32);
+  min-width: 96px;
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--pill-track);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  overflow: hidden;
+  isolation: isolate;
+  transition: --dl-pct 240ms var(--ease-apple), transform 180ms var(--ease-spring),
+    background-color 180ms var(--ease-apple);
+}
+
+.update-progress-pill--cancelable {
+  cursor: pointer;
+}
+
+.update-progress-pill--cancelable:active {
+  transform: scale(0.95);
+}
+
+.update-progress-pill::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from 0deg,
+    var(--accent) calc(var(--dl-pct, 0) * 1%),
+    rgba(var(--accent-rgb), 0.16) 0
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.update-progress-pill--cancelable:hover::before {
+  background: conic-gradient(
+    from 0deg,
+    #ff453a calc(var(--dl-pct, 0) * 1%),
+    rgba(255, 69, 58, 0.24) 0
+  );
+}
+
+.update-progress-fill {
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.update-progress-fill-bar {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--accent-rgb), 0.14),
+    rgba(var(--accent-rgb), 0.28)
+  );
+  transition: width 240ms var(--ease-apple), background 180ms var(--ease-apple);
+}
+
+.update-progress-pill--cancelable:hover .update-progress-fill-bar {
+  background: linear-gradient(90deg, rgba(255, 69, 58, 0.14), rgba(255, 69, 58, 0.26));
+}
+
+.update-progress-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  letter-spacing: 0.01em;
+  transition: opacity 150ms var(--ease-apple), transform 180ms var(--ease-apple);
+}
+
+.update-progress-label--cancel {
+  position: absolute;
+  inset: 0;
+  color: #ff453a;
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.update-progress-pill--cancelable:hover .update-progress-label--pct {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.update-progress-pill--cancelable:hover .update-progress-label--cancel {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .feedback-modal {
   max-width: 520px;
 }

@@ -75,6 +75,7 @@ interface ThemePageProps {
   onAutoUpdateChange: (enabled: boolean) => void;
   onCheckUpdate: () => void;
   onInstallUpdate: () => void;
+  onCancelUpdate: () => void;
   onOpenFeedback: () => void;
   onPasscodeModeSelect: (next: 'off' | LockMode) => void;
   onPasscodeChangeClick: () => void;
@@ -115,6 +116,7 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   onAutoUpdateChange,
   onCheckUpdate,
   onInstallUpdate,
+  onCancelUpdate,
   onOpenFeedback,
   onPasscodeModeSelect,
   onPasscodeChangeClick,
@@ -387,39 +389,96 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                     </span>
                   </button>
                 ) : updateState.status === 'downloading' ? (
-                  <span className="update-status-text">
-                    {messages.updateDownloading} {updateState.progress}%
-                  </span>
+                  <button
+                    type="button"
+                    className="update-progress-pill update-progress-pill--cancelable"
+                    role="progressbar"
+                    aria-valuenow={updateState.progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`${updateState.progress}% — ${messages.cancel}`}
+                    onClick={onCancelUpdate}
+                    style={{ '--dl-pct': updateState.progress } as React.CSSProperties}
+                  >
+                    <span className="update-progress-fill" aria-hidden="true">
+                      <span
+                        className="update-progress-fill-bar"
+                        style={{ width: `${updateState.progress}%` }}
+                      />
+                    </span>
+                    <span className="update-progress-label update-progress-label--pct">
+                      {updateState.progress}%
+                    </span>
+                    <span className="update-progress-label update-progress-label--cancel">
+                      <X size={13} strokeWidth={2.4} />
+                      <span>{messages.cancel}</span>
+                    </span>
+                  </button>
                 ) : updateState.status === 'installing' ? (
-                  <span className="update-status-text">{messages.updateInstalling}</span>
+                  <div
+                    className="update-progress-pill"
+                    role="progressbar"
+                    aria-valuenow={100}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    style={{ '--dl-pct': 100 } as React.CSSProperties}
+                  >
+                    <span className="update-progress-fill" aria-hidden="true">
+                      <span className="update-progress-fill-bar" style={{ width: '100%' }} />
+                    </span>
+                    <span className="update-progress-label">{messages.updateInstalling}</span>
+                  </div>
+                ) : updateState.status === 'error' ? (
+                  <button
+                    type="button"
+                    className="pill-btn update-swap-btn update-swap-btn--error"
+                    onClick={updateState.latestVersion ? onInstallUpdate : onCheckUpdate}
+                    aria-label={messages.updateRetry}
+                  >
+                    <span className="update-swap-default">
+                      {updateState.latestVersion
+                        ? messages.updateDownloadFailed
+                        : messages.updateFailed}
+                    </span>
+                    <span className="update-swap-hover">
+                      <RefreshCw size={13} strokeWidth={2.2} />
+                      <span>{messages.updateRetry}</span>
+                    </span>
+                  </button>
+                ) : updateState.status === 'up-to-date' ? (
+                  <button
+                    type="button"
+                    className="pill-btn update-swap-btn"
+                    onClick={onCheckUpdate}
+                    aria-label={messages.checkUpdate}
+                  >
+                    <span className="update-swap-default">{messages.updateUpToDate}</span>
+                    <span className="update-swap-hover">
+                      <RefreshCw size={13} strokeWidth={2.2} />
+                      <span>{messages.checkUpdate}</span>
+                    </span>
+                  </button>
                 ) : (
-                  <>
-                    {updateState.status === 'checking' && (
-                      <span className="update-status-text">{messages.updateChecking}</span>
-                    )}
-                    {updateState.status === 'up-to-date' && (
-                      <span className="update-status-text">{messages.updateUpToDate}</span>
-                    )}
-                    {updateState.status === 'error' && (
-                      <span className="update-status-text update-status-text--error">
-                        {messages.updateFailed}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={onCheckUpdate}
-                      disabled={updateState.status === 'checking'}
-                      title={messages.checkUpdate}
-                      aria-label={messages.checkUpdate}
-                    >
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    onClick={onCheckUpdate}
+                    disabled={updateState.status === 'checking'}
+                    aria-label={messages.checkUpdate}
+                  >
+                    <span className="inline-label-icon">
                       <RefreshCw
-                        size={15}
+                        size={14}
                         strokeWidth={2}
                         className={updateState.status === 'checking' ? 'wpp-spin' : undefined}
                       />
-                    </button>
-                  </>
+                    </span>
+                    <span>
+                      {updateState.status === 'checking'
+                        ? messages.updateChecking
+                        : messages.checkUpdate}
+                    </span>
+                  </button>
                 )}
               </div>
             </div>

@@ -168,6 +168,8 @@ export interface Messages {
   updateDeferredToast: string;
   updateInstalling: string;
   updateFailed: string;
+  updateDownloadFailed: string;
+  updateRetry: string;
   feedback: string;
   feedbackOpen: string;
   feedbackBug: string;
@@ -382,6 +384,8 @@ const ZH: Messages = {
   updateDeferredToast: '新版本已下载，退出播放后自动更新',
   updateInstalling: '静默更新中…',
   updateFailed: '检查失败',
+  updateDownloadFailed: '更新失败',
+  updateRetry: '重试',
   feedback: '意见与反馈',
   feedbackOpen: '去反馈',
   feedbackBug: '问题反馈',
@@ -600,6 +604,8 @@ const EN: Messages = {
   updateDeferredToast: 'Update downloaded; will install after playback',
   updateInstalling: 'Updating silently…',
   updateFailed: 'Check failed',
+  updateDownloadFailed: 'Update failed',
+  updateRetry: 'Retry',
   feedback: 'Feedback & Suggestions',
   feedbackOpen: 'Send Feedback',
   feedbackBug: 'Bug Report',

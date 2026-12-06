@@ -1,13 +1,20 @@
 {
-  "version": "1.2.2",
+  "version": "1.2.3",
   "releaseDate": "2026-12-06",
-  "releaseNotes": "恢复真正玻璃透底与硬件高斯模糊并消除截图顶部灰栏及前后台变色；优化浅色纯透明底与控件可读性；新增全屏适用的双击 ESC 零冲突关闭窗口及引导介绍；修复已隐藏项目圆角与筛选图标外观。",
-  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.2/Wallpaper++-1.2.2-Setup.exe",
-  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.2/Wallpaper++-1.2.2-Portable.exe",
-  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.2",
+  "releaseNotes": "重构自动更新下载引擎（64KB 实测吞吐竞速 + 9 秒断流自动切线 + 中途切代理重载 + PE/SHA-256 双校验）；检查/更新/环绕进度/取消/重试全部融合进单个智能胶囊按钮；官网同步支持智能优选国内加速下载。",
+  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.3/Wallpaper++-1.2.3-Setup.exe",
+  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.3/Wallpaper++-1.2.3-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.3",
+  "sha256": {
+    "setup": "a1e25bae73d628c0bb3cbbe38187aa017c6fc2d4462ca706d094cf9df3d07ec3",
+    "portable": "6ebca1eb81d6eeecb4490cf0a1e0dff741da7939c78604cd8f13ca7e98a85f87"
+  },
   "mirrorPrefixes": [
-    "https://ghfast.top/",
+    "https://hk.gh-proxy.com/",
+    "https://edgeone.gh-proxy.org/",
+    "https://cdn.gh-proxy.org/",
+    "https://gh-proxy.org/",
     "https://gh-proxy.com/",
-    "https://hk.gh-proxy.com/"
+    "https://gh.catmak.name/"
   ]
 }
