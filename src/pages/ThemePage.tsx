@@ -4,6 +4,7 @@ import {
   Check,
   Command,
   Download,
+  EyeOff,
   FolderOpen,
   FolderPlus,
   Keyboard,
@@ -59,8 +60,10 @@ interface ThemePageProps {
   lockStatus: LockStatus;
   desktopVisibility: DesktopVisibilityState;
   workshopCount: number;
+  hiddenCount: number;
   updateState: UpdateState;
   messages: Messages;
+  onOpenHiddenManager: () => void;
   onAppearanceChange: (mode: AppearanceMode, origin?: { x: number; y: number }) => void;
   onPresetChange: (presetId: PresetId, origin?: { x: number; y: number }) => void;
   onMaterialModeChange: (mode: MaterialMode) => void;
@@ -95,8 +98,10 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   lockStatus,
   desktopVisibility,
   workshopCount,
+  hiddenCount,
   updateState,
   messages,
+  onOpenHiddenManager,
   onAppearanceChange,
   onPresetChange,
   onMaterialModeChange,
@@ -263,6 +268,22 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                   { value: 'adult', label: messages.filterAdult },
                 ]}
               />
+            </div>
+
+            <div className="setting-row setting-row--spaced">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <EyeOff size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.hiddenItems}</span>
+                {hiddenCount > 0 && (
+                  <span className="update-version-badge">{hiddenCount}</span>
+                )}
+              </span>
+
+              <button type="button" className="pill-btn" onClick={onOpenHiddenManager}>
+                <span>{messages.manageHidden}</span>
+              </button>
             </div>
           </div>
         </section>

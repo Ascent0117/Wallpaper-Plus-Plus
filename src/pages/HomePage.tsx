@@ -3,6 +3,7 @@ import {
   Check,
   Download,
   ExternalLink,
+  EyeOff,
   Film,
   FolderOpen,
   FolderPlus,
@@ -27,6 +28,8 @@ interface HomePageProps {
   selectedIds: Set<string>;
   onSelectionChange: (nextIds: Set<string>, active: boolean) => void;
   onExportSelected: () => void;
+  onHideSelected: () => void;
+  onHideItem: (item: MediaItem) => void;
   onClearSearch: () => void;
   onShowAllFilter: () => void;
   onSelect: (item: MediaItem) => void;
@@ -237,6 +240,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   selectedIds,
   onSelectionChange,
   onExportSelected,
+  onHideSelected,
+  onHideItem,
   onClearSearch,
   onShowAllFilter,
   onSelect,
@@ -271,17 +276,25 @@ export const HomePage: React.FC<HomePageProps> = ({
   const marqueeRef = useRef<{
     active: boolean;
     started: boolean;
-    startX: number;
-    startY: number;
+    scrollEl: HTMLElement | null;
+    startContentX: number;
+    startContentY: number;
+    currentClientX: number;
+    currentClientY: number;
     additive: boolean;
     baseSelected: Set<string>;
+    autoScrollRaf: number | null;
   }>({
     active: false,
     started: false,
-    startX: 0,
-    startY: 0,
+    scrollEl: null,
+    startContentX: 0,
+    startContentY: 0,
+    currentClientX: 0,
+    currentClientY: 0,
     additive: false,
     baseSelected: new Set(),
+    autoScrollRaf: null,
   });
 
   const selectedIdsRef = useRef(selectedIds);
@@ -331,29 +344,44 @@ export const HomePage: React.FC<HomePageProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onSelectionChange]);
 
-  // Marquee drag box pointer listeners
+  // Marquee drag box: scroll-anchored start, auto-scroll outside edges, >=35% card overlap threshold
   useEffect(() => {
-    const onPointerMove = (e: PointerEvent) => {
+    const MARQUEE_OVERLAP_THRESHOLD = 0.35;
+    const EDGE_SCROLL_ZONE_PX = 28;
+
+    const updateMarquee = () => {
       const m = marqueeRef.current;
-      if (!m.active) return;
+      if (!m.active || !m.started) return;
 
-      const dx = e.clientX - m.startX;
-      const dy = e.clientY - m.startY;
-      if (!m.started && Math.hypot(dx, dy) < 7) return;
+      const scrollEl = m.scrollEl;
+      const scrollRect = scrollEl
+        ? scrollEl.getBoundingClientRect()
+        : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
 
-      if (!m.started) {
-        m.started = true;
-        suppressNextClickRef.current = true;
-      }
+      const anchorClientX = scrollEl
+        ? m.startContentX - scrollEl.scrollLeft + scrollRect.left
+        : m.startContentX;
+      const anchorClientY = scrollEl
+        ? m.startContentY - scrollEl.scrollTop + scrollRect.top
+        : m.startContentY;
 
-      const left = Math.min(m.startX, e.clientX);
-      const top = Math.min(m.startY, e.clientY);
-      const width = Math.abs(dx);
-      const height = Math.abs(dy);
-      setMarqueeRect({ left, top, width, height });
+      const left = Math.min(anchorClientX, m.currentClientX);
+      const top = Math.min(anchorClientY, m.currentClientY);
+      const right = Math.max(anchorClientX, m.currentClientX);
+      const bottom = Math.max(anchorClientY, m.currentClientY);
 
-      const right = left + width;
-      const bottom = top + height;
+      // Clamp visual marquee rectangle inside scroll viewport so it never overlaps the TitleBar
+      const visLeft = Math.max(scrollRect.left, left);
+      const visTop = Math.max(scrollRect.top, top);
+      const visRight = Math.min(scrollRect.right, right);
+      const visBottom = Math.min(scrollRect.bottom, bottom);
+      setMarqueeRect({
+        left: visLeft,
+        top: visTop,
+        width: Math.max(0, visRight - visLeft),
+        height: Math.max(0, visBottom - visTop),
+      });
+
       const container = pageRef.current;
       if (!container) return;
 
@@ -361,9 +389,12 @@ export const HomePage: React.FC<HomePageProps> = ({
       const cards = container.querySelectorAll<HTMLElement>('[data-card-id]');
       cards.forEach((el) => {
         const r = el.getBoundingClientRect();
-        const intersects = !(r.right < left || r.left > right || r.bottom < top || r.top > bottom);
+        const interW = Math.max(0, Math.min(r.right, right) - Math.max(r.left, left));
+        const interH = Math.max(0, Math.min(r.bottom, bottom) - Math.max(r.top, top));
+        const cardArea = r.width * r.height;
+        const overlapRatio = cardArea > 0 ? (interW * interH) / cardArea : 0;
         const id = el.dataset.cardId;
-        if (!id || !intersects) return;
+        if (!id || overlapRatio < MARQUEE_OVERLAP_THRESHOLD) return;
         if (m.additive && m.baseSelected.has(id)) {
           next.delete(id);
         } else {
@@ -374,12 +405,89 @@ export const HomePage: React.FC<HomePageProps> = ({
       onSelectionChange(next, true);
     };
 
+    const stopAutoScroll = () => {
+      const m = marqueeRef.current;
+      if (m.autoScrollRaf !== null) {
+        window.cancelAnimationFrame(m.autoScrollRaf);
+        m.autoScrollRaf = null;
+      }
+    };
+
+    const runAutoScroll = () => {
+      const m = marqueeRef.current;
+      if (!m.active || !m.started || !m.scrollEl) {
+        m.autoScrollRaf = null;
+        return;
+      }
+      const sr = m.scrollEl.getBoundingClientRect();
+      let delta = 0;
+      if (m.currentClientY < sr.top + EDGE_SCROLL_ZONE_PX) {
+        const dist = sr.top + EDGE_SCROLL_ZONE_PX - m.currentClientY;
+        delta = -Math.min(22, Math.max(3, Math.round(dist * 0.24)));
+      } else if (m.currentClientY > sr.bottom - EDGE_SCROLL_ZONE_PX) {
+        const dist = m.currentClientY - (sr.bottom - EDGE_SCROLL_ZONE_PX);
+        delta = Math.min(22, Math.max(3, Math.round(dist * 0.24)));
+      }
+      if (delta !== 0) {
+        const prev = m.scrollEl.scrollTop;
+        m.scrollEl.scrollTop = prev + delta;
+        if (m.scrollEl.scrollTop !== prev) {
+          updateMarquee();
+        }
+        m.autoScrollRaf = window.requestAnimationFrame(runAutoScroll);
+      } else {
+        m.autoScrollRaf = null;
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const m = marqueeRef.current;
+      if (!m.active) return;
+
+      m.currentClientX = e.clientX;
+      m.currentClientY = e.clientY;
+
+      if (!m.started) {
+        const sr = m.scrollEl
+          ? m.scrollEl.getBoundingClientRect()
+          : { left: 0, top: 0 };
+        const anchorX = m.scrollEl
+          ? m.startContentX - m.scrollEl.scrollLeft + sr.left
+          : m.startContentX;
+        const anchorY = m.scrollEl
+          ? m.startContentY - m.scrollEl.scrollTop + sr.top
+          : m.startContentY;
+        if (Math.hypot(e.clientX - anchorX, e.clientY - anchorY) < 7) return;
+        m.started = true;
+        suppressNextClickRef.current = true;
+      }
+
+      updateMarquee();
+      if (m.autoScrollRaf === null && m.scrollEl) {
+        const sr = m.scrollEl.getBoundingClientRect();
+        if (
+          m.currentClientY < sr.top + EDGE_SCROLL_ZONE_PX ||
+          m.currentClientY > sr.bottom - EDGE_SCROLL_ZONE_PX
+        ) {
+          m.autoScrollRaf = window.requestAnimationFrame(runAutoScroll);
+        }
+      }
+    };
+
+    const onScroll = () => {
+      if (marqueeRef.current.active && marqueeRef.current.started) {
+        updateMarquee();
+      }
+    };
+
     const onPointerUp = () => {
       const m = marqueeRef.current;
       if (!m.active) return;
       const wasDragging = m.started;
+      stopAutoScroll();
       m.active = false;
       m.started = false;
+      m.scrollEl = null;
       setMarqueeRect(null);
       if (wasDragging) {
         window.setTimeout(() => {
@@ -391,10 +499,13 @@ export const HomePage: React.FC<HomePageProps> = ({
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
+      stopAutoScroll();
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [onSelectionChange]);
 
@@ -407,13 +518,20 @@ export const HomePage: React.FC<HomePageProps> = ({
     const onCard = Boolean(target.closest('[data-card-id]'));
     if (!selectionMode && onCard) return;
 
+    const scrollEl = (pageRef.current?.closest('.scroll-area') as HTMLElement | null) ?? null;
+    const sr = scrollEl ? scrollEl.getBoundingClientRect() : { left: 0, top: 0 };
+
     marqueeRef.current = {
       active: true,
       started: false,
-      startX: e.clientX,
-      startY: e.clientY,
+      scrollEl,
+      startContentX: scrollEl ? e.clientX - sr.left + scrollEl.scrollLeft : e.clientX,
+      startContentY: scrollEl ? e.clientY - sr.top + scrollEl.scrollTop : e.clientY,
+      currentClientX: e.clientX,
+      currentClientY: e.clientY,
       additive: e.ctrlKey || e.metaKey,
       baseSelected: new Set(selectedIdsRef.current),
+      autoScrollRaf: null,
     };
   };
 
@@ -587,6 +705,17 @@ export const HomePage: React.FC<HomePageProps> = ({
           </span>
           <button
             type="button"
+            className="pill-btn"
+            disabled={selectedIds.size === 0}
+            onClick={onHideSelected}
+          >
+            <span className="inline-label-icon">
+              <EyeOff size={14} strokeWidth={2} />
+            </span>
+            <span>{messages.hideSelected}</span>
+          </button>
+          <button
+            type="button"
             className="pill-btn pill-btn--accent"
             disabled={selectedIds.size === 0}
             onClick={onExportSelected}
@@ -687,6 +816,21 @@ export const HomePage: React.FC<HomePageProps> = ({
           >
             <FolderOpen size={14} strokeWidth={2} />
             <span>{messages.openInExplorer}</span>
+          </button>
+
+          <div className="popover-divider" />
+
+          <button
+            type="button"
+            className="popover-item"
+            onClick={() => {
+              const target = contextMenu.item;
+              setContextMenu(null);
+              onHideItem(target);
+            }}
+          >
+            <EyeOff size={14} strokeWidth={2} />
+            <span>{messages.hideItem}</span>
           </button>
         </div>
       )}

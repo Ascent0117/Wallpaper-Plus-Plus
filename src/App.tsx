@@ -5,6 +5,7 @@ import { LockScreen } from './components/LockScreen';
 import { OnboardingView } from './components/OnboardingView';
 import { PasscodeModal, PasscodeModalPurpose } from './components/PasscodeModal';
 import { MediaDetailsModal } from './components/MediaDetailsModal';
+import { HiddenItemsModal } from './components/HiddenItemsModal';
 import { FeedbackDraft, FeedbackModal } from './components/FeedbackModal';
 import { HomePage } from './pages/HomePage';
 import { PlayerPage } from './pages/PlayerPage';
@@ -53,6 +54,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   sortBy: 'recent',
   sortOrder: 'asc',
   recentViews: {},
+  hiddenIds: [],
   desktopControl: {
     triggerDesktopDblClick: true,
     triggerCtrlDblTap: true,
@@ -84,6 +86,7 @@ export const App: React.FC = () => {
   const [detailsItem, setDetailsItem] = useState<MediaItem | null>(null);
   const [detailsData, setDetailsData] = useState<MediaDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
+  const [hiddenModalOpen, setHiddenModalOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackDraft, setFeedbackDraft] = useState<FeedbackDraft>({
     kind: 'bug',
@@ -264,6 +267,7 @@ export const App: React.FC = () => {
         ...DEFAULT_SETTINGS,
         ...savedSettings,
         recentViews: savedSettings?.recentViews || {},
+        hiddenIds: Array.isArray(savedSettings?.hiddenIds) ? savedSettings.hiddenIds : [],
         desktopControl: {
           ...DEFAULT_SETTINGS.desktopControl,
           ...(savedSettings?.desktopControl || {}),
@@ -516,10 +520,85 @@ export const App: React.FC = () => {
     window.wpp?.recordMediaView(item.id);
   }, []);
 
+  const hiddenSet = useMemo(() => new Set(settings.hiddenIds || []), [settings.hiddenIds]);
+  const hiddenItems: MediaItem[] = useMemo(() => {
+    if (hiddenSet.size === 0) return [];
+    const all = [...scanResult.videos, ...scanResult.images];
+    return all.filter((item) => hiddenSet.has(item.id));
+  }, [scanResult.videos, scanResult.images, hiddenSet]);
+
+  const handleHideItems = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const nextSet = new Set(settingsRef.current.hiddenIds || []);
+      for (const id of ids) nextSet.add(id);
+      const nextHidden = Array.from(nextSet);
+      updateSettings({ hiddenIds: nextHidden });
+
+      if (selectionMode) {
+        setSelectionMode(false);
+        setSelectedIds(new Set());
+      }
+
+      if (detailsItem && ids.includes(detailsItem.id)) {
+        setDetailsItem(null);
+        setDetailsData(null);
+      }
+
+      if (route === 'player') {
+        const remaining = (playerQueue.length > 0 ? playerQueue : scanResult.videos).filter(
+          (i) => !nextSet.has(i.id)
+        );
+        if (remaining.length === 0) {
+          setRoute('home');
+          setPlayerQueue([]);
+        } else {
+          setPlayerQueue(remaining);
+          setPlayerIndex((prev) => Math.min(prev, remaining.length - 1));
+        }
+      }
+
+      const suffix = messages.selectedSuffix ? ` ${messages.selectedSuffix}` : '';
+      showToast(
+        ids.length > 1
+          ? `${messages.hiddenToastPrefix} ${ids.length}${suffix}`
+          : messages.hiddenToastPrefix
+      );
+    },
+    [
+      updateSettings,
+      selectionMode,
+      detailsItem,
+      route,
+      playerQueue,
+      scanResult.videos,
+      messages.hiddenToastPrefix,
+      messages.selectedSuffix,
+      showToast,
+    ]
+  );
+
+  const handleUnhideItem = useCallback(
+    (id: string) => {
+      const nextHidden = (settingsRef.current.hiddenIds || []).filter((x) => x !== id);
+      updateSettings({ hiddenIds: nextHidden });
+    },
+    [updateSettings]
+  );
+
+  const handleUnhideAll = useCallback(() => {
+    updateSettings({ hiddenIds: [] });
+    showToast(messages.restoredAllToast);
+  }, [updateSettings, showToast, messages.restoredAllToast]);
+
   const rawTabItems = activeTab === 'video' ? scanResult.videos : scanResult.images;
+  const visibleRawTabItems = useMemo(
+    () => rawTabItems.filter((item) => !hiddenSet.has(item.id)),
+    [rawTabItems, hiddenSet]
+  );
   const activeItems: MediaItem[] = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const filtered = rawTabItems.filter((item) => {
+    const filtered = visibleRawTabItems.filter((item) => {
       if (!matchesContentFilter(item, settings.contentFilter)) return false;
       if (q && !item.title.toLowerCase().includes(q)) return false;
       return true;
@@ -560,7 +639,7 @@ export const App: React.FC = () => {
     });
   }, [
     locale,
-    rawTabItems,
+    visibleRawTabItems,
     searchQuery,
     settings.contentFilter,
     settings.recentViews,
@@ -680,9 +759,6 @@ export const App: React.FC = () => {
       }`}
     >
       <div className="app-ambient" aria-hidden="true" />
-      <div className="drag-edge drag-edge--left" aria-hidden="true" />
-      <div className="drag-edge drag-edge--right" aria-hidden="true" />
-      <div className="drag-edge drag-edge--bottom" aria-hidden="true" />
 
       <TitleBar
         route={route}
@@ -787,12 +863,14 @@ export const App: React.FC = () => {
             <HomePage
               activeTab={activeTab}
               items={activeItems}
-              totalInTab={rawTabItems.length}
+              totalInTab={visibleRawTabItems.length}
               searchQuery={searchQuery}
               selectionMode={selectionMode}
               selectedIds={selectedIds}
               onSelectionChange={handleSelectionChange}
               onExportSelected={handleExportSelected}
+              onHideSelected={() => handleHideItems(Array.from(selectedIds))}
+              onHideItem={(item) => handleHideItems([item.id])}
               onClearSearch={() => setSearchQuery('')}
               onShowAllFilter={() => updateSettings({ contentFilter: 'all' })}
               onSelect={(item) => {
@@ -822,8 +900,10 @@ export const App: React.FC = () => {
               lockStatus={lockStatus}
               desktopVisibility={desktopVisibility}
               workshopCount={workshopCount}
+              hiddenCount={hiddenItems.length}
               updateState={updateState}
               messages={messages}
+              onOpenHiddenManager={() => setHiddenModalOpen(true)}
               onAppearanceChange={handleAppearanceChange}
               onPresetChange={handlePresetChange}
               onMaterialModeChange={handleMaterialModeChange}
@@ -888,10 +968,21 @@ export const App: React.FC = () => {
           onOpenExplorer={() => handleOpenExplorer(detailsItem)}
           onOpenSteam={() => handleOpenSteam(detailsItem)}
           onApplyWallpaperEngine={() => handleApplyWallpaperEngine(detailsItem)}
+          onHide={() => handleHideItems([detailsItem.id])}
           onClose={() => {
             setDetailsItem(null);
             setDetailsData(null);
           }}
+        />
+      )}
+
+      {!isLocked && hiddenModalOpen && (
+        <HiddenItemsModal
+          items={hiddenItems}
+          messages={messages}
+          onRestore={handleUnhideItem}
+          onRestoreAll={handleUnhideAll}
+          onClose={() => setHiddenModalOpen(false)}
         />
       )}
 

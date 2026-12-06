@@ -1,8 +1,8 @@
 {
-  "version": "1.1.2",
-  "releaseDate": "2026-12-04",
-  "releaseNotes": "修复安装版静默更新覆盖与重启、消除临时目录重复下载，观影期间暂缓退出不打断观看。",
-  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.2/Wallpaper++-1.1.2-Setup.exe",
-  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.1.2/Wallpaper++-1.1.2-Portable.exe",
-  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.1.2"
+  "version": "1.2.0",
+  "releaseDate": "2026-12-06",
+  "releaseNotes": "新增隐藏与找回媒体功能；修复透明模式顶部灰色横条、最大化拖动还原与贴靠；升级主页框选体验与播放器快捷键/热区/1秒无操作同步隐藏。",
+  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.0/Wallpaper++-1.2.0-Setup.exe",
+  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.0/Wallpaper++-1.2.0-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.0"
 }

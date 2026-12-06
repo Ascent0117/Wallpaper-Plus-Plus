@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   sortBy: 'recent',
   sortOrder: 'asc',
   recentViews: {},
+  hiddenIds: [],
   desktopControl: {
     triggerDesktopDblClick: true,
     triggerCtrlDblTap: true,
@@ -46,6 +47,7 @@ export function loadSettings(): AppSettings {
       customFolders: Array.isArray(parsed?.customFolders) ? parsed.customFolders : [],
       recentViews:
         parsed?.recentViews && typeof parsed.recentViews === 'object' ? parsed.recentViews : {},
+      hiddenIds: Array.isArray(parsed?.hiddenIds) ? parsed.hiddenIds : [],
       desktopControl: {
         ...DEFAULT_SETTINGS.desktopControl,
         ...(parsed?.desktopControl || {}),

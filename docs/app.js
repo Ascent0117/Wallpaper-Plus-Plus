@@ -890,20 +890,13 @@
       return RATES[rateIdx] === 2 ? 3 : 2;
     }
 
-    function showStatus(text, isHold = false) {
+    function showStatus(text) {
       if (!statusPill || !statusText) return;
       clearTimeout(hudTimer);
       statusText.textContent = text;
-      if (statusDot) statusDot.style.display = isHold ? 'inline-block' : 'none';
+      if (statusDot) statusDot.style.display = 'none';
       statusPill.classList.add('is-visible');
-      if (!isHold) {
-        hudTimer = setTimeout(() => statusPill.classList.remove('is-visible'), 1100);
-      }
-    }
-
-    function hideStatus() {
-      clearTimeout(hudTimer);
-      statusPill?.classList.remove('is-visible');
+      hudTimer = setTimeout(() => statusPill.classList.remove('is-visible'), 1100);
     }
 
     function togglePlay() {
@@ -912,7 +905,7 @@
       if (iconPlay) iconPlay.style.display = playing ? 'none' : 'block';
     }
 
-    // Long-press on video canvas itself -> 2x/3x with top status capsule + dot; quick click -> play/pause
+    // Long-press on video canvas itself -> 2x/3x without top status capsule; quick click -> play/pause
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       canvasHoldTriggered = false;
@@ -920,7 +913,6 @@
       canvasPressTimer = setTimeout(() => {
         canvasHoldTriggered = true;
         canvasHoldSpeed = getCanvasHoldSpeed();
-        showStatus(`${canvasHoldSpeed}x`, true);
       }, 180);
     });
 
@@ -929,7 +921,6 @@
       if (canvasHoldTriggered) {
         canvasHoldTriggered = false;
         canvasHoldSpeed = 0;
-        hideStatus();
       } else if (isClickRelease) {
         togglePlay();
       }
@@ -947,7 +938,7 @@
       const r = RATES[rateIdx];
       rateBtn.textContent = `${r}x`;
       rateBtn.classList.toggle('is-modified', r !== 1);
-      showStatus(`${r}x`, false);
+      showStatus(`${r}x`);
     });
 
     // Hold FF / RW buttons -> 5x / -5x WITHOUT showing top status capsule
@@ -1785,7 +1776,7 @@
     'pil.p4t': 'Purely Local',
     'pil.p4d': 'No .pkg unpacking, zero telemetry or tracking, MIT open source.',
     'dl.title': 'Download Wallpaper++',
-    'dl.desc': 'Latest v1.1.2 · Free & open source for Windows 10 / 11 (64-bit).',
+    'dl.desc': 'Latest v1.2.0 · Free & open source for Windows 10 / 11 (64-bit).',
     'dl.setupTitle': 'Installer',
     'dl.recommended': 'Recommended',
     'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',

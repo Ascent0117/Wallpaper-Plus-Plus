@@ -332,36 +332,3 @@ button {
   background: var(--border-subtle);
   margin: 0 var(--space-4);
 }
-
-/* Empty window-frame border drag strips (inset 6px from edges to preserve OS resize handles) */
-.drag-edge {
-  position: absolute;
-  z-index: 18;
-  -webkit-app-region: drag;
-}
-
-.drag-edge--left {
-  top: var(--titlebar-height);
-  bottom: 18px;
-  left: 6px;
-  width: 16px;
-}
-
-.drag-edge--right {
-  top: var(--titlebar-height);
-  bottom: 18px;
-  right: 10px;
-  width: 14px;
-}
-
-.drag-edge--bottom {
-  left: 18px;
-  right: 18px;
-  bottom: 6px;
-  height: 16px;
-}
-
-.app-shell.is-maximized .drag-edge,
-.app-shell.is-player-route .drag-edge {
-  display: none;
-}

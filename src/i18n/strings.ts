@@ -106,6 +106,15 @@ export interface Messages {
   selectedSuffix: string;
   exportSelected: string;
   exportedPrefix: string;
+  hideItem: string;
+  hideSelected: string;
+  hiddenToastPrefix: string;
+  hiddenItems: string;
+  manageHidden: string;
+  hiddenEmpty: string;
+  restoreItem: string;
+  restoreAll: string;
+  restoredAllToast: string;
   details: string;
   saveAs: string;
   savedSuccess: string;
@@ -248,6 +257,15 @@ const ZH: Messages = {
   selectedSuffix: '项',
   exportSelected: '批量导出',
   exportedPrefix: '已导出',
+  hideItem: '隐藏',
+  hideSelected: '批量隐藏',
+  hiddenToastPrefix: '已隐藏',
+  hiddenItems: '已隐藏项目',
+  manageHidden: '管理',
+  hiddenEmpty: '暂无已隐藏的视频或预览图',
+  restoreItem: '恢复',
+  restoreAll: '全部恢复',
+  restoredAllToast: '已恢复全部隐藏项',
   details: '详情',
   saveAs: '另存为',
   savedSuccess: '已保存',
@@ -426,6 +444,15 @@ const EN: Messages = {
   selectedSuffix: '',
   exportSelected: 'Export',
   exportedPrefix: 'Exported',
+  hideItem: 'Hide',
+  hideSelected: 'Hide',
+  hiddenToastPrefix: 'Hidden',
+  hiddenItems: 'Hidden Items',
+  manageHidden: 'Manage',
+  hiddenEmpty: 'No hidden videos or previews',
+  restoreItem: 'Restore',
+  restoreAll: 'Restore All',
+  restoredAllToast: 'Restored all hidden items',
   details: 'Details',
   saveAs: 'Save As',
   savedSuccess: 'Saved',

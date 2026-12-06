@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Download, ExternalLink, FolderOpen, MonitorPlay, X } from 'lucide-react';
+import { Download, ExternalLink, EyeOff, FolderOpen, MonitorPlay, X } from 'lucide-react';
 import { Messages } from '../i18n/strings';
 import { MediaDetails, MediaItem } from '../types';
 
@@ -12,6 +12,7 @@ interface MediaDetailsModalProps {
   onOpenExplorer: () => void;
   onOpenSteam: () => void;
   onApplyWallpaperEngine: () => void;
+  onHide?: () => void;
   onClose: () => void;
 }
 
@@ -24,6 +25,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   onOpenExplorer,
   onOpenSteam,
   onApplyWallpaperEngine,
+  onHide,
   onClose,
 }) => {
   useEffect(() => {
@@ -110,6 +112,15 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
         </div>
 
         <div className="details-modal-footer">
+          {onHide && (
+            <button type="button" className="pill-btn" onClick={onHide}>
+              <span className="inline-label-icon">
+                <EyeOff size={14} strokeWidth={2} />
+              </span>
+              <span>{messages.hideItem}</span>
+            </button>
+          )}
+
           <button type="button" className="pill-btn" onClick={onSaveAs}>
             <span className="inline-label-icon">
               <Download size={14} strokeWidth={2} />

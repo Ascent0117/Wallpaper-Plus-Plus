@@ -126,6 +126,7 @@ export interface AppSettings {
   sortBy: SortBy;
   sortOrder: SortOrder;
   recentViews: Record<string, number>;
+  hiddenIds: string[];
   desktopControl: DesktopControlConfig;
   lock?: StoredLockConfig;
 }

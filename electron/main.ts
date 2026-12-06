@@ -338,6 +338,7 @@ function createWindow(showOnReady = true): void {
     minHeight: 520,
     frame: false,
     transparent: true,
+    thickFrame: true,
     hasShadow: false,
     roundedCorners: true,
     autoHideMenuBar: true,
@@ -382,16 +383,31 @@ function createWindow(showOnReady = true): void {
     isWindowRevealed = false;
   });
 
+  const reapplyWindowChromeAndMaterial = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const cur = loadSettings();
+    const dark = resolveIsDark(cur.appearanceMode);
+    initWindowChrome(mainWindow, dark);
+    applyWindowMaterial(mainWindow, cur.materialMode, cur.materialLevel, dark);
+    syncWin10RoundedCorners(mainWindow);
+  };
+
   mainWindow.on('maximize', () => {
-    if (mainWindow) syncWin10RoundedCorners(mainWindow);
+    reapplyWindowChromeAndMaterial();
     mainWindow?.webContents.send('window:maximizeChanged', true);
   });
   mainWindow.on('unmaximize', () => {
-    if (!mainWindow) return;
-    const cur = loadSettings();
-    initWindowChrome(mainWindow, resolveIsDark(cur.appearanceMode));
-    syncWin10RoundedCorners(mainWindow);
-    mainWindow.webContents.send('window:maximizeChanged', false);
+    reapplyWindowChromeAndMaterial();
+    mainWindow?.webContents.send('window:maximizeChanged', false);
+  });
+  mainWindow.on('restore', () => {
+    reapplyWindowChromeAndMaterial();
+    setTimeout(reapplyWindowChromeAndMaterial, 40);
+  });
+  mainWindow.on('show', () => {
+    if (isWindowRevealed) {
+      reapplyWindowChromeAndMaterial();
+    }
   });
   mainWindow.on('resize', () => {
     if (mainWindow && isWindowRevealed) {
@@ -400,6 +416,7 @@ function createWindow(showOnReady = true): void {
   });
   mainWindow.on('focus', () => {
     if (!mainWindow || !isWindowRevealed) return;
+    reapplyWindowChromeAndMaterial();
     desktopBridge.requestSync();
   });
 

@@ -12,10 +12,11 @@ function isWindows11OrLater(): boolean {
 // Windows DWM & Composition Attribute constants
 const WCA_ACCENT_POLICY = 19;
 const ACCENT_DISABLED = 0;
+const ACCENT_ENABLE_TRANSPARENTGRADIENT = 2;
 const ACCENT_ENABLE_BLURBEHIND = 3;
 const ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
-// AccentFlags = 2 activates Acrylic's real hardware Gaussian blur & luminosity composite (no border)
-const ACCENT_FLAG_ACRYLIC_LUMINOSITY = 2;
+// AccentFlags = 2 activates Acrylic/TransparentGradient luminosity composite (no border)
+const ACCENT_FLAG_DRAW_ALL_BORDERS = 2;
 
 const DWMWA_NCRENDERING_POLICY = 2;
 const DWMNCRP_DISABLED = 1;
@@ -23,17 +24,20 @@ const DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 const DWMWA_WINDOW_CORNER_PREFERENCE = 33;
 const DWMWA_BORDER_COLOR = 34;
 const DWMWA_CAPTION_COLOR = 35;
-const DWMWA_SYSTEMBACKDROP_TYPE = 38;
 
+const DWMWCP_DONOTROUND = 1;
 const DWMWCP_ROUND = 2;
 const DWMWA_COLOR_NONE = 0xfffffffe;
-const DWMSBT_NONE = 1;
 
-// Win32 GWL_STYLE & SetWindowPos constants to strip native titlebar & Win10 protruding border
+// Win32 GWL_STYLE & SetWindowPos constants
 const GWL_STYLE = -16;
 const WS_CAPTION = 0x00c00000;
 const WS_BORDER = 0x00800000;
 const WS_DLGFRAME = 0x00400000;
+const WS_THICKFRAME = 0x00040000;
+const WS_MINIMIZEBOX = 0x00020000;
+const WS_MAXIMIZEBOX = 0x00010000;
+const WS_SYSMENU = 0x00080000;
 const SWP_NOSIZE = 0x0001;
 const SWP_NOMOVE = 0x0002;
 const SWP_NOZORDER = 0x0004;
@@ -147,19 +151,39 @@ function loadWin32Apis(): Win32Apis | null {
       },
       stripNativeCaption: (hwnd, isWin10) => {
         const style = Number(rawGetWindowLong(hwnd, GWL_STYLE));
-        const mask = isWin10 ? WS_CAPTION | WS_BORDER | WS_DLGFRAME : WS_CAPTION;
-        if ((style & mask) !== 0) {
-          const nextStyle = style & ~mask;
-          rawSetWindowLong(hwnd, GWL_STYLE, nextStyle);
-          rawSetWindowPos(
-            hwnd,
-            0,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
-          );
+        if (isWin10) {
+          const mask = WS_CAPTION | WS_BORDER | WS_DLGFRAME;
+          const wanted = WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
+          const nextStyle = (style & ~mask) | wanted;
+          if (nextStyle !== style) {
+            rawSetWindowLong(hwnd, GWL_STYLE, nextStyle);
+            rawSetWindowPos(
+              hwnd,
+              0,
+              0,
+              0,
+              0,
+              0,
+              SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+            );
+          }
+        } else {
+          // On Windows 11, preserve WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX
+          // so native Aero Snap (drag-to-edge & Win+Arrow) and drag-to-unmaximize work reliably.
+          const wanted = WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
+          const nextStyle = style | wanted;
+          if (nextStyle !== style) {
+            rawSetWindowLong(hwnd, GWL_STYLE, nextStyle);
+            rawSetWindowPos(
+              hwnd,
+              0,
+              0,
+              0,
+              0,
+              0,
+              SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+            );
+          }
         }
       },
       setWin10RoundRegion: (hwnd, fallbackW, fallbackH, radiusPx) => {
@@ -255,7 +279,8 @@ export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
     const win11 = isWindows11OrLater();
     apis.stripNativeCaption(hwnd, !win11);
     if (win11) {
-      setDwmUInt32(apis, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
+      const corner = win.isMaximized() || win.isFullScreen() ? DWMWCP_DONOTROUND : DWMWCP_ROUND;
+      setDwmUInt32(apis, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, corner);
       setDwmUInt32(apis, hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
       setDwmUInt32(apis, hwnd, DWMWA_CAPTION_COLOR, DWMWA_COLOR_NONE);
     } else {
@@ -281,16 +306,17 @@ export function applyWindowMaterial(
 
   try {
     const hwnd = getHwnd(win);
+    const win11 = isWindows11OrLater();
 
-    if (isWindows11OrLater()) {
+    if (win11) {
+      const corner = win.isMaximized() || win.isFullScreen() ? DWMWCP_DONOTROUND : DWMWCP_ROUND;
+      setDwmUInt32(apis, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, corner);
       setDwmUInt32(apis, hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
+      setDwmUInt32(apis, hwnd, DWMWA_CAPTION_COLOR, DWMWA_COLOR_NONE);
     }
     setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, isDark ? 1 : 0);
 
-    if (mode === 'off' || mode === 'transparent') {
-      // Disable Acrylic blur while PRESERVING Chromium's native DWM alpha sheet (-1)
-      // so 'transparent' mode cleanly reveals the desktop behind the window.
-      // (Never zero margins or force DWMSBT_NONE=1, which turns transparent pixels opaque on Win11!)
+    if (mode === 'off') {
       apis.setWindowCompositionAttribute(hwnd, {
         AccentState: ACCENT_DISABLED,
         AccentFlags: 0,
@@ -298,6 +324,19 @@ export function applyWindowMaterial(
         AnimationId: 0,
       });
       apis.dwmSetMargins(hwnd, -1);
+      return;
+    }
+
+    if (mode === 'transparent') {
+      // Use ACCENT_ENABLE_TRANSPARENTGRADIENT with alpha=1 (visually invisible) so DWM
+      // composites the full alpha surface cleanly and never paints a gray native caption bar at top.
+      apis.dwmSetMargins(hwnd, -1);
+      apis.setWindowCompositionAttribute(hwnd, {
+        AccentState: ACCENT_ENABLE_TRANSPARENTGRADIENT,
+        AccentFlags: ACCENT_FLAG_DRAW_ALL_BORDERS,
+        GradientColor: makeAbgr(0, 0, 0, 1),
+        AnimationId: 0,
+      });
       return;
     }
 
@@ -310,7 +349,7 @@ export function applyWindowMaterial(
 
     const ok = apis.setWindowCompositionAttribute(hwnd, {
       AccentState: ACCENT_ENABLE_ACRYLICBLURBEHIND,
-      AccentFlags: ACCENT_FLAG_ACRYLIC_LUMINOSITY,
+      AccentFlags: ACCENT_FLAG_DRAW_ALL_BORDERS,
       GradientColor: makeAbgr(r, g, b, alphaByLevel[level]),
       AnimationId: 0,
     });

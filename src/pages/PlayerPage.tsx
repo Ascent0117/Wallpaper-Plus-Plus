@@ -35,12 +35,16 @@ interface PlayerPageProps {
 
 const SEEK_STEP_SECONDS = 5;
 const HOLD_BUTTON_SEEK_RATE = 5;
+const HOLD_KEY_SEEK_RATE = 2;
 const LONG_PRESS_MS = 240;
 const SCRUB_DRAG_THRESHOLD = 10;
 const CAPSULE_HIDE_DELAY_MS = 360;
-const HOTZONE_IDLE_HIDE_MS = 2000;
-const FULLSCREEN_CURSOR_HIDE_MS = 2000;
-const BOTTOM_PROXIMITY_PX = 132;
+const STAGE_IDLE_HIDE_MS = 1000;
+const BOTTOM_PROXIMITY_PX = 76;
+const EDGE_HOTZONE_WIDTH_RATIO = 0.1;
+const EDGE_HOTZONE_MAX_WIDTH_PX = 108;
+const EDGE_HOTZONE_HALF_HEIGHT_RATIO = 0.18;
+const EDGE_HOTZONE_MAX_HALF_HEIGHT_PX = 90;
 const PLAYBACK_RATES = [0.5, 0.75, 1, 2, 3] as const;
 
 function formatTime(sec: number): string {
@@ -111,11 +115,11 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const capsuleHoverRef = useRef(false);
   const nearBottomRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
-  const hotzoneIdleTimerRef = useRef<number | null>(null);
 
-  // Fullscreen idle cursor auto-hide
+  // Stage idle cursor & hotzone auto-hide (1s idle anywhere on stage, both windowed & fullscreen)
   const [cursorHidden, setCursorHidden] = useState(false);
-  const fsCursorTimerRef = useRef<number | null>(null);
+  const stageIdleTimerRef = useRef<number | null>(null);
+  const stageHoverRef = useRef(false);
   const isFullscreenRef = useRef(false);
 
   // Video playback state
@@ -123,7 +127,10 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const wasPlayingBeforeExternalPauseRef = useRef(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [holdIndicator, setHoldIndicator] = useState<string | null>(null);
+  const speedHoldActiveRef = useRef(false);
+  const keyHoldDirRef = useRef<1 | -1 | null>(null);
+  const keyHoldTimerRef = useRef<number | null>(null);
+  const keyHoldTriggeredRef = useRef(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Timeline drag state
@@ -193,22 +200,17 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
   }, []);
 
-  const cancelHotzoneIdleTimer = useCallback(() => {
-    if (hotzoneIdleTimerRef.current !== null) {
-      window.clearTimeout(hotzoneIdleTimerRef.current);
-      hotzoneIdleTimerRef.current = null;
+  const cancelStageIdleTimer = useCallback(() => {
+    if (stageIdleTimerRef.current !== null) {
+      window.clearTimeout(stageIdleTimerRef.current);
+      stageIdleTimerRef.current = null;
     }
   }, []);
 
-  const cancelFsCursorTimer = useCallback(() => {
-    if (fsCursorTimerRef.current !== null) {
-      window.clearTimeout(fsCursorTimerRef.current);
-      fsCursorTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleHotzoneIdleHide = useCallback(() => {
-    cancelHotzoneIdleTimer();
+  const resetStageIdleTimer = useCallback(() => {
+    cancelStageIdleTimer();
+    setCursorHidden(false);
+    if (!stageHoverRef.current) return;
     if (
       capsuleHoverRef.current ||
       edgeArrowHoverRef.current ||
@@ -218,29 +220,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     ) {
       return;
     }
-    hotzoneIdleTimerRef.current = window.setTimeout(() => {
+    stageIdleTimerRef.current = window.setTimeout(() => {
       if (
-        !capsuleHoverRef.current &&
-        !edgeArrowHoverRef.current &&
-        !timelineDraggingRef.current &&
-        !volumeDraggingRef.current &&
-        !holdSeekActiveRef.current
-      ) {
-        setControlsVisible(false);
-        setVolumePopoverOpen(false);
-        setEdgeSide(null);
-      }
-      hotzoneIdleTimerRef.current = null;
-    }, HOTZONE_IDLE_HIDE_MS);
-  }, [cancelHotzoneIdleTimer]);
-
-  const resetFullscreenCursorTimer = useCallback(() => {
-    cancelFsCursorTimer();
-    setCursorHidden(false);
-    if (!isFullscreenRef.current) return;
-    fsCursorTimerRef.current = window.setTimeout(() => {
-      if (
-        isFullscreenRef.current &&
+        stageHoverRef.current &&
         !capsuleHoverRef.current &&
         !edgeArrowHoverRef.current &&
         !timelineDraggingRef.current &&
@@ -252,9 +234,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         setVolumePopoverOpen(false);
         setEdgeSide(null);
       }
-      fsCursorTimerRef.current = null;
-    }, FULLSCREEN_CURSOR_HIDE_MS);
-  }, [cancelFsCursorTimer]);
+      stageIdleTimerRef.current = null;
+    }, STAGE_IDLE_HIDE_MS);
+  }, [cancelStageIdleTimer]);
 
   const scheduleHideControls = useCallback(() => {
     cancelHideTimer();
@@ -462,7 +444,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       }
     }
 
-    setHoldIndicator(null);
+    speedHoldActiveRef.current = false;
   }, [runFallbackLoop, stopSeekFallback]);
 
   // Reset states ONLY when actually switching media item (never on playbackRate change!)
@@ -494,13 +476,13 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
 
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || holdIndicator !== null) return;
+    if (!v || speedHoldActiveRef.current) return;
     if (fallbackActiveRef.current) {
       const shouldResume = !fallbackPausedRef.current;
       stopSeekFallback(shouldResume);
     }
     v.playbackRate = playbackRate;
-  }, [playbackRate, holdIndicator, item?.id, stopSeekFallback]);
+  }, [playbackRate, item?.id, stopSeekFallback]);
 
   // Auto-pause video when Details modal (or any external overlay) opens, and resume on close
   useEffect(() => {
@@ -598,28 +580,23 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       const fs = Boolean(document.fullscreenElement);
       isFullscreenRef.current = fs;
       setIsFullscreen(fs);
-      if (fs) {
-        resetFullscreenCursorTimer();
-      } else {
-        cancelFsCursorTimer();
-        setCursorHidden(false);
-      }
+      resetStageIdleTimer();
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, [cancelFsCursorTimer, resetFullscreenCursorTimer]);
+  }, [resetStageIdleTimer]);
 
   // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+      if (keyHoldTimerRef.current !== null) window.clearTimeout(keyHoldTimerRef.current);
       if (holdSeekRafRef.current !== null) cancelAnimationFrame(holdSeekRafRef.current);
       if (fallbackRafRef.current !== null) cancelAnimationFrame(fallbackRafRef.current);
       if (topHudTimerRef.current !== null) window.clearTimeout(topHudTimerRef.current);
       if (volumeHudTimerRef.current !== null) window.clearTimeout(volumeHudTimerRef.current);
       if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
-      if (hotzoneIdleTimerRef.current !== null) window.clearTimeout(hotzoneIdleTimerRef.current);
-      if (fsCursorTimerRef.current !== null) window.clearTimeout(fsCursorTimerRef.current);
+      if (stageIdleTimerRef.current !== null) window.clearTimeout(stageIdleTimerRef.current);
       if (document.fullscreenElement) {
         document.exitFullscreen().catch(() => {});
       }
@@ -700,78 +677,10 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     [muted, onVolumeChange, showVolumeHud, volume]
   );
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-          document.exitFullscreen().catch(() => {});
-        } else {
-          onBack();
-        }
-      } else if (e.key === 'ArrowLeft') {
-        goPrev();
-      } else if (e.key === 'ArrowRight') {
-        goNext();
-      } else if (e.key === ' ' && item?.kind === 'video') {
-        e.preventDefault();
-        togglePlay();
-      } else if ((e.key === 'f' || e.key === 'F') && item?.kind === 'video') {
-        e.preventDefault();
-        toggleFullscreen();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goNext, goPrev, item?.kind, onBack, toggleFullscreen, togglePlay]);
-
-  // Edge hover + Windows-taskbar-style bottom proximity capsule reveal + 2s hotzone idle hide + fullscreen cursor auto-hide
-  const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    resetFullscreenCursorTimer();
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0) return;
-
-    const isNearBottom = e.clientY >= rect.bottom - BOTTOM_PROXIMITY_PX;
-    nearBottomRef.current = isNearBottom;
-    if (isNearBottom || capsuleHoverRef.current) {
-      revealControls();
-      if (!capsuleHoverRef.current) {
-        scheduleHotzoneIdleHide();
-      } else {
-        cancelHotzoneIdleTimer();
-      }
-    } else {
-      scheduleHideControls();
-    }
-
-    if (!hasMultiple) return;
-    const ratio = (e.clientX - rect.left) / rect.width;
-    if (ratio <= 0.18) {
-      setEdgeSide('left');
-      if (!edgeArrowHoverRef.current && !capsuleHoverRef.current) {
-        scheduleHotzoneIdleHide();
-      }
-    } else if (ratio >= 0.82) {
-      setEdgeSide('right');
-      if (!edgeArrowHoverRef.current && !capsuleHoverRef.current) {
-        scheduleHotzoneIdleHide();
-      }
-    } else {
-      setEdgeSide(null);
-    }
-  };
-
-  // Unified seek-gated 5x hold loop for Fast-Forward (+1) and Fast-Rewind (-1).
+  // Unified seek-gated hold loop (5x for FF/RW buttons, 2x for keyboard ArrowLeft rewind).
   // Guards writes with !v.seeking and a 75ms throttle so heavy 4K decoders never stall or deadlock.
-  const startButtonHoldSeek = (e: React.PointerEvent, direction: 1 | -1) => {
-    if (e.button !== 0 || item?.kind !== 'video') return;
-    cancelHideTimer();
-    longPressTriggeredRef.current = false;
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current);
-    }
-    longPressTimerRef.current = window.setTimeout(() => {
-      longPressTriggeredRef.current = true;
+  const startSeekHoldLoop = useCallback(
+    (direction: 1 | -1, rate: number) => {
       const v = videoRef.current;
       if (!v) return;
       const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
@@ -795,7 +704,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         const elapsedSec = (now - holdSeekStartTsRef.current) / 1000;
         const nextTime = Math.max(
           0,
-          Math.min(dur, holdSeekOriginTimeRef.current + direction * elapsedSec * HOLD_BUTTON_SEEK_RATE)
+          Math.min(dur, holdSeekOriginTimeRef.current + direction * elapsedSec * rate)
         );
         holdSeekTargetTimeRef.current = nextTime;
         setCurrentTime(nextTime);
@@ -817,6 +726,180 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       };
 
       holdSeekRafRef.current = requestAnimationFrame(step);
+    },
+    [duration, stopFallbackRaf]
+  );
+
+  // Keyboard shortcuts:
+  // - [ / ] (physical BracketLeft / BracketRight, works in any IME): Prev / Next media
+  // - ArrowUp / ArrowDown (tap or hold): Volume +/- 5%
+  // - ArrowLeft / ArrowRight (video): Tap -> +/- 5s seek; Hold -> 2x fast-rewind / fast-forward (no top HUD)
+  // - Space: Play/Pause | F: Fullscreen | Escape: Exit Fullscreen / Back
+  useEffect(() => {
+    const finishKeySeek = (cancelled: boolean) => {
+      const dir = keyHoldDirRef.current;
+      if (dir === null) return;
+      keyHoldDirRef.current = null;
+      if (keyHoldTimerRef.current !== null) {
+        window.clearTimeout(keyHoldTimerRef.current);
+        keyHoldTimerRef.current = null;
+      }
+      const wasLong = keyHoldTriggeredRef.current;
+      keyHoldTriggeredRef.current = false;
+      if (wasLong) {
+        endLongPressSpeed();
+      } else if (!cancelled) {
+        seekBy(dir * SEEK_STEP_SECONDS);
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        } else {
+          onBack();
+        }
+        return;
+      }
+
+      if (e.code === 'BracketLeft') {
+        e.preventDefault();
+        goPrev();
+        return;
+      }
+      if (e.code === 'BracketRight') {
+        e.preventDefault();
+        goNext();
+        return;
+      }
+
+      if (item?.kind !== 'video') return;
+
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        adjustVolumeByStep(e.key === 'ArrowUp' ? 0.05 : -0.05);
+        return;
+      }
+
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (e.repeat || keyHoldDirRef.current !== null) return;
+        const dir: 1 | -1 = e.key === 'ArrowRight' ? 1 : -1;
+        keyHoldDirRef.current = dir;
+        keyHoldTriggeredRef.current = false;
+        keyHoldTimerRef.current = window.setTimeout(() => {
+          keyHoldTimerRef.current = null;
+          if (keyHoldDirRef.current !== dir) return;
+          keyHoldTriggeredRef.current = true;
+          if (dir === 1) {
+            const v = videoRef.current;
+            if (v) {
+              if (fallbackActiveRef.current) stopSeekFallback(true);
+              if (v.paused) v.play().catch(() => {});
+              speedHoldActiveRef.current = true;
+              v.playbackRate = HOLD_KEY_SEEK_RATE;
+            }
+          } else {
+            startSeekHoldLoop(-1, HOLD_KEY_SEEK_RATE);
+          }
+        }, LONG_PRESS_MS);
+        return;
+      }
+
+      if (e.key === ' ') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFullscreen();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (
+        (e.key === 'ArrowLeft' && keyHoldDirRef.current === -1) ||
+        (e.key === 'ArrowRight' && keyHoldDirRef.current === 1)
+      ) {
+        finishKeySeek(false);
+      }
+    };
+
+    const onBlur = () => finishKeySeek(true);
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      finishKeySeek(true);
+    };
+  }, [
+    adjustVolumeByStep,
+    endLongPressSpeed,
+    goNext,
+    goPrev,
+    item?.kind,
+    onBack,
+    seekBy,
+    startSeekHoldLoop,
+    stopSeekFallback,
+    toggleFullscreen,
+    togglePlay,
+  ]);
+
+  // Narrowed edge & bottom proximity hotzones + unified 1s stage idle cursor & control auto-hide
+  const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    stageHoverRef.current = true;
+    resetStageIdleTimer();
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+
+    const isNearBottom =
+      item?.kind === 'video' && e.clientY >= rect.bottom - BOTTOM_PROXIMITY_PX;
+    nearBottomRef.current = isNearBottom;
+    if (isNearBottom || capsuleHoverRef.current) {
+      revealControls();
+    } else {
+      scheduleHideControls();
+    }
+
+    if (!hasMultiple) {
+      setEdgeSide(null);
+      return;
+    }
+
+    if (edgeArrowHoverRef.current) return;
+
+    const edgeW = Math.min(rect.width * EDGE_HOTZONE_WIDTH_RATIO, EDGE_HOTZONE_MAX_WIDTH_PX);
+    const halfH = Math.min(
+      rect.height * EDGE_HOTZONE_HALF_HEIGHT_RATIO,
+      EDGE_HOTZONE_MAX_HALF_HEIGHT_PX
+    );
+    const midY = rect.top + rect.height / 2;
+    const inVertBand = Math.abs(e.clientY - midY) <= halfH;
+
+    if (inVertBand && e.clientX <= rect.left + edgeW) {
+      setEdgeSide('left');
+    } else if (inVertBand && e.clientX >= rect.right - edgeW) {
+      setEdgeSide('right');
+    } else {
+      setEdgeSide(null);
+    }
+  };
+
+  const startButtonHoldSeek = (e: React.PointerEvent, direction: 1 | -1) => {
+    if (e.button !== 0 || item?.kind !== 'video') return;
+    cancelHideTimer();
+    longPressTriggeredRef.current = false;
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      startSeekHoldLoop(direction, HOLD_BUTTON_SEEK_RATE);
     }, LONG_PRESS_MS);
   };
 
@@ -879,8 +962,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
           stopSeekFallback(true);
         }
         if (v.paused) v.play().catch(() => {});
+        speedHoldActiveRef.current = true;
         v.playbackRate = targetRate;
-        setHoldIndicator(formatRate(targetRate));
       }
     }, LONG_PRESS_MS);
   };
@@ -1112,22 +1195,30 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   if (!item) return null;
 
   const effectiveVolume = muted ? 0 : volume;
-  const activeTopLabel = holdIndicator !== null ? holdIndicator : topHudText;
   const progressPct = duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
 
   return (
     <div className="player-page">
       <div
         ref={stageRef}
-        className={`player-stage${cursorHidden && isFullscreen ? ' is-cursor-hidden' : ''}`}
+        className={`player-stage${cursorHidden ? ' is-cursor-hidden' : ''}`}
+        onMouseEnter={() => {
+          stageHoverRef.current = true;
+          resetStageIdleTimer();
+        }}
         onMouseMove={handleStageMouseMove}
-        onPointerDown={() => resetFullscreenCursorTimer()}
+        onPointerDown={() => {
+          stageHoverRef.current = true;
+          resetStageIdleTimer();
+        }}
         onMouseLeave={() => {
+          stageHoverRef.current = false;
           setEdgeSide(null);
           edgeArrowHoverRef.current = false;
           nearBottomRef.current = false;
           capsuleHoverRef.current = false;
-          cancelHotzoneIdleTimer();
+          cancelStageIdleTimer();
+          setCursorHidden(false);
           scheduleHideControls();
         }}
       >
@@ -1202,12 +1293,11 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
           </div>
         )}
 
-        {/* Top Floating Status Pill (2x/3x/-2x/-3x Hold Speed, Rate, Loop Mode, Image Zoom) */}
+        {/* Top Floating Status Pill (Rate Control, Loop Mode, Image Zoom) */}
         <div
-          className={`player-status-pill glass-floating${activeTopLabel ? ' is-visible' : ''}`}
+          className={`player-status-pill glass-floating${topHudText ? ' is-visible' : ''}`}
         >
-          {holdIndicator !== null && <span className="player-status-dot" />}
-          <span>{activeTopLabel ?? ''}</span>
+          <span>{topHudText ?? ''}</span>
         </div>
 
         {/* Centered Volume Percentage HUD */}
@@ -1236,14 +1326,12 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
               }`}
               onMouseEnter={() => {
                 edgeArrowHoverRef.current = true;
-                cancelHotzoneIdleTimer();
-                cancelFsCursorTimer();
+                cancelStageIdleTimer();
                 setCursorHidden(false);
               }}
               onMouseLeave={() => {
                 edgeArrowHoverRef.current = false;
-                scheduleHotzoneIdleHide();
-                resetFullscreenCursorTimer();
+                resetStageIdleTimer();
               }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1261,14 +1349,12 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
               }`}
               onMouseEnter={() => {
                 edgeArrowHoverRef.current = true;
-                cancelHotzoneIdleTimer();
-                cancelFsCursorTimer();
+                cancelStageIdleTimer();
                 setCursorHidden(false);
               }}
               onMouseLeave={() => {
                 edgeArrowHoverRef.current = false;
-                scheduleHotzoneIdleHide();
-                resetFullscreenCursorTimer();
+                resetStageIdleTimer();
               }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1288,18 +1374,14 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
             onMouseEnter={() => {
               capsuleHoverRef.current = true;
               cancelHideTimer();
-              cancelHotzoneIdleTimer();
-              cancelFsCursorTimer();
+              cancelStageIdleTimer();
               setCursorHidden(false);
               setControlsVisible(true);
             }}
             onMouseLeave={() => {
               capsuleHoverRef.current = false;
               scheduleHideControls();
-              if (nearBottomRef.current) {
-                scheduleHotzoneIdleHide();
-              }
-              resetFullscreenCursorTimer();
+              resetStageIdleTimer();
             }}
             onPointerDown={(e) => e.stopPropagation()}
             onPointerUp={(e) => e.stopPropagation()}
