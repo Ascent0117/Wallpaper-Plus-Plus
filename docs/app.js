@@ -1928,11 +1928,20 @@
     let autoUseOfficial = null; // null = pending, false = GitHub direct, true = Official CF CDN
     let autoProbePromise = null;
 
-    function toOfficialRelayUrl(githubUrl) {
-      if (!githubUrl) return githubUrl;
-      const m = /\/releases\/download\/(v[0-9]+(?:\.[0-9]+)*)\/([^/?#]+)$/i.exec(githubUrl);
-      if (!m) return githubUrl;
+    function toOfficialRelayUrl(rawUrl) {
+      if (!rawUrl) return rawUrl;
+      if (/^https:\/\/wallpaper-plus-plus\.pages\.dev\/dl\//i.test(rawUrl)) return rawUrl;
+      const m = /\/releases\/download\/(v[0-9]+(?:\.[0-9]+)*)\/([^/?#]+)$/i.exec(rawUrl);
+      if (!m) return rawUrl;
       return `https://wallpaper-plus-plus.pages.dev/dl/${m[1]}/${m[2]}`;
+    }
+
+    function toGithubDirectUrl(rawUrl) {
+      if (!rawUrl) return rawUrl;
+      if (/^https:\/\/github\.com\//i.test(rawUrl)) return rawUrl;
+      const m = /\/dl\/(v[0-9]+(?:\.[0-9]+)*)\/([^/?#]+)$/i.exec(rawUrl);
+      if (!m) return rawUrl;
+      return `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${m[1]}/${m[2]}`;
     }
 
     function buildDownloadUrl(rawUrl, useOfficialOverride) {
@@ -1945,7 +1954,7 @@
           : routeMode === 'direct'
           ? false
           : Boolean(autoUseOfficial);
-      return useOfficial ? toOfficialRelayUrl(rawUrl) : rawUrl;
+      return useOfficial ? toOfficialRelayUrl(rawUrl) : toGithubDirectUrl(rawUrl);
     }
 
     function applyDownloadHrefs() {

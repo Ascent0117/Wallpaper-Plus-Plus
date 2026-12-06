@@ -2,14 +2,12 @@
   "version": "1.2.3",
   "releaseDate": "2026-12-06",
   "releaseNotes": "重构自动更新下载引擎（64KB 实测吞吐竞速 + 9 秒断流自动切线 + 中途切代理重载 + PE/SHA-256 双校验）；检查/更新/环绕进度/取消/重试全部融合进单个智能胶囊按钮；官网同步支持智能优选国内加速下载。",
-  "setupUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.3/Wallpaper++-1.2.3-Setup.exe",
-  "portableUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.3/Wallpaper++-1.2.3-Portable.exe",
+  "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.3/Wallpaper++-1.2.3-Setup.exe",
+  "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.3/Wallpaper++-1.2.3-Portable.exe",
   "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.3",
   "sha256": {
     "setup": "a1e25bae73d628c0bb3cbbe38187aa017c6fc2d4462ca706d094cf9df3d07ec3",
     "portable": "6ebca1eb81d6eeecb4490cf0a1e0dff741da7939c78604cd8f13ca7e98a85f87"
   },
-  "mirrorPrefixes": [
-    "https://wallpaper-plus-plus.pages.dev/dl/"
-  ]
+  "mirrorPrefixes": []
 }
