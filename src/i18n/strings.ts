@@ -29,6 +29,9 @@ export interface Messages {
   closeToTray: string;
   desktopIcons: string;
   taskbar: string;
+  hideShortcutArrow: string;
+  onboardingStepShortcutArrow: string;
+  onboardingDescShortcutArrow: string;
   dblDesktop: string;
   dblCtrl: string;
   hotkey: string;
@@ -63,6 +66,19 @@ export interface Messages {
   onboardingStepSecurity: string;
   onboardingPasscodeSet: string;
   onboardingPasscodeDone: string;
+  tourTabsTitle: string;
+  tourTabsDesc: string;
+  tourSearchTitle: string;
+  tourSearchDesc: string;
+  tourFilterTitle: string;
+  tourFilterDesc: string;
+  tourRefreshTitle: string;
+  tourRefreshDesc: string;
+  tourSettingsTitle: string;
+  tourSettingsDesc: string;
+  tourCardTitle: string;
+  tourCardDesc: string;
+  tourDone: string;
   loopSingle: string;
   loopList: string;
   fullscreen: string;
@@ -95,6 +111,13 @@ export interface Messages {
   passcodeWrong: string;
   passcodeTooShort: string;
   sort: string;
+  filter: string;
+  showHidden: string;
+  hiddenBadge: string;
+  unhideItem: string;
+  unhideSelected: string;
+  unhiddenToastPrefix: string;
+  playlist: string;
   sortAsc: string;
   sortDesc: string;
   sortRecent: string;
@@ -180,6 +203,10 @@ const ZH: Messages = {
   closeToTray: '托盘驻留',
   desktopIcons: '桌面图标',
   taskbar: '任务栏',
+  hideShortcutArrow: '隐藏桌面角标',
+  onboardingStepShortcutArrow: '隐藏桌面角标',
+  onboardingDescShortcutArrow:
+    '去除 Windows 桌面快捷方式左下角的小箭头，让桌面图标更清爽（需管理员授权并短暂刷新桌面）。',
   dblDesktop: '双击桌面',
   dblCtrl: '双击 Ctrl',
   hotkey: '快捷键',
@@ -214,6 +241,19 @@ const ZH: Messages = {
   onboardingStepSecurity: '隐私密码',
   onboardingPasscodeSet: '设置密码',
   onboardingPasscodeDone: '已开启',
+  tourTabsTitle: '视频与预览图切换',
+  tourTabsDesc: '在这里一键切换浏览本地动态壁纸视频或静态预览图。',
+  tourSearchTitle: '快速搜索',
+  tourSearchDesc: '点击展开搜索框，按名称实时过滤你想找的壁纸与视频。',
+  tourFilterTitle: '筛选与排序',
+  tourFilterDesc: '调整排序方式、内容分级，也可随时打开「显示已隐藏」找回隐藏项。',
+  tourRefreshTitle: '重新扫描目录',
+  tourRefreshDesc: '新增了创意工坊壁纸或本地文件时，点这里即可立刻刷新列表。',
+  tourSettingsTitle: '设置与个性化',
+  tourSettingsDesc: '主题配色、透明/模糊材质、桌面隐匿、隐藏项管理与自动更新都在这里。',
+  tourCardTitle: '壁纸卡片操作',
+  tourCardDesc: '左键点击立即播放，右键可查看详情、另存或隐藏，从空白处拖拽可框选批量操作。',
+  tourDone: '开始使用',
   loopSingle: '单集循环',
   loopList: '列表循环',
   fullscreen: '全屏',
@@ -246,6 +286,13 @@ const ZH: Messages = {
   passcodeWrong: '密码错误',
   passcodeTooShort: '至少连接 4 点',
   sort: '排序',
+  filter: '筛选',
+  showHidden: '显示已隐藏',
+  hiddenBadge: '已隐藏',
+  unhideItem: '取消隐藏',
+  unhideSelected: '批量取消隐藏',
+  unhiddenToastPrefix: '已取消隐藏',
+  playlist: '播放列表',
   sortAsc: '正序',
   sortDesc: '倒序',
   sortRecent: '最近观看',
@@ -363,6 +410,10 @@ const EN: Messages = {
   closeToTray: 'Tray',
   desktopIcons: 'Desktop Icons',
   taskbar: 'Taskbar',
+  hideShortcutArrow: 'Hide Shortcut Arrow',
+  onboardingStepShortcutArrow: 'Hide Shortcut Arrow',
+  onboardingDescShortcutArrow:
+    'Remove the small shortcut arrow overlay on Windows desktop icons for a cleaner look (requires UAC and briefly refreshes Explorer).',
   dblDesktop: 'Desktop ×2',
   dblCtrl: 'Ctrl ×2',
   hotkey: 'Hotkey',
@@ -401,6 +452,19 @@ const EN: Messages = {
   onboardingStepSecurity: 'Passcode',
   onboardingPasscodeSet: 'Set Passcode',
   onboardingPasscodeDone: 'Enabled',
+  tourTabsTitle: 'Videos & Previews',
+  tourTabsDesc: 'Switch between your local wallpaper videos and preview images anytime.',
+  tourSearchTitle: 'Quick Search',
+  tourSearchDesc: 'Click to expand search and filter your media library by name in real time.',
+  tourFilterTitle: 'Filter & Sort',
+  tourFilterDesc: 'Change sorting, content rating, or toggle Show Hidden to view hidden items.',
+  tourRefreshTitle: 'Rescan Library',
+  tourRefreshDesc: 'Click here to refresh whenever you subscribe to new Workshop items or add files.',
+  tourSettingsTitle: 'Settings & Personalization',
+  tourSettingsDesc: 'Customize themes, transparent/blur material, desktop hiding, hidden items, and updates.',
+  tourCardTitle: 'Media Cards',
+  tourCardDesc: 'Click to play, right-click for details or hide, or drag from empty space to box-select.',
+  tourDone: 'Got It',
   loopSingle: 'Repeat One',
   loopList: 'Repeat All',
   fullscreen: 'Fullscreen',
@@ -433,6 +497,13 @@ const EN: Messages = {
   passcodeWrong: 'Incorrect',
   passcodeTooShort: 'Min 4 Dots',
   sort: 'Sort',
+  filter: 'Filter',
+  showHidden: 'Show Hidden',
+  hiddenBadge: 'Hidden',
+  unhideItem: 'Unhide',
+  unhideSelected: 'Unhide',
+  unhiddenToastPrefix: 'Unhidden',
+  playlist: 'Playlist',
   sortAsc: 'Ascending',
   sortDesc: 'Descending',
   sortRecent: 'Recent',

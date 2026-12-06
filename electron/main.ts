@@ -12,6 +12,7 @@ import {
   nativeImage,
   nativeTheme,
   protocol,
+  screen,
   shell,
   Tray,
 } from 'electron';
@@ -29,10 +30,12 @@ import {
 } from './settingsStore';
 import {
   applyWindowMaterial,
+  beginNativeWindowDrag,
   initWindowChrome,
   syncWin10RoundedCorners,
 } from './windowEffects';
 import { getAutoStartState, setAutoStartState } from './startupManager';
+import { getShortcutArrowHidden, setShortcutArrowHidden } from './shortcutArrow';
 import { DesktopBridge } from './desktopBridge';
 import { AppUpdater } from './updater';
 import {
@@ -208,6 +211,12 @@ function resolveIsDark(mode: AppSettings['appearanceMode']): boolean {
 
 function getIconPath(): string {
   const raw = path.join(__dirname, '..', 'build', 'icon.ico');
+  const unpacked = raw.replace('app.asar', 'app.asar.unpacked');
+  return fs.existsSync(unpacked) ? unpacked : raw;
+}
+
+function getBlankIconPath(): string {
+  const raw = path.join(__dirname, '..', 'build', 'blank.ico');
   const unpacked = raw.replace('app.asar', 'app.asar.unpacked');
   return fs.existsSync(unpacked) ? unpacked : raw;
 }
@@ -623,6 +632,10 @@ function registerIpcHandlers(): void {
     desktopBridge.setTaskbarHidden(Boolean(hide));
     return desktopBridge.getState();
   });
+  ipcMain.handle('desktop:getShortcutArrowHidden', () => getShortcutArrowHidden());
+  ipcMain.handle('desktop:setShortcutArrowHidden', (_evt, hide: boolean) =>
+    setShortcutArrowHidden(Boolean(hide), getBlankIconPath())
+  );
 
   ipcMain.handle('desktop:setHotkey', (_evt, rawAccelerator: string) => {
     const accelerator = typeof rawAccelerator === 'string' ? rawAccelerator.trim() : '';
@@ -748,6 +761,24 @@ function registerIpcHandlers(): void {
     return true;
   });
   ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false);
+  ipcMain.handle(
+    'window:startDragMove',
+    (_evt, payload: { ratioX: number; clientY: number }) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return false;
+      const cursor = screen.getCursorScreenPoint();
+      if (mainWindow.isMaximized()) {
+        mainWindow.unmaximize();
+        const bounds = mainWindow.getBounds();
+        const ratio = Math.max(0.1, Math.min(0.9, Number(payload?.ratioX) || 0.5));
+        const offsetY = Math.max(12, Math.min(36, Math.round(Number(payload?.clientY) || 22)));
+        const nextX = Math.round(cursor.x - bounds.width * ratio);
+        const nextY = Math.round(cursor.y - offsetY);
+        mainWindow.setPosition(nextX, nextY);
+      }
+      beginNativeWindowDrag(mainWindow);
+      return true;
+    }
+  );
   ipcMain.handle('window:close', () => {
     if (loadSettings().closeToTray) {
       hideToTray();

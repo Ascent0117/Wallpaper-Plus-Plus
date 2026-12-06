@@ -59,6 +59,7 @@ interface ThemePageProps {
   autoStartState: AutoStartState;
   lockStatus: LockStatus;
   desktopVisibility: DesktopVisibilityState;
+  shortcutArrowHidden: boolean;
   workshopCount: number;
   hiddenCount: number;
   updateState: UpdateState;
@@ -81,6 +82,7 @@ interface ThemePageProps {
   onContentFilterChange: (filter: ContentFilter) => void;
   onDesktopHiddenChange: (hide: boolean) => void;
   onTaskbarHiddenChange: (hide: boolean) => void;
+  onShortcutArrowHiddenChange: (hide: boolean) => void;
   onDesktopControlChange: (partial: Partial<DesktopControlConfig>) => void;
   onDesktopHotkeyChange: (
     accelerator: string
@@ -97,6 +99,7 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   autoStartState,
   lockStatus,
   desktopVisibility,
+  shortcutArrowHidden,
   workshopCount,
   hiddenCount,
   updateState,
@@ -119,6 +122,7 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   onContentFilterChange,
   onDesktopHiddenChange,
   onTaskbarHiddenChange,
+  onShortcutArrowHiddenChange,
   onDesktopControlChange,
   onDesktopHotkeyChange,
   onAddFolder,
@@ -488,6 +492,20 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                 checked={!desktopVisibility.taskbarHidden}
                 onChange={(show) => onTaskbarHiddenChange(!show)}
                 ariaLabel={messages.taskbar}
+              />
+            </div>
+
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Sparkles size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.hideShortcutArrow}</span>
+              </span>
+              <JellyToggle
+                checked={shortcutArrowHidden}
+                onChange={onShortcutArrowHiddenChange}
+                ariaLabel={messages.hideShortcutArrow}
               />
             </div>
           </div>

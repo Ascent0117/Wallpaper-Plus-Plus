@@ -3,6 +3,7 @@ import {
   Check,
   Download,
   ExternalLink,
+  Eye,
   EyeOff,
   Film,
   FolderOpen,
@@ -26,10 +27,13 @@ interface HomePageProps {
   searchQuery: string;
   selectionMode: boolean;
   selectedIds: Set<string>;
+  hiddenIdsSet: Set<string>;
   onSelectionChange: (nextIds: Set<string>, active: boolean) => void;
   onExportSelected: () => void;
   onHideSelected: () => void;
+  onUnhideSelected: () => void;
   onHideItem: (item: MediaItem) => void;
+  onUnhideItem: (item: MediaItem) => void;
   onClearSearch: () => void;
   onShowAllFilter: () => void;
   onSelect: (item: MediaItem) => void;
@@ -90,6 +94,8 @@ interface MediaCardItemProps {
   index: number;
   selectionMode: boolean;
   isSelected: boolean;
+  isHidden: boolean;
+  hiddenBadgeText: string;
   marqueeActive: boolean;
   onCardClick: (item: MediaItem, index: number, e: React.MouseEvent) => void;
   onCardLongPress: (item: MediaItem, index: number) => void;
@@ -102,6 +108,8 @@ const MediaCardItem: React.FC<MediaCardItemProps> = React.memo(
     index,
     selectionMode,
     isSelected,
+    isHidden,
+    hiddenBadgeText,
     marqueeActive,
     onCardClick,
     onCardLongPress,
@@ -128,9 +136,10 @@ const MediaCardItem: React.FC<MediaCardItemProps> = React.memo(
         glareOpacity={0.34}
         disabled={marqueeActive}
         data-card-id={item.id}
+        data-tour={index === 0 ? 'card' : undefined}
         className={`media-card${isSelected ? ' is-selected' : ''}${
           selectionMode ? ' is-selecting' : ''
-        }`}
+        }${isHidden ? ' is-hidden-card' : ''}`}
         onPointerDown={(e) => {
           if (e.button !== 0 || selectionMode) return;
           pressOriginRef.current = { x: e.clientX, y: e.clientY };
@@ -209,6 +218,13 @@ const MediaCardItem: React.FC<MediaCardItemProps> = React.memo(
             </div>
           )}
 
+          {isHidden && (
+            <div className="card-hidden-badge">
+              <EyeOff size={11} strokeWidth={2.2} />
+              <span>{hiddenBadgeText}</span>
+            </div>
+          )}
+
           {selectionMode && (
             <div className={`card-select-badge${isSelected ? ' is-checked' : ''}`}>
               {isSelected && <Check size={13} strokeWidth={3} />}
@@ -238,10 +254,13 @@ export const HomePage: React.FC<HomePageProps> = ({
   searchQuery,
   selectionMode,
   selectedIds,
+  hiddenIdsSet,
   onSelectionChange,
   onExportSelected,
   onHideSelected,
+  onUnhideSelected,
   onHideItem,
+  onUnhideItem,
   onClearSearch,
   onShowAllFilter,
   onSelect,
@@ -496,12 +515,43 @@ export const HomePage: React.FC<HomePageProps> = ({
       }
     };
 
+    const onScrollAreaPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 || itemsRef.current.length === 0) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('.batch-bar, .context-menu, button, input')) return;
+      const onCard = Boolean(target.closest('[data-card-id]'));
+      if (!selectionModeRef.current && onCard) return;
+
+      const scrollEl = pageRef.current?.closest('.scroll-area') as HTMLElement | null;
+      const sr = scrollEl ? scrollEl.getBoundingClientRect() : { left: 0, top: 0 };
+
+      // Ignore clicks on the native vertical scrollbar track on the far right edge
+      if (scrollEl && e.clientX >= sr.left + scrollEl.clientWidth) return;
+
+      marqueeRef.current = {
+        active: true,
+        started: false,
+        scrollEl,
+        startContentX: scrollEl ? e.clientX - sr.left + scrollEl.scrollLeft : e.clientX,
+        startContentY: scrollEl ? e.clientY - sr.top + scrollEl.scrollTop : e.clientY,
+        currentClientX: e.clientX,
+        currentClientY: e.clientY,
+        additive: e.ctrlKey || e.metaKey,
+        baseSelected: new Set(selectedIdsRef.current),
+        autoScrollRaf: null,
+      };
+    };
+
+    const scrollHost = (pageRef.current?.closest('.scroll-area') as HTMLElement | null) ?? pageRef.current;
+    scrollHost?.addEventListener('pointerdown', onScrollAreaPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
     window.addEventListener('scroll', onScroll, true);
     return () => {
       stopAutoScroll();
+      scrollHost?.removeEventListener('pointerdown', onScrollAreaPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
@@ -509,30 +559,8 @@ export const HomePage: React.FC<HomePageProps> = ({
     };
   }, [onSelectionChange]);
 
-  const handleHomePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || items.length === 0) return;
-    const target = e.target as HTMLElement;
-    if (target.closest('.batch-bar, .context-menu')) return;
-
-    // Allow marquee drag anywhere when in selectionMode, or when starting from empty space between cards
-    const onCard = Boolean(target.closest('[data-card-id]'));
-    if (!selectionMode && onCard) return;
-
-    const scrollEl = (pageRef.current?.closest('.scroll-area') as HTMLElement | null) ?? null;
-    const sr = scrollEl ? scrollEl.getBoundingClientRect() : { left: 0, top: 0 };
-
-    marqueeRef.current = {
-      active: true,
-      started: false,
-      scrollEl,
-      startContentX: scrollEl ? e.clientX - sr.left + scrollEl.scrollLeft : e.clientX,
-      startContentY: scrollEl ? e.clientY - sr.top + scrollEl.scrollTop : e.clientY,
-      currentClientX: e.clientX,
-      currentClientY: e.clientY,
-      additive: e.ctrlKey || e.metaKey,
-      baseSelected: new Set(selectedIdsRef.current),
-      autoScrollRaf: null,
-    };
+  const handleHomePointerDown = () => {
+    // Handled at .scroll-area level so left/right/top/bottom empty margins all support marquee drag
   };
 
   const handleCardLongPress = useCallback(
@@ -675,6 +703,8 @@ export const HomePage: React.FC<HomePageProps> = ({
             index={idx}
             selectionMode={selectionMode}
             isSelected={selectedIds.has(item.id)}
+            isHidden={hiddenIdsSet.has(item.id)}
+            hiddenBadgeText={messages.hiddenBadge}
             marqueeActive={Boolean(marqueeRect)}
             onCardClick={handleCardClick}
             onCardLongPress={handleCardLongPress}
@@ -697,23 +727,42 @@ export const HomePage: React.FC<HomePageProps> = ({
       )}
 
       {/* Multi-Select Floating Batch Bar */}
-      {selectionMode && (
+      {selectionMode && (() => {
+        const selArr = Array.from(selectedIds);
+        const hasHiddenSelected = selArr.some((id) => hiddenIdsSet.has(id));
+        const hasVisibleSelected = selArr.some((id) => !hiddenIdsSet.has(id));
+        return (
         <div className="batch-bar glass-floating" onPointerDown={(e) => e.stopPropagation()}>
           <span className="batch-bar-count">
             {messages.selectedPrefix} <strong>{selectedIds.size}</strong>
             {messages.selectedSuffix ? ` ${messages.selectedSuffix}` : ''}
           </span>
-          <button
-            type="button"
-            className="pill-btn"
-            disabled={selectedIds.size === 0}
-            onClick={onHideSelected}
-          >
-            <span className="inline-label-icon">
-              <EyeOff size={14} strokeWidth={2} />
-            </span>
-            <span>{messages.hideSelected}</span>
-          </button>
+          {hasHiddenSelected && (
+            <button
+              type="button"
+              className="pill-btn"
+              disabled={selectedIds.size === 0}
+              onClick={onUnhideSelected}
+            >
+              <span className="inline-label-icon">
+                <Eye size={14} strokeWidth={2} />
+              </span>
+              <span>{messages.unhideSelected}</span>
+            </button>
+          )}
+          {hasVisibleSelected && (
+            <button
+              type="button"
+              className="pill-btn"
+              disabled={selectedIds.size === 0}
+              onClick={onHideSelected}
+            >
+              <span className="inline-label-icon">
+                <EyeOff size={14} strokeWidth={2} />
+              </span>
+              <span>{messages.hideSelected}</span>
+            </button>
+          )}
           <button
             type="button"
             className="pill-btn pill-btn--accent"
@@ -737,7 +786,8 @@ export const HomePage: React.FC<HomePageProps> = ({
             <X size={15} strokeWidth={2} />
           </button>
         </div>
-      )}
+        );
+      })()}
 
       {/* Right-Click Context Menu */}
       {contextMenu && (
@@ -826,11 +876,24 @@ export const HomePage: React.FC<HomePageProps> = ({
             onClick={() => {
               const target = contextMenu.item;
               setContextMenu(null);
-              onHideItem(target);
+              if (hiddenIdsSet.has(target.id)) {
+                onUnhideItem(target);
+              } else {
+                onHideItem(target);
+              }
             }}
           >
-            <EyeOff size={14} strokeWidth={2} />
-            <span>{messages.hideItem}</span>
+            {hiddenIdsSet.has(contextMenu.item.id) ? (
+              <>
+                <Eye size={14} strokeWidth={2} />
+                <span>{messages.unhideItem}</span>
+              </>
+            ) : (
+              <>
+                <EyeOff size={14} strokeWidth={2} />
+                <span>{messages.hideItem}</span>
+              </>
+            )}
           </button>
         </div>
       )}

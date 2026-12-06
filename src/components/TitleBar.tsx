@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpDown,
   Check,
   CheckSquare,
   ChevronLeft,
+  Eye,
   Film,
+  Filter,
   Image as ImageIcon,
   Info,
   LayoutGrid,
@@ -47,6 +48,8 @@ interface TitleBarProps {
   onSortOrderChange: (order: SortOrder) => void;
   contentFilter: ContentFilter;
   onContentFilterChange: (filter: ContentFilter) => void;
+  showHidden: boolean;
+  onShowHiddenChange: (show: boolean) => void;
   selectionMode: boolean;
   allSelected: boolean;
   onToggleSelectAll: () => void;
@@ -76,6 +79,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onSortOrderChange,
   contentFilter,
   onContentFilterChange,
+  showHidden,
+  onShowHiddenChange,
   selectionMode,
   allSelected,
   onToggleSelectAll,
@@ -190,8 +195,46 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     }, SORT_HOVER_CLOSE_DELAY_MS);
   };
 
+  const maxDragRef = useRef<{ active: boolean; startX: number; startY: number }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+  });
+
+  const handleTitlebarPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (!isMaximized || e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('.no-drag, button, input, [role="menu"]')) return;
+    maxDragRef.current = { active: true, startX: e.clientX, startY: e.clientY };
+  };
+
+  const handleTitlebarPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const d = maxDragRef.current;
+    if (!d.active) return;
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return;
+    d.active = false;
+    const ratioX = window.innerWidth > 0 ? e.clientX / window.innerWidth : 0.5;
+    void window.wpp?.startDragMove({ ratioX, clientY: e.clientY });
+  };
+
+  const cancelMaxDrag = () => {
+    maxDragRef.current.active = false;
+  };
+
   return (
-    <header className="titlebar">
+    <header
+      className={`titlebar${isMaximized ? ' is-maximized-drag' : ''}`}
+      onPointerDown={handleTitlebarPointerDown}
+      onPointerMove={handleTitlebarPointerMove}
+      onPointerUp={cancelMaxDrag}
+      onPointerCancel={cancelMaxDrag}
+      onDoubleClick={(e) => {
+        if (!isMaximized) return;
+        const target = e.target as HTMLElement;
+        if (target.closest('.no-drag, button, input, [role="menu"]')) return;
+        void window.wpp?.toggleMaximize();
+      }}
+    >
       <div className="titlebar-left">
         {hideChromeControls || route === 'home' ? (
           <div className="brand-mark">
@@ -220,7 +263,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
       <div className="titlebar-center">
         {!hideChromeControls && route === 'home' && (
-          <div className="no-drag">
+          <div className="no-drag" data-tour="tabs">
             <CapsuleTabs
               value={activeTab}
               onChange={(val) => onTabChange(val)}
@@ -285,6 +328,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <div
               className={`search-pill no-drag${showSearchBox ? ' is-open' : ''}`}
               data-tooltip={showSearchBox ? undefined : messages.search}
+              data-tour="search"
             >
               <button
                 type="button"
@@ -363,16 +407,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               >
                 <button
                   type="button"
-                  className={`icon-btn${sortOpen ? ' is-active' : ''}`}
+                  className={`icon-btn${sortOpen || showHidden ? ' is-active' : ''}`}
+                  data-tour="filter"
                   onClick={() => {
                     cancelSortTimers();
                     setSortOpen((v) => !v);
                   }}
-                  data-tooltip={sortOpen ? undefined : messages.sort}
-                  aria-label={messages.sort}
+                  aria-label={messages.filter}
                   aria-expanded={sortOpen}
                 >
-                  <ArrowUpDown size={15} strokeWidth={2} />
+                  <Filter size={15} strokeWidth={2} />
                 </button>
 
                 <div
@@ -443,6 +487,18 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                     <span>{messages.filterAdult}</span>
                     {showAdult && <Check size={13} strokeWidth={2.5} className="popover-check" />}
                   </button>
+
+                  <div className="popover-divider" />
+
+                  <button
+                    type="button"
+                    className={`popover-item${showHidden ? ' is-selected' : ''}`}
+                    onClick={() => onShowHiddenChange(!showHidden)}
+                  >
+                    <Eye size={14} strokeWidth={2} />
+                    <span>{messages.showHidden}</span>
+                    {showHidden && <Check size={13} strokeWidth={2.5} className="popover-check" />}
+                  </button>
                 </div>
               </div>
             )}
@@ -450,6 +506,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <button
               type="button"
               className="icon-btn no-drag"
+              data-tour="refresh"
               onClick={onRefresh}
               data-tooltip={messages.refresh}
               aria-label={messages.refresh}
@@ -466,6 +523,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <button
               type="button"
               className="pill-btn no-drag"
+              data-tour="settings"
               onClick={onOpenTheme}
               aria-label={messages.theme}
             >

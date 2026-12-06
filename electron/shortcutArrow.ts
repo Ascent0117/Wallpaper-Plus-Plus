@@ -1,0 +1,92 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+
+const SHELL_ICONS_REG = 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Icons';
+const SYSTEM_BLANK_ICO_DIR = 'C:\\ProgramData\\Wallpaper++';
+const SYSTEM_BLANK_ICO = path.join(SYSTEM_BLANK_ICO_DIR, 'blank.ico');
+
+function execFileAsync(
+  file: string,
+  args: string[]
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(file, args, { windowsHide: true }, (err, stdout, stderr) => {
+      const code =
+        err && typeof (err as NodeJS.ErrnoException).code === 'number'
+          ? Number((err as NodeJS.ErrnoException).code)
+          : err
+          ? 1
+          : 0;
+      resolve({ code, stdout: stdout || '', stderr: stderr || '' });
+    });
+  });
+}
+
+export async function getShortcutArrowHidden(): Promise<boolean> {
+  if (process.platform !== 'win32') return false;
+  const res = await execFileAsync('reg.exe', ['query', SHELL_ICONS_REG, '/v', '29']);
+  return res.code === 0 && /\b29\s+REG_SZ\s+\S+/i.test(res.stdout);
+}
+
+export async function setShortcutArrowHidden(
+  hide: boolean,
+  blankIcoSource: string
+): Promise<{ ok: boolean; hidden: boolean; canceled?: boolean }> {
+  if (process.platform !== 'win32') {
+    return { ok: false, hidden: false };
+  }
+
+  const psScriptPath = path.join(os.tmpdir(), `wpp-shortcut-arrow-${Date.now()}.ps1`);
+  const esc = (s: string) => s.replace(/'/g, "''");
+
+  const lines = [
+    `$regPath = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Icons'`,
+    hide
+      ? `$dir = '${esc(SYSTEM_BLANK_ICO_DIR)}'`
+      : '',
+    hide
+      ? `$icoDst = '${esc(SYSTEM_BLANK_ICO)}'`
+      : '',
+    hide
+      ? `$icoSrc = '${esc(blankIcoSource)}'`
+      : '',
+    hide ? `New-Item -ItemType Directory -Path $dir -Force | Out-Null` : '',
+    hide ? `if (Test-Path -LiteralPath $icoSrc) { Copy-Item -LiteralPath $icoSrc -Destination $icoDst -Force }` : '',
+    hide ? `if (-not (Test-Path $regPath)) { New-Item -Path $regPath -Force | Out-Null }` : '',
+    hide
+      ? `Set-ItemProperty -Path $regPath -Name '29' -Value ($icoDst + ',0') -Type String`
+      : `if (Test-Path $regPath) { Remove-ItemProperty -Path $regPath -Name '29' -ErrorAction SilentlyContinue }`,
+    `Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue`,
+    `Start-Sleep -Milliseconds 350`,
+    `Get-ChildItem "$env:LOCALAPPDATA\\Microsoft\\Windows\\Explorer" -Filter 'iconcache*.db' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue`,
+    `Start-Process explorer.exe`,
+  ].filter(Boolean);
+
+  fs.writeFileSync(psScriptPath, lines.join('\r\n') + '\r\n', 'utf8');
+
+  try {
+    const launcherCmd = `try { $p = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','${esc(psScriptPath)}' -PassThru -Wait; exit $p.ExitCode } catch { exit 1223 }`;
+    const res = await execFileAsync('powershell.exe', [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-WindowStyle',
+      'Hidden',
+      '-Command',
+      launcherCmd,
+    ]);
+    const hidden = await getShortcutArrowHidden();
+    if (res.code === 1223) {
+      return { ok: false, hidden, canceled: true };
+    }
+    return { ok: hidden === hide, hidden };
+  } finally {
+    try {
+      if (fs.existsSync(psScriptPath)) fs.unlinkSync(psScriptPath);
+    } catch {
+      // Ignore cleanup error
+    }
+  }
+}

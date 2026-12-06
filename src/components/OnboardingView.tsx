@@ -19,6 +19,7 @@ import {
   Power,
   Shield,
   Sliders,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
@@ -56,12 +57,13 @@ interface OnboardingViewProps {
   onDesktopHotkeyChange: (
     accelerator: string
   ) => Promise<{ ok: boolean; hotkey: string; conflict?: boolean }>;
+  onEnableShortcutArrowHide: () => Promise<void>;
   onEnableScheduledAutoStart: () => Promise<void>;
   onOpenPasscodeSetup: () => void;
   onComplete: () => void;
 }
 
-const TOTAL_STEPS = 9;
+const TOTAL_STEPS = 10;
 
 export const OnboardingView: React.FC<OnboardingViewProps> = ({
   settings,
@@ -78,6 +80,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   onAddFolder,
   onRemoveFolder,
   onDesktopHotkeyChange,
+  onEnableShortcutArrowHide,
   onEnableScheduledAutoStart,
   onOpenPasscodeSetup,
   onComplete,
@@ -86,6 +89,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const [triedDblDesktop, setTriedDblDesktop] = useState(false);
   const [triedDblCtrl, setTriedDblCtrl] = useState(false);
   const [ctrlTapCount, setCtrlTapCount] = useState(0);
+  const [enablingShortcutArrow, setEnablingShortcutArrow] = useState(false);
   const [enablingAutoStart, setEnablingAutoStart] = useState(false);
 
   const lastSeqRef = useRef<number>(desktopVisibility.seq ?? 0);
@@ -145,11 +149,23 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     },
     { icon: <Keyboard size={17} strokeWidth={2} />, title: messages.onboardingStepDblCtrl },
     { icon: <Command size={17} strokeWidth={2} />, title: messages.onboardingStepHotkey },
+    { icon: <Sparkles size={17} strokeWidth={2} />, title: messages.onboardingStepShortcutArrow },
     { icon: <Power size={17} strokeWidth={2} />, title: messages.onboardingStepAutoStart },
     { icon: <Lock size={17} strokeWidth={2} />, title: messages.onboardingStepSecurity },
   ];
 
   const isLastStep = step === TOTAL_STEPS - 1;
+
+  const handleEnableShortcutArrowAndNext = async () => {
+    if (enablingShortcutArrow) return;
+    setEnablingShortcutArrow(true);
+    try {
+      await onEnableShortcutArrowHide();
+    } finally {
+      setEnablingShortcutArrow(false);
+      setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1));
+    }
+  };
 
   const handleEnableAutoStartAndNext = async () => {
     if (enablingAutoStart) return;
@@ -526,8 +542,20 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 7: Dedicated Auto Start Recommendation (No switch UI — clean copy + "不用了" / "开启") */}
+          {/* Step 7: Optional Hide Desktop Shortcut Arrow */}
           {step === 7 && (
+            <div className="onboarding-guide">
+              <div className="onboarding-hero-badge">
+                <Sparkles size={28} strokeWidth={2} />
+              </div>
+
+              <h2 className="onboarding-guide-title">{messages.onboardingStepShortcutArrow}</h2>
+              <p className="onboarding-desc">{messages.onboardingDescShortcutArrow}</p>
+            </div>
+          )}
+
+          {/* Step 8: Dedicated Auto Start Recommendation (No switch UI — clean copy + "不用了" / "开启") */}
+          {step === 8 && (
             <div className="onboarding-guide">
               <div className="onboarding-hero-badge">
                 <Power size={28} strokeWidth={2} />
@@ -538,8 +566,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 8: Optional Privacy Passcode */}
-          {step === 8 && (
+          {/* Step 9: Optional Privacy Passcode */}
+          {step === 9 && (
             <div className="onboarding-security">
               <div className={`onboarding-lock-badge${lockStatus.enabled ? ' is-enabled' : ''}`}>
                 {lockStatus.enabled ? (
@@ -590,7 +618,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               <span>{messages.onboardingStart}</span>
               <ArrowRight size={16} strokeWidth={2.2} />
             </button>
-          ) : step === 7 ? (
+          ) : step === 7 || step === 8 ? (
             <>
               <button
                 type="button"
@@ -612,8 +640,10 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <button
                   type="button"
                   className="onboarding-primary-btn"
-                  disabled={enablingAutoStart}
-                  onClick={handleEnableAutoStartAndNext}
+                  disabled={step === 7 ? enablingShortcutArrow : enablingAutoStart}
+                  onClick={
+                    step === 7 ? handleEnableShortcutArrowAndNext : handleEnableAutoStartAndNext
+                  }
                 >
                   <span>{messages.onboardingEnable}</span>
                   <Check size={16} strokeWidth={2.4} />

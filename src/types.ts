@@ -156,6 +156,10 @@ export interface WppApi {
   getDesktopVisibility: () => Promise<DesktopVisibilityState>;
   setDesktopHidden: (hide: boolean) => Promise<DesktopVisibilityState>;
   setTaskbarHidden: (hide: boolean) => Promise<DesktopVisibilityState>;
+  getShortcutArrowHidden: () => Promise<boolean>;
+  setShortcutArrowHidden: (
+    hide: boolean
+  ) => Promise<{ ok: boolean; hidden: boolean; canceled?: boolean }>;
   setDesktopHotkey: (
     accelerator: string
   ) => Promise<{ ok: boolean; hotkey: string; conflict?: boolean }>;
@@ -182,6 +186,7 @@ export interface WppApi {
   minimize: () => Promise<void>;
   toggleMaximize: () => Promise<boolean>;
   isMaximized: () => Promise<boolean>;
+  startDragMove: (payload: { ratioX: number; clientY: number }) => Promise<boolean>;
   close: () => Promise<void>;
   onMaximizeChanged: (cb: (isMaximized: boolean) => void) => () => void;
 }

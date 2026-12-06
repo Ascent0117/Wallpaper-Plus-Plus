@@ -43,6 +43,8 @@ const SWP_NOMOVE = 0x0002;
 const SWP_NOZORDER = 0x0004;
 const SWP_NOACTIVATE = 0x0010;
 const SWP_FRAMECHANGED = 0x0020;
+const WM_NCLBUTTONDOWN = 0x00a1;
+const HTCAPTION = 2;
 
 interface Win32Apis {
   setWindowCompositionAttribute: (hwnd: number | bigint, data: unknown) => boolean;
@@ -54,6 +56,7 @@ interface Win32Apis {
   ) => number;
   dwmSetMargins: (hwnd: number | bigint, margin: number) => number;
   stripNativeCaption: (hwnd: number | bigint, isWin10: boolean) => void;
+  beginNativeDrag: (hwnd: number | bigint) => void;
   setWin10RoundRegion: (hwnd: number | bigint, fallbackW: number, fallbackH: number, radiusPx: number) => void;
   clearWin10Region: (hwnd: number | bigint) => void;
 }
@@ -126,6 +129,10 @@ function loadWin32Apis(): Win32Apis | null {
     const rawSetWindowRgn = user32.func(
       'int __stdcall SetWindowRgn(uintptr_t hwnd, uintptr_t hRgn, int bRedraw)'
     );
+    const rawReleaseCapture = user32.func('int __stdcall ReleaseCapture()');
+    const rawPostMessage = user32.func(
+      'int __stdcall PostMessageW(uintptr_t hwnd, uint32 msg, uintptr_t wParam, intptr_t lParam)'
+    );
 
     const accentSize = koffi.sizeof(ACCENT_POLICY);
 
@@ -151,40 +158,30 @@ function loadWin32Apis(): Win32Apis | null {
       },
       stripNativeCaption: (hwnd, isWin10) => {
         const style = Number(rawGetWindowLong(hwnd, GWL_STYLE));
-        if (isWin10) {
-          const mask = WS_CAPTION | WS_BORDER | WS_DLGFRAME;
-          const wanted = WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
-          const nextStyle = (style & ~mask) | wanted;
-          if (nextStyle !== style) {
-            rawSetWindowLong(hwnd, GWL_STYLE, nextStyle);
-            rawSetWindowPos(
-              hwnd,
-              0,
-              0,
-              0,
-              0,
-              0,
-              SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
-            );
-          }
-        } else {
-          // On Windows 11, preserve WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX
-          // so native Aero Snap (drag-to-edge & Win+Arrow) and drag-to-unmaximize work reliably.
-          const wanted = WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
-          const nextStyle = style | wanted;
-          if (nextStyle !== style) {
-            rawSetWindowLong(hwnd, GWL_STYLE, nextStyle);
-            rawSetWindowPos(
-              hwnd,
-              0,
-              0,
-              0,
-              0,
-              0,
-              SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
-            );
-          }
+        // Always strip WS_CAPTION & WS_SYSMENU so Windows never paints native min/max/close buttons
+        // or a top gray caption bar, while keeping WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+        // so 4-edge resize and Win+Arrow Aero Snap remain active.
+        const mask = isWin10
+          ? WS_CAPTION | WS_SYSMENU | WS_BORDER | WS_DLGFRAME
+          : WS_CAPTION | WS_SYSMENU;
+        const wanted = WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+        const nextStyle = (style & ~mask) | wanted;
+        if (nextStyle !== style) {
+          rawSetWindowLong(hwnd, GWL_STYLE, nextStyle);
+          rawSetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+          );
         }
+      },
+      beginNativeDrag: (hwnd) => {
+        rawReleaseCapture();
+        rawPostMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
       },
       setWin10RoundRegion: (hwnd, fallbackW, fallbackH, radiusPx) => {
         const winRect = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -266,6 +263,16 @@ export function syncWin10RoundedCorners(win: BrowserWindow): void {
     const physW = Math.round(bounds.width * scale);
     const physH = Math.round(bounds.height * scale);
     apis.setWin10RoundRegion(hwnd, physW, physH, Math.round(8 * scale));
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function beginNativeWindowDrag(win: BrowserWindow): void {
+  const apis = loadWin32Apis();
+  if (!apis || win.isDestroyed()) return;
+  try {
+    apis.beginNativeDrag(getHwnd(win));
   } catch {
     // Non-fatal
   }

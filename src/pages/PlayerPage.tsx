@@ -3,6 +3,9 @@ import {
   ChevronLeft,
   ChevronRight,
   FastForward,
+  Film,
+  Image as ImageIcon,
+  ListVideo,
   Maximize,
   Minimize,
   Pause,
@@ -13,6 +16,7 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { Messages } from '../i18n/strings';
 import { LoopMode, MediaItem } from '../types';
@@ -132,6 +136,10 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const keyHoldTimerRef = useRef<number | null>(null);
   const keyHoldTriggeredRef = useRef(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [playlistOpen, setPlaylistOpen] = useState(false);
+  const playlistOpenRef = useRef(false);
+  playlistOpenRef.current = playlistOpen;
+  const activePlaylistItemRef = useRef<HTMLButtonElement | null>(null);
 
   // Timeline drag state
   const [isTimelineDragging, setIsTimelineDragging] = useState(false);
@@ -212,6 +220,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     setCursorHidden(false);
     if (!stageHoverRef.current) return;
     if (
+      playlistOpenRef.current ||
       capsuleHoverRef.current ||
       edgeArrowHoverRef.current ||
       timelineDraggingRef.current ||
@@ -223,6 +232,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     stageIdleTimerRef.current = window.setTimeout(() => {
       if (
         stageHoverRef.current &&
+        !playlistOpenRef.current &&
         !capsuleHoverRef.current &&
         !edgeArrowHoverRef.current &&
         !timelineDraggingRef.current &&
@@ -241,6 +251,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const scheduleHideControls = useCallback(() => {
     cancelHideTimer();
     if (
+      playlistOpenRef.current ||
       capsuleHoverRef.current ||
       nearBottomRef.current ||
       timelineDraggingRef.current ||
@@ -251,6 +262,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
     hideTimerRef.current = window.setTimeout(() => {
       if (
+        !playlistOpenRef.current &&
         !capsuleHoverRef.current &&
         !nearBottomRef.current &&
         !timelineDraggingRef.current &&
@@ -755,7 +767,11 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
+        if (playlistOpenRef.current) {
+          setPlaylistOpen(false);
+          resetStageIdleTimer();
+          scheduleHideControls();
+        } else if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
         } else {
           onBack();
@@ -928,8 +944,25 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
 
   // Unified Video Surface Gesture:
   // Tap -> Play/Pause | Hold Still -> 2x/3x Speed | Horizontal Drag -> Scrub Progress (no centered digits)
+  // Auto-scroll active item into view when playlist drawer opens
+  useEffect(() => {
+    if (!playlistOpen) return;
+    cancelStageIdleTimer();
+    cancelHideTimer();
+    setCursorHidden(false);
+    setControlsVisible(true);
+    const id = window.requestAnimationFrame(() => {
+      activePlaylistItemRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [playlistOpen, currentIndex, cancelHideTimer, cancelStageIdleTimer]);
+
   const handleVideoSurfacePointerDown = (e: React.PointerEvent<HTMLVideoElement>) => {
     if (e.button !== 0 || item?.kind !== 'video') return;
+    if (playlistOpenRef.current) {
+      setPlaylistOpen(false);
+      return;
+    }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -1545,6 +1578,20 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                 </button>
               </div>
 
+              {/* Playlist Drawer Toggle Button */}
+              {hasMultiple && (
+                <button
+                  type="button"
+                  className={`capsule-icon-btn${playlistOpen ? ' capsule-icon-btn--accent' : ''}`}
+                  onClick={() => setPlaylistOpen((v) => !v)}
+                  data-tooltip={playlistOpen ? undefined : messages.playlist}
+                  data-tooltip-pos="top"
+                  aria-label={messages.playlist}
+                >
+                  <ListVideo size={17} strokeWidth={2} />
+                </button>
+              )}
+
               {/* Fullscreen Toggle Button */}
               <button
                 type="button"
@@ -1562,6 +1609,76 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
               </button>
             </div>
           </div>
+        )}
+
+        {/* Right-Side Slide-Out Liquid-Glass Playlist Drawer */}
+        {item.kind === 'video' && hasMultiple && (
+          <aside
+            className={`player-playlist-drawer glass-floating${playlistOpen ? ' is-open' : ''}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+          >
+            <div className="player-playlist-head">
+              <div className="player-playlist-title-wrap">
+                <ListVideo size={15} strokeWidth={2.1} />
+                <span className="player-playlist-title">{messages.playlist}</span>
+                <span className="player-playlist-count">
+                  {currentIndex + 1} / {items.length}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  setPlaylistOpen(false);
+                  resetStageIdleTimer();
+                  scheduleHideControls();
+                }}
+                aria-label={messages.cancel}
+              >
+                <X size={15} strokeWidth={2} />
+              </button>
+            </div>
+            <div className="player-playlist-list">
+              {items.map((it, idx) => {
+                const active = idx === currentIndex;
+                const thumbSrc = it.kind === 'video' ? it.previewUrl : it.mediaUrl;
+                return (
+                  <button
+                    key={it.id}
+                    ref={active ? activePlaylistItemRef : undefined}
+                    type="button"
+                    className={`player-playlist-item${active ? ' is-active' : ''}`}
+                    onClick={() => onIndexChange(idx)}
+                  >
+                    <div className="player-playlist-thumb">
+                      {thumbSrc ? (
+                        <img src={thumbSrc} alt={it.title} loading="lazy" decoding="async" />
+                      ) : (
+                        <span className="player-playlist-thumb-fallback">
+                          {it.kind === 'video' ? (
+                            <Film size={15} strokeWidth={1.8} />
+                          ) : (
+                            <ImageIcon size={15} strokeWidth={1.8} />
+                          )}
+                        </span>
+                      )}
+                      {active && (
+                        <span className="player-playlist-playing-badge">
+                          <Play size={10} fill="currentColor" strokeWidth={2} />
+                        </span>
+                      )}
+                    </div>
+                    <span className="player-playlist-name" title={it.title}>
+                      {it.title}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
         )}
       </div>
     </div>

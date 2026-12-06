@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
+import { Lock } from 'lucide-react';
 import { Card3D } from './Card3D';
 import { PinPad } from './PinPad';
 import { PatternPad } from './PatternPad';
 import { Messages } from '../i18n/strings';
 import { LockMode } from '../types';
-import appIconUrl from '../assets/app-icon.png';
 
 interface LockScreenProps {
   mode: LockMode;
@@ -36,18 +36,18 @@ export const LockScreen: React.FC<LockScreenProps> = ({
   return (
     <div className="lock-screen">
       <Card3D
-        maxTilt={7.5}
-        hoverScale={1.014}
-        glareOpacity={0.4}
-        className="lock-card glass-surface"
+        maxTilt={7}
+        hoverScale={1.012}
+        glareOpacity={0.38}
+        className="lock-card lock-card--modal glass-floating"
       >
         <div className="lock-card-head">
-          <img
-            src={appIconUrl}
-            alt="Wallpaper++"
-            className="lock-app-icon"
-            draggable={false}
-          />
+          <div
+            className="empty-icon-box"
+            style={{ width: 'var(--size-40)', height: 'var(--size-40)' }}
+          >
+            <Lock size={20} strokeWidth={2} />
+          </div>
           <div className="lock-title">{messages.passcodeEnter}</div>
           <div className="lock-feedback">{errorMsg}</div>
         </div>
@@ -56,12 +56,14 @@ export const LockScreen: React.FC<LockScreenProps> = ({
           {mode === 'pin' ? (
             <PinPad
               onComplete={handleComplete}
+              onInputStart={() => errorMsg && setErrorMsg('')}
               errorSeq={errorSeq}
               clearLabel={messages.clear}
             />
           ) : (
             <PatternPad
               onComplete={handleComplete}
+              onInputStart={() => errorMsg && setErrorMsg('')}
               onTooShort={() => setErrorMsg(messages.passcodeTooShort)}
               errorSeq={errorSeq}
             />

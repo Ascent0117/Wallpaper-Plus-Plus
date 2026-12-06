@@ -9,6 +9,7 @@ files:
   - dist-electron/**/*
   - build/icon.ico
   - build/icon.png
+  - build/blank.ico
   - build/wpp-desktop-helper.exe
   - package.json
 asar: true

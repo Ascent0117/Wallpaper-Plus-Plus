@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { TitleBar, AppRoute } from './components/TitleBar';
 import { LockScreen } from './components/LockScreen';
 import { OnboardingView } from './components/OnboardingView';
+import { HomeTourOverlay } from './components/HomeTourOverlay';
 import { PasscodeModal, PasscodeModalPurpose } from './components/PasscodeModal';
 import { MediaDetailsModal } from './components/MediaDetailsModal';
 import { HiddenItemsModal } from './components/HiddenItemsModal';
@@ -87,6 +88,8 @@ export const App: React.FC = () => {
   const [detailsData, setDetailsData] = useState<MediaDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [hiddenModalOpen, setHiddenModalOpen] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  const [homeTourActive, setHomeTourActive] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackDraft, setFeedbackDraft] = useState<FeedbackDraft>({
     kind: 'bug',
@@ -121,6 +124,7 @@ export const App: React.FC = () => {
     desktopHidden: false,
     taskbarHidden: false,
   });
+  const [shortcutArrowHidden, setShortcutArrowHidden] = useState<boolean>(false);
   const [lockStatus, setLockStatus] = useState<LockStatus>({ enabled: false, mode: 'pin' });
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [bootReady, setBootReady] = useState<boolean>(false);
@@ -252,6 +256,7 @@ export const App: React.FC = () => {
         savedAutoStart,
         savedLock,
         savedDesktopVis,
+        savedShortcutArrowHidden,
         maxState,
       ] = await Promise.all([
         window.wpp.getLocale(),
@@ -260,6 +265,7 @@ export const App: React.FC = () => {
         window.wpp.getAutoStart(),
         window.wpp.getLockStatus(),
         window.wpp.getDesktopVisibility(),
+        window.wpp.getShortcutArrowHidden(),
         window.wpp.isMaximized(),
       ]);
 
@@ -282,6 +288,7 @@ export const App: React.FC = () => {
       // Respect lockTrigger ('window' vs 'app') tracked by main process sessionUnlocked
       setIsLocked(Boolean(savedLock.enabled && !savedLock.unlocked));
       setDesktopVisibility(savedDesktopVis);
+      setShortcutArrowHidden(Boolean(savedShortcutArrowHidden));
       setIsMaximized(maxState);
       syncVisualTheme(mergedSettings, sysTheme.isDark);
       setBootReady(true);
@@ -418,6 +425,13 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleShortcutArrowHiddenChange = async (hide: boolean) => {
+    const res = await window.wpp?.setShortcutArrowHidden(hide);
+    if (res) {
+      setShortcutArrowHidden(res.hidden);
+    }
+  };
+
   const handleDesktopControlChange = (partial: Partial<DesktopControlConfig>) => {
     updateSettings({
       desktopControl: {
@@ -450,6 +464,7 @@ export const App: React.FC = () => {
   const handleCompleteOnboarding = () => {
     updateSettings({ onboardingCompleted: true });
     setRoute('home');
+    setHomeTourActive(true);
   };
 
   const handlePasscodeModeSelect = (next: 'off' | LockMode) => {
@@ -578,6 +593,26 @@ export const App: React.FC = () => {
     ]
   );
 
+  const handleUnhideItems = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const removeSet = new Set(ids);
+      const nextHidden = (settingsRef.current.hiddenIds || []).filter((x) => !removeSet.has(x));
+      updateSettings({ hiddenIds: nextHidden });
+      if (selectionMode) {
+        setSelectionMode(false);
+        setSelectedIds(new Set());
+      }
+      const suffix = messages.selectedSuffix ? ` ${messages.selectedSuffix}` : '';
+      showToast(
+        ids.length > 1
+          ? `${messages.unhiddenToastPrefix} ${ids.length}${suffix}`
+          : messages.unhiddenToastPrefix
+      );
+    },
+    [updateSettings, selectionMode, messages.unhiddenToastPrefix, messages.selectedSuffix, showToast]
+  );
+
   const handleUnhideItem = useCallback(
     (id: string) => {
       const nextHidden = (settingsRef.current.hiddenIds || []).filter((x) => x !== id);
@@ -593,8 +628,8 @@ export const App: React.FC = () => {
 
   const rawTabItems = activeTab === 'video' ? scanResult.videos : scanResult.images;
   const visibleRawTabItems = useMemo(
-    () => rawTabItems.filter((item) => !hiddenSet.has(item.id)),
-    [rawTabItems, hiddenSet]
+    () => (showHidden ? rawTabItems : rawTabItems.filter((item) => !hiddenSet.has(item.id))),
+    [rawTabItems, hiddenSet, showHidden]
   );
   const activeItems: MediaItem[] = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -752,6 +787,42 @@ export const App: React.FC = () => {
 
   const showOnboarding = bootReady && !isLocked && !settings.onboardingCompleted;
 
+  const tourDemoItems: MediaItem[] = useMemo(() => {
+    if (!homeTourActive || activeItems.length > 0) return [];
+    const makeSvgThumb = (c1: string, c2: string, c3: string) =>
+      `data:image/svg+xml;utf8,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="52%" stop-color="${c2}"/><stop offset="100%" stop-color="${c3}"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><circle cx="160" cy="110" r="130" fill="#ffffff" fill-opacity="0.16"/><circle cx="510" cy="280" r="160" fill="#ffffff" fill-opacity="0.12"/></svg>`
+      )}`;
+    const samples = [
+      { id: '__demo_1', title: 'Neon Rain · 4K 60fps', c: ['#0F2027', '#203A43', '#2C5364'] },
+      { id: '__demo_2', title: 'Aurora Horizon', c: ['#1D2B64', '#0A84FF', '#64D2FF'] },
+      { id: '__demo_3', title: 'Sakura Twilight', c: ['#4B134F', '#C94B4B', '#F2994A'] },
+      { id: '__demo_4', title: 'Emerald Mist Forest', c: ['#134E5E', '#1F8A70', '#71B280'] },
+      { id: '__demo_5', title: 'Midnight Cyber City', c: ['#1A1336', '#5856D6', '#A78BFA'] },
+      { id: '__demo_6', title: 'Golden Coastline', c: ['#3B2667', '#BC78EC', '#F6D365'] },
+    ];
+    return samples.map((s, idx) => {
+      const thumb = makeSvgThumb(s.c[0], s.c[1], s.c[2]);
+      return {
+        id: s.id,
+        title: s.title,
+        kind: activeTab,
+        filePath: '',
+        folderPath: '',
+        mediaUrl: thumb,
+        previewUrl: thumb,
+        source: 'workshop',
+        contentRating: 'everyone',
+        isAdult: false,
+        sizeBytes: 0,
+        ext: activeTab === 'video' ? '.mp4' : '.jpg',
+        mtimeMs: Date.now() - idx * 1000,
+      };
+    });
+  }, [homeTourActive, activeItems.length, activeTab]);
+
+  const homeDisplayItems = tourDemoItems.length > 0 ? tourDemoItems : activeItems;
+
   return (
     <div
       className={`app-shell${isMaximized ? ' is-maximized' : ''}${
@@ -783,6 +854,8 @@ export const App: React.FC = () => {
           setPlayerQueue([]);
           updateSettings({ contentFilter });
         }}
+        showHidden={showHidden}
+        onShowHiddenChange={setShowHidden}
         selectionMode={selectionMode}
         allSelected={allSelected}
         onToggleSelectAll={handleToggleSelectAll}
@@ -827,6 +900,7 @@ export const App: React.FC = () => {
           onAddFolder={handleAddFolder}
           onRemoveFolder={handleRemoveFolder}
           onDesktopHotkeyChange={handleDesktopHotkeyChange}
+          onEnableShortcutArrowHide={() => handleShortcutArrowHiddenChange(true)}
           onEnableScheduledAutoStart={() =>
             applyAutoStartState({ mode: 'scheduled', silentStart: true })
           }
@@ -862,15 +936,18 @@ export const App: React.FC = () => {
           {route === 'home' ? (
             <HomePage
               activeTab={activeTab}
-              items={activeItems}
-              totalInTab={visibleRawTabItems.length}
+              items={homeDisplayItems}
+              totalInTab={tourDemoItems.length > 0 ? tourDemoItems.length : visibleRawTabItems.length}
               searchQuery={searchQuery}
               selectionMode={selectionMode}
               selectedIds={selectedIds}
+              hiddenIdsSet={hiddenSet}
               onSelectionChange={handleSelectionChange}
               onExportSelected={handleExportSelected}
               onHideSelected={() => handleHideItems(Array.from(selectedIds))}
+              onUnhideSelected={() => handleUnhideItems(Array.from(selectedIds))}
               onHideItem={(item) => handleHideItems([item.id])}
+              onUnhideItem={(item) => handleUnhideItems([item.id])}
               onClearSearch={() => setSearchQuery('')}
               onShowAllFilter={() => updateSettings({ contentFilter: 'all' })}
               onSelect={(item) => {
@@ -899,6 +976,7 @@ export const App: React.FC = () => {
               autoStartState={autoStartState}
               lockStatus={lockStatus}
               desktopVisibility={desktopVisibility}
+              shortcutArrowHidden={shortcutArrowHidden}
               workshopCount={workshopCount}
               hiddenCount={hiddenItems.length}
               updateState={updateState}
@@ -935,6 +1013,7 @@ export const App: React.FC = () => {
               }}
               onDesktopHiddenChange={handleDesktopHiddenChange}
               onTaskbarHiddenChange={handleTaskbarHiddenChange}
+              onShortcutArrowHiddenChange={handleShortcutArrowHiddenChange}
               onDesktopControlChange={handleDesktopControlChange}
               onDesktopHotkeyChange={handleDesktopHotkeyChange}
               onAddFolder={handleAddFolder}
@@ -996,6 +1075,10 @@ export const App: React.FC = () => {
           onSubmitted={(msg) => showToast(msg)}
           onClose={() => setFeedbackOpen(false)}
         />
+      )}
+
+      {!isLocked && !showOnboarding && route === 'home' && homeTourActive && (
+        <HomeTourOverlay messages={messages} onFinish={() => setHomeTourActive(false)} />
       )}
 
       {toastText && (

@@ -211,6 +211,10 @@ button {
   flex-shrink: 0;
 }
 
+.titlebar.is-maximized-drag {
+  -webkit-app-region: no-drag;
+}
+
 .titlebar-left,
 .titlebar-center,
 .titlebar-right {

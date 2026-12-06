@@ -1060,6 +1060,7 @@
     const taskbarLayer = document.getElementById('iso-layer-taskbar');
     const iconsToggle = document.getElementById('toggle-desk-icons');
     const taskbarToggle = document.getElementById('toggle-desk-taskbar');
+    const shortcutArrowToggle = document.getElementById('toggle-shortcut-arrow');
     const dblDesktopToggle = document.getElementById('toggle-dbl-desktop');
     const dblCtrlToggle = document.getElementById('toggle-dbl-ctrl');
     const rowDblDesktop = document.getElementById('row-dbl-desktop');
@@ -1072,6 +1073,7 @@
 
     let iconsShown = true;
     let taskbarShown = true;
+    let shortcutArrowHidden = false;
     let dblDesktopEnabled = true;
     let dblCtrlEnabled = true;
     let linkIcons = true;
@@ -1142,11 +1144,14 @@
 
     function syncDesktopUI() {
       iconsLayer?.classList.toggle('desktop-hidden', !iconsShown);
+      iconsLayer?.classList.toggle('is-arrows-hidden', shortcutArrowHidden);
       taskbarLayer?.classList.toggle('desktop-hidden', !taskbarShown);
       iconsToggle?.classList.toggle('is-on', iconsShown);
       iconsToggle?.setAttribute('aria-checked', String(iconsShown));
       taskbarToggle?.classList.toggle('is-on', taskbarShown);
       taskbarToggle?.setAttribute('aria-checked', String(taskbarShown));
+      shortcutArrowToggle?.classList.toggle('is-on', shortcutArrowHidden);
+      shortcutArrowToggle?.setAttribute('aria-checked', String(shortcutArrowHidden));
     }
 
     function flashRow(rowEl) {
@@ -1171,6 +1176,11 @@
 
     taskbarToggle?.addEventListener('click', () => {
       taskbarShown = !taskbarShown;
+      syncDesktopUI();
+    });
+
+    shortcutArrowToggle?.addEventListener('click', () => {
+      shortcutArrowHidden = !shortcutArrowHidden;
       syncDesktopUI();
     });
 
@@ -1737,6 +1747,7 @@
     'app.presets': 'Presets',
     'app.desktopIcons': 'Desktop Icons',
     'app.taskbar': 'Taskbar',
+    'app.hideShortcutArrow': 'Hide Shortcut Arrow',
     'app.dblDesktop': 'Desktop ×2',
     'app.dblCtrl': 'Ctrl ×2',
     'app.hotkey': 'Hotkey',
@@ -1776,7 +1787,7 @@
     'pil.p4t': 'Purely Local',
     'pil.p4d': 'No .pkg unpacking, zero telemetry or tracking, MIT open source.',
     'dl.title': 'Download Wallpaper++',
-    'dl.desc': 'Latest v1.2.0 · Free & open source for Windows 10 / 11 (64-bit).',
+    'dl.desc': 'Latest v1.2.1 · Free & open source for Windows 10 / 11 (64-bit).',
     'dl.setupTitle': 'Installer',
     'dl.recommended': 'Recommended',
     'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',

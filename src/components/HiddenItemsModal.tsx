@@ -27,46 +27,36 @@ export const HiddenItemsModal: React.FC<HiddenItemsModalProps> = ({
   }, [onClose]);
 
   return (
-    <div className="details-modal-backdrop" onClick={onClose}>
+    <div className="passcode-backdrop" onClick={onClose}>
       <div
-        className="details-modal glass-floating hidden-items-modal"
+        className="details-modal feedback-modal hidden-items-modal glass-floating"
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="details-modal-header">
-          <div className="details-modal-title-wrap">
-            <span className="inline-label-icon">
-              <EyeOff size={16} strokeWidth={2} />
+        <div className="details-modal-head">
+          <div className="feedback-modal-icon">
+            <EyeOff size={18} strokeWidth={2} />
+          </div>
+          <div className="details-modal-heading">
+            <h3 className="details-modal-title">{messages.hiddenItems}</h3>
+            <span className="details-modal-path">
+              {items.length > 0
+                ? `${items.length}${messages.selectedSuffix ? ` ${messages.selectedSuffix}` : ''}`
+                : messages.hiddenEmpty}
             </span>
-            <h3 className="details-modal-title">
-              {messages.hiddenItems}
-              {items.length > 0 && (
-                <span className="hidden-items-count">{items.length}</span>
-              )}
-            </h3>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
-            {items.length > 0 && (
-              <button type="button" className="pill-btn" onClick={onRestoreAll}>
-                <span className="inline-label-icon">
-                  <RotateCcw size={13} strokeWidth={2} />
-                </span>
-                <span>{messages.restoreAll}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onClose}
-              aria-label={messages.cancel}
-            >
-              <X size={16} strokeWidth={2} />
-            </button>
-          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            aria-label={messages.cancel}
+          >
+            <X size={16} strokeWidth={2} />
+          </button>
         </div>
 
-        <div className="details-modal-body">
+        <div className="details-modal-body hidden-items-body">
           {items.length === 0 ? (
             <div className="hidden-items-empty">
               <Eye size={24} strokeWidth={1.6} />
@@ -115,6 +105,17 @@ export const HiddenItemsModal: React.FC<HiddenItemsModalProps> = ({
             </div>
           )}
         </div>
+
+        {items.length > 0 && (
+          <div className="details-modal-footer">
+            <button type="button" className="pill-btn pill-btn--accent" onClick={onRestoreAll}>
+              <span className="inline-label-icon">
+                <RotateCcw size={14} strokeWidth={2} />
+              </span>
+              <span>{messages.restoreAll}</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

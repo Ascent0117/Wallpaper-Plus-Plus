@@ -203,28 +203,28 @@ export function getMaterialMetrics(
   if (mode === 'transparent') {
     const map: Record<MaterialLevel, MaterialMetrics> = {
       low: {
-        bgAlpha: isDark ? 0.78 : 0.80,
-        surfaceAlpha: isDark ? 0.72 : 0.76,
-        elevatedAlpha: isDark ? 0.82 : 0.86,
-        controlAlpha: isDark ? 0.72 : 0.78,
+        bgAlpha: isDark ? 0.72 : 0.48,
+        surfaceAlpha: isDark ? 0.68 : 0.52,
+        elevatedAlpha: isDark ? 0.80 : 0.76,
+        controlAlpha: isDark ? 0.68 : 0.58,
         blurPx: 0,
-        glowOpacity: 0.45,
+        glowOpacity: isDark ? 0.40 : 0.20,
       },
       medium: {
-        bgAlpha: isDark ? 0.54 : 0.58,
-        surfaceAlpha: isDark ? 0.56 : 0.62,
-        elevatedAlpha: isDark ? 0.68 : 0.74,
-        controlAlpha: isDark ? 0.58 : 0.66,
+        bgAlpha: isDark ? 0.48 : 0.26,
+        surfaceAlpha: isDark ? 0.52 : 0.34,
+        elevatedAlpha: isDark ? 0.66 : 0.62,
+        controlAlpha: isDark ? 0.54 : 0.42,
         blurPx: 0,
-        glowOpacity: 0.30,
+        glowOpacity: isDark ? 0.26 : 0.10,
       },
       high: {
-        bgAlpha: isDark ? 0.30 : 0.34,
-        surfaceAlpha: isDark ? 0.40 : 0.46,
-        elevatedAlpha: isDark ? 0.54 : 0.62,
-        controlAlpha: isDark ? 0.46 : 0.56,
+        bgAlpha: isDark ? 0.24 : 0.10,
+        surfaceAlpha: isDark ? 0.36 : 0.20,
+        elevatedAlpha: isDark ? 0.52 : 0.48,
+        controlAlpha: isDark ? 0.42 : 0.28,
         blurPx: 0,
-        glowOpacity: 0.18,
+        glowOpacity: isDark ? 0.14 : 0.04,
       },
     };
     return map[level];

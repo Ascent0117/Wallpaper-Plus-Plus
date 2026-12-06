@@ -229,6 +229,229 @@
   cursor: none !important;
 }
 
+/* ==================== Player Right-Side Playlist Drawer ==================== */
+.player-playlist-drawer {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  bottom: 86px;
+  width: min(304px, 34vw);
+  min-width: 240px;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 42;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(24px, 0, 0) scale(0.98);
+  transition: opacity 200ms var(--ease-apple), transform 240ms var(--ease-spring);
+}
+
+.player-playlist-drawer.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.player-playlist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 12px 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.player-playlist-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.player-playlist-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.player-playlist-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-pill);
+  border: 1px solid var(--border-subtle);
+}
+
+.player-playlist-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.player-playlist-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.player-playlist-list::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.player-playlist-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-apple), border-color 140ms var(--ease-apple);
+}
+
+.player-playlist-item:hover {
+  background: var(--scrim-hover);
+}
+
+.player-playlist-item.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(var(--accent-rgb), 0.34);
+}
+
+.player-playlist-thumb {
+  position: relative;
+  width: 68px;
+  height: 40px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: rgba(128, 128, 138, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.player-playlist-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.player-playlist-playing-badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.38);
+  color: #fff;
+}
+
+.player-playlist-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.player-playlist-item.is-active .player-playlist-name {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ==================== Home Post-Onboarding Spotlight Tour ==================== */
+.home-tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  pointer-events: auto;
+}
+
+.home-tour-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 10, 16, 0.48);
+}
+
+.home-tour-spotlight {
+  position: fixed;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 9999px rgba(8, 10, 16, 0.48),
+    0 0 0 2px var(--accent),
+    0 0 20px rgba(var(--accent-rgb), 0.48);
+  pointer-events: none;
+  transition: left 260ms var(--ease-spring), top 260ms var(--ease-spring),
+    width 260ms var(--ease-spring), height 260ms var(--ease-spring);
+}
+
+.home-tour-card {
+  position: fixed;
+  padding: 14px 16px 14px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: left 260ms var(--ease-spring), top 260ms var(--ease-spring);
+  animation: wpp-center-fade-slide 180ms var(--ease-spring);
+}
+
+.home-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.home-tour-step-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.home-tour-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.home-tour-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.home-tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .player-video {
   width: 100%;
   height: 100%;
@@ -1700,8 +1923,46 @@
 
 /* ==================== Hidden Items Restore Modal ==================== */
 .hidden-items-modal {
-  width: min(560px, calc(100vw - 48px));
-  max-height: min(620px, calc(100vh - 88px));
+  width: min(520px, calc(100vw - 48px));
+  max-height: min(600px, calc(100vh - 88px));
+}
+
+.hidden-items-body {
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.hidden-items-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.hidden-items-body::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.card-hidden-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(18, 20, 26, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.media-card.is-hidden-card .media-thumb {
+  opacity: 0.68;
 }
 
 .hidden-items-count {
