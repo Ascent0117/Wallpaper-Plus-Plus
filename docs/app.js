@@ -1819,9 +1819,6 @@
     'pil.p4d': 'No .pkg unpacking, zero telemetry or tracking, MIT open source.',
     'dl.title': 'Download Wallpaper++',
     'dl.desc': 'Latest v1.2.3 · Free & open source for Windows 10 / 11 (64-bit).',
-    'dl.routeAuto': 'Auto',
-    'dl.routeOfficial': 'Official CDN',
-    'dl.routeDirect': 'GitHub Direct',
     'dl.setupTitle': 'Installer',
     'dl.recommended': 'Recommended',
     'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',
@@ -1881,10 +1878,7 @@
     applyTheme(currentPreset, appearanceMode);
     applyPlatformUI();
     window.__wppSyncHotkeyLabel?.();
-    requestAnimationFrame(() => {
-      window.__wppSyncNavThumb?.();
-      window.__wppSyncRouteThumb?.();
-    });
+    requestAnimationFrame(() => window.__wppSyncNavThumb?.());
   }
 
   document.getElementById('lang-toggle')?.addEventListener('click', () => {
@@ -1899,24 +1893,6 @@
     const portableLink = document.getElementById('dl-portable-link');
     const portableMeta = document.getElementById('dl-portable-meta');
     const ddVersion = document.getElementById('dd-version');
-    const routeBar = document.getElementById('dl-route-bar');
-    const routeThumb = document.getElementById('dl-route-thumb');
-    const routePills = routeBar ? Array.from(routeBar.querySelectorAll('.dl-route-pill')) : [];
-
-    function syncRouteThumb() {
-      if (!routeThumb) return;
-      const activeBtn = routePills.find((p) => p.classList.contains('is-active'));
-      if (activeBtn && activeBtn.offsetWidth > 0) {
-        routeThumb.style.width = `${activeBtn.offsetWidth}px`;
-        routeThumb.style.transform = `translate3d(${activeBtn.offsetLeft - 3}px, 0, 0)`;
-        routeThumb.classList.add('is-ready');
-      } else {
-        routeThumb.classList.remove('is-ready');
-      }
-    }
-
-    window.__wppSyncRouteThumb = syncRouteThumb;
-    window.addEventListener('resize', syncRouteThumb, { passive: true });
 
     let officialSetupUrl =
       setupLink?.getAttribute('href') ||
@@ -1924,7 +1900,6 @@
     let officialPortableUrl =
       portableLink?.getAttribute('href') ||
       `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.3/Wallpaper++-1.2.3-Portable.exe`;
-    let routeMode = 'auto';
     let autoUseOfficial = null; // null = pending, false = GitHub direct, true = Official CF CDN
     let autoProbePromise = null;
 
@@ -1947,13 +1922,7 @@
     function buildDownloadUrl(rawUrl, useOfficialOverride) {
       if (!rawUrl) return rawUrl;
       const useOfficial =
-        useOfficialOverride !== undefined
-          ? useOfficialOverride
-          : routeMode === 'official'
-          ? true
-          : routeMode === 'direct'
-          ? false
-          : Boolean(autoUseOfficial);
+        useOfficialOverride !== undefined ? useOfficialOverride : Boolean(autoUseOfficial);
       return useOfficial ? toOfficialRelayUrl(rawUrl) : toGithubDirectUrl(rawUrl);
     }
 
@@ -1965,7 +1934,7 @@
       if (portableHref && portableLink) portableLink.href = portableHref;
     }
 
-    // Auto-select: GitHub Direct when reachable within 1.8s, otherwise seamlessly switch to Official CF CDN
+    // Silent auto-switch: GitHub Direct when reachable within 1.8s, otherwise Official CF CDN
     function detectAutoRoute() {
       if (autoProbePromise) return autoProbePromise;
       const ctrl = new AbortController();
@@ -1993,11 +1962,11 @@
     [heroDlBtn, setupLink, portableLink].forEach((anchor) => {
       if (!anchor) return;
       anchor.addEventListener('click', (e) => {
-        if (routeMode !== 'auto' || autoUseOfficial !== null) return;
+        if (autoUseOfficial !== null) return;
         e.preventDefault();
         const labelEl = anchor.querySelector('span');
         const origText = labelEl ? labelEl.textContent : '';
-        if (labelEl) labelEl.textContent = currentLang === 'en' ? 'Selecting…' : '选线中…';
+        if (labelEl) labelEl.textContent = currentLang === 'en' ? 'Preparing…' : '准备下载…';
         anchor.style.pointerEvents = 'none';
         detectAutoRoute().then((useOfficial) => {
           if (labelEl) labelEl.textContent = origText;
@@ -2010,18 +1979,7 @@
       });
     });
 
-    routePills.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        routeMode = btn.dataset.routeMode || 'auto';
-        routePills.forEach((p) => p.classList.toggle('is-active', p === btn));
-        syncRouteThumb();
-        applyDownloadHrefs();
-      });
-    });
-
-    // Apply initial hrefs, position sliding thumb, and run background GitHub direct probe
     applyDownloadHrefs();
-    requestAnimationFrame(syncRouteThumb);
     void detectAutoRoute();
 
     function applyReleaseData(info) {
