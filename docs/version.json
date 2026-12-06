@@ -10,10 +10,6 @@
     "portable": "6ebca1eb81d6eeecb4490cf0a1e0dff741da7939c78604cd8f13ca7e98a85f87"
   },
   "mirrorPrefixes": [
-    "https://edgeone.gh-proxy.org/",
-    "https://cdn.gh-proxy.org/",
-    "https://github.akams.cn/",
-    "https://gh-proxy.org/",
-    "https://gh-proxy.com/"
+    "https://wallpaper-plus-plus.pages.dev/dl/"
   ]
 }
