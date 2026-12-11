@@ -198,8 +198,77 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     }, SORT_HOVER_CLOSE_DELAY_MS);
   };
 
+  const dragRef = useRef<{
+    armed: boolean;
+    startX: number;
+    startY: number;
+  }>({
+    armed: false,
+    startX: 0,
+    startY: 0,
+  });
+  const lastDownRef = useRef<{ time: number; x: number; y: number }>({
+    time: 0,
+    x: 0,
+    y: 0,
+  });
+
+  const handleTitlebarPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('.no-drag, button, input, [role="menu"]')) return;
+
+    // Jitter-tolerant double-click detector (420ms, 14px radius) so high-DPI mouse twitch
+    // never cancels Chromium's strict 4px dblclick or misfires into a window drag.
+    const now = performance.now();
+    const prev = lastDownRef.current;
+    if (
+      !isLocked &&
+      prev.time > 0 &&
+      now - prev.time <= 420 &&
+      Math.hypot(e.clientX - prev.x, e.clientY - prev.y) <= 14
+    ) {
+      lastDownRef.current = { time: 0, x: 0, y: 0 };
+      dragRef.current.armed = false;
+      e.preventDefault();
+      void window.wpp?.toggleMaximize();
+      return;
+    }
+
+    lastDownRef.current = { time: now, x: e.clientX, y: e.clientY };
+    dragRef.current = {
+      armed: true,
+      startX: e.clientX,
+      startY: e.clientY,
+    };
+  };
+
+  const handleTitlebarPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const d = dragRef.current;
+    if (!d.armed) return;
+    if ((e.buttons & 1) === 0) {
+      d.armed = false;
+      return;
+    }
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return;
+    d.armed = false;
+    lastDownRef.current.time = 0;
+    const ratioX = window.innerWidth > 0 ? e.clientX / window.innerWidth : 0.5;
+    window.wpp?.startDragMove({ ratioX, clientY: e.clientY });
+  };
+
+  const cancelTitlebarDrag = () => {
+    dragRef.current.armed = false;
+  };
+
   return (
-    <header className="titlebar">
+    <header
+      className="titlebar"
+      onPointerDown={handleTitlebarPointerDown}
+      onPointerMove={handleTitlebarPointerMove}
+      onPointerUp={cancelTitlebarDrag}
+      onPointerCancel={cancelTitlebarDrag}
+    >
       <div className="titlebar-left">
         {hideChromeControls || route === 'home' ? (
           <div className="brand-mark">

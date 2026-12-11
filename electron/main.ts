@@ -30,7 +30,11 @@ import {
 } from './settingsStore';
 import {
   applyWindowMaterial,
+  beginNativeWindowDrag,
+  getWindowNumericHwnd,
+  hideOverlayWindow,
   initWindowChrome,
+  showOverlayBehindWindow,
   syncWin10RoundedCorners,
 } from './windowEffects';
 import {
@@ -39,7 +43,7 @@ import {
   setAutoStartState,
 } from './startupManager';
 import { getShortcutArrowHidden, setShortcutArrowHidden } from './shortcutArrow';
-import { DesktopBridge } from './desktopBridge';
+import { DesktopBridge, WinSnapDirection } from './desktopBridge';
 import { AppUpdater } from './updater';
 import {
   AppSettings,
@@ -81,6 +85,7 @@ const MIME_MAP: Record<string, string> = {
 };
 
 let mainWindow: BrowserWindow | null = null;
+let snapPreviewWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isWindowRevealed = false;
 let isQuitting = false;
@@ -88,7 +93,12 @@ let isHidingToTray = false;
 let sessionUnlocked = false;
 let lastRevealedAt = 0;
 let lastNormalBounds: Electron.Rectangle | null = null;
+let snapState: 'left' | 'right' | null = null;
+let suppressEdgeSnapUntil = 0;
 let saveBoundsTimer: NodeJS.Timeout | null = null;
+let isNativeDragging = false;
+let pendingSnapZone: 'top' | 'left' | 'right' | null = null;
+let pendingSnapDisplayId: number | null = null;
 let wakeWatcher: fs.FSWatcher | null = null;
 const isSilentLaunch = process.argv.includes('--silent');
 const allowedRoots = new Set<string>();
@@ -250,11 +260,14 @@ function revealMainWindow(): void {
     mainWindow.show();
   }
   mainWindow.focus();
+  desktopBridge.setAppWindowHandle(getWindowNumericHwnd(mainWindow));
   desktopBridge.requestSync();
 }
 
 function hideToTray(): void {
   persistWindowBoundsNow();
+  hideSnapPreview();
+  desktopBridge.setAppWindowHandle(0);
   ensureTray();
   const settings = loadSettings();
   if (settings.lockTrigger === 'window') {
@@ -376,12 +389,9 @@ function getSafeNormalBounds(preferred?: Electron.Rectangle | null): Electron.Re
 
 function captureNormalBoundsIfValid(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMaximized() || mainWindow.isFullScreen()) return;
+  if (mainWindow.isMaximized() || mainWindow.isFullScreen() || snapState) return;
   if (isWorkAreaFilled(mainWindow)) return;
   const b = mainWindow.getBounds();
-  const wa = screen.getDisplayMatching(b).workArea;
-  // Don't overwrite normal bounds with a Windows Aero-snapped half-height/full-height strip
-  if (b.height >= wa.height - 16 && b.width <= wa.width * 0.6) return;
   if (b.width >= 720 && b.height >= 520) {
     lastNormalBounds = { ...b };
   }
@@ -400,7 +410,7 @@ function persistWindowBoundsNow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const isMax = mainWindow.isMaximized();
   const curBounds =
-    isMax || isWorkAreaFilled(mainWindow)
+    isMax || snapState || isWorkAreaFilled(mainWindow)
       ? getSafeNormalBounds(lastNormalBounds)
       : mainWindow.getBounds();
   saveSettings({
@@ -425,24 +435,47 @@ function schedulePersistBounds(): void {
 function maximizeMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   captureNormalBoundsIfValid();
+  suppressEdgeSnapUntil = Date.now() + 500;
+  snapState = null;
   if (!mainWindow.isMaximized()) {
     mainWindow.maximize();
   }
 }
 
-function restoreMainWindow(): void {
+function restoreMainWindow(dragAnchor?: {
+  cursor: Electron.Point;
+  ratioX: number;
+  clientY: number;
+}): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const target = getSafeNormalBounds(lastNormalBounds);
+  suppressEdgeSnapUntil = Date.now() + (dragAnchor ? 150 : 500);
+  snapState = null;
+  const base = getSafeNormalBounds(lastNormalBounds);
+  const target: Electron.Rectangle = dragAnchor
+    ? {
+        x: Math.round(dragAnchor.cursor.x - base.width * dragAnchor.ratioX),
+        y: Math.round(dragAnchor.cursor.y - dragAnchor.clientY),
+        width: base.width,
+        height: base.height,
+      }
+    : base;
+
   if (mainWindow.isMaximized()) {
     mainWindow.unmaximize();
   }
-  // Guard against Win32 SW_RESTORE keeping a stale workArea-filled rcNormalPosition
-  setTimeout(() => {
-    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized()) return;
-    if (isWorkAreaFilled(mainWindow)) {
-      mainWindow.setBounds(target);
-    }
-  }, 30);
+  mainWindow.setBounds(target);
+
+  // Guard against Win32 SW_RESTORE asynchronously re-applying a stale full-screen rcNormalPosition
+  if (!dragAnchor) {
+    setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized()) return;
+      if (isWorkAreaFilled(mainWindow)) {
+        suppressEdgeSnapUntil = Date.now() + 300;
+        mainWindow.setBounds(target);
+      }
+    }, 30);
+  }
+
   reapplyWindowChromeAndMaterial();
   schedulePersistBounds();
   mainWindow.webContents.send('window:maximizeChanged', false);
@@ -456,6 +489,151 @@ function toggleMaximizeMainWindow(): boolean {
   }
   maximizeMainWindow();
   return true;
+}
+
+function snapMainWindowHalf(side: 'left' | 'right', refPoint?: Electron.Point): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  captureNormalBoundsIfValid();
+  const display = refPoint
+    ? screen.getDisplayNearestPoint(refPoint)
+    : screen.getDisplayMatching(mainWindow.getBounds());
+  const wa = display.workArea;
+  suppressEdgeSnapUntil = Date.now() + 450;
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize();
+  }
+  const halfW = Math.floor(wa.width / 2);
+  mainWindow.setBounds({
+    x: side === 'left' ? wa.x : wa.x + halfW,
+    y: wa.y,
+    width: side === 'left' ? halfW : wa.width - halfW,
+    height: wa.height,
+  });
+  snapState = side;
+  schedulePersistBounds();
+}
+
+function handleKeyboardSnap(dir: WinSnapDirection): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (dir === 'left') {
+    if (snapState === 'right') {
+      restoreMainWindow();
+    } else {
+      snapMainWindowHalf('left');
+    }
+  } else if (dir === 'right') {
+    if (snapState === 'left') {
+      restoreMainWindow();
+    } else {
+      snapMainWindowHalf('right');
+    }
+  } else if (dir === 'up') {
+    maximizeMainWindow();
+  } else if (dir === 'down') {
+    if (mainWindow.isMaximized() || isWorkAreaFilled(mainWindow) || snapState) {
+      restoreMainWindow();
+    } else {
+      mainWindow.minimize();
+    }
+  }
+}
+
+function ensureSnapPreviewWindow(): BrowserWindow | null {
+  if (process.platform !== 'win32') return null;
+  if (snapPreviewWin && !snapPreviewWin.isDestroyed()) return snapPreviewWin;
+  const win = new BrowserWindow({
+    width: 400,
+    height: 300,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    focusable: false,
+    skipTaskbar: true,
+    show: false,
+    backgroundColor: '#00000000',
+  });
+  win.setIgnoreMouseEvents(true);
+  const html =
+    '<!doctype html><html><body style="margin:0;padding:8px;box-sizing:border-box;width:100vw;height:100vh;background:transparent;overflow:hidden;">' +
+    '<div style="width:100%;height:100%;border-radius:12px;background:rgba(125,180,255,0.16);border:2px solid rgba(145,200,255,0.72);box-shadow:inset 0 1px 0 rgba(255,255,255,0.28),0 8px 32px rgba(0,0,0,0.18);box-sizing:border-box;"></div>' +
+    '</body></html>';
+  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+  win.on('closed', () => {
+    if (snapPreviewWin === win) snapPreviewWin = null;
+  });
+  snapPreviewWin = win;
+  return win;
+}
+
+function hideSnapPreview(): void {
+  pendingSnapZone = null;
+  pendingSnapDisplayId = null;
+  if (snapPreviewWin && !snapPreviewWin.isDestroyed()) {
+    hideOverlayWindow(snapPreviewWin);
+  }
+}
+
+function computeSnapZone(
+  cursor: Electron.Point,
+  curBounds: Electron.Rectangle,
+  wa: Electron.Rectangle
+): 'top' | 'left' | 'right' | null {
+  // Primary: cursor near screen bezel (generous 28px side / 24px top zones)
+  if (cursor.x <= wa.x + 28) return 'left';
+  if (cursor.x >= wa.x + wa.width - 28) return 'right';
+  if (cursor.y <= wa.y + 24) return 'top';
+
+  // Secondary: user grabbed lower part of titlebar and pushed window against top/side screen edge
+  if (curBounds.y <= wa.y - 4 && cursor.y <= wa.y + 72) return 'top';
+  if (curBounds.x <= wa.x - 48) return 'left';
+  if (curBounds.x + curBounds.width >= wa.x + wa.width + 48) return 'right';
+  return null;
+}
+
+function updateLiveSnapPreview(): void {
+  if (
+    !isNativeDragging ||
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    mainWindow.isMaximized() ||
+    mainWindow.isFullScreen() ||
+    Date.now() < suppressEdgeSnapUntil
+  ) {
+    hideSnapPreview();
+    return;
+  }
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor);
+  const wa = display.workArea;
+  const curBounds = mainWindow.getBounds();
+  const zone = computeSnapZone(cursor, curBounds, wa);
+
+  if (!zone) {
+    hideSnapPreview();
+    return;
+  }
+
+  if (pendingSnapZone === zone && pendingSnapDisplayId === display.id) {
+    return;
+  }
+  pendingSnapZone = zone;
+  pendingSnapDisplayId = display.id;
+
+  const preview = snapPreviewWin && !snapPreviewWin.isDestroyed() ? snapPreviewWin : null;
+  if (!preview) return;
+  const halfW = Math.floor(wa.width / 2);
+  const target: Electron.Rectangle =
+    zone === 'top'
+      ? { x: wa.x, y: wa.y, width: wa.width, height: wa.height }
+      : zone === 'left'
+      ? { x: wa.x, y: wa.y, width: halfW, height: wa.height }
+      : { x: wa.x + halfW, y: wa.y, width: wa.width - halfW, height: wa.height };
+
+  showOverlayBehindWindow(preview, mainWindow, target);
 }
 
 function createWindow(showOnReady = true): void {
@@ -494,8 +672,8 @@ function createWindow(showOnReady = true): void {
     minWidth: 720,
     minHeight: 520,
     frame: false,
-    transparent: false,
-    thickFrame: true,
+    transparent: true,
+    hasShadow: false,
     roundedCorners: true,
     autoHideMenuBar: true,
     backgroundColor: '#00000000',
@@ -513,12 +691,124 @@ function createWindow(showOnReady = true): void {
   });
 
   mainWindow.setMenu(null);
+  snapState = null;
+  suppressEdgeSnapUntil = 0;
   lastNormalBounds = mainWindow.getBounds();
+
+  let lastDragEndHandledAt = 0;
+  const handleWindowDragEnded = () => {
+    const activePreviewZone = pendingSnapZone;
+    isNativeDragging = false;
+    hideSnapPreview();
+    if (
+      !mainWindow ||
+      mainWindow.isDestroyed() ||
+      mainWindow.isMaximized() ||
+      mainWindow.isFullScreen()
+    ) {
+      return;
+    }
+    const now = Date.now();
+    if (now < suppressEdgeSnapUntil || now - lastDragEndHandledAt < 80) {
+      return;
+    }
+    lastDragEndHandledAt = now;
+
+    const cursor = screen.getCursorScreenPoint();
+    const display = screen.getDisplayNearestPoint(cursor);
+    const wa = display.workArea;
+    const curBounds = mainWindow.getBounds();
+    const zone = activePreviewZone || computeSnapZone(cursor, curBounds, wa);
+
+    if (zone === 'top') {
+      const base = getSafeNormalBounds(lastNormalBounds);
+      const baseDisplay = screen.getDisplayMatching(base);
+      if (baseDisplay.id !== display.id) {
+        lastNormalBounds = {
+          x: Math.round(wa.x + (wa.width - base.width) / 2),
+          y: Math.round(wa.y + (wa.height - base.height) / 2),
+          width: base.width,
+          height: base.height,
+        };
+      } else {
+        lastNormalBounds = base;
+      }
+      suppressEdgeSnapUntil = Date.now() + 500;
+      snapState = null;
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMaximized()) {
+          mainWindow.maximize();
+        }
+      }, 16);
+      return;
+    }
+    if (zone === 'left' || zone === 'right') {
+      suppressEdgeSnapUntil = Date.now() + 450;
+      const snapPoint = { ...cursor };
+      const snapSide = zone;
+      setTimeout(() => snapMainWindowHalf(snapSide, snapPoint), 16);
+      return;
+    }
+    if (snapState) {
+      const base = getSafeNormalBounds(lastNormalBounds);
+      suppressEdgeSnapUntil = Date.now() + 300;
+      mainWindow.setBounds({
+        x: curBounds.x,
+        y: curBounds.y,
+        width: base.width,
+        height: base.height,
+      });
+      snapState = null;
+    }
+    captureNormalBoundsIfValid();
+    schedulePersistBounds();
+  };
+
+  // Hook native Win32 drag lifecycle messages for live frosted snap preview & 100% reliable edge snap
+  if (process.platform === 'win32') {
+    mainWindow.hookWindowMessage(0x00a3, () => {
+      toggleMaximizeMainWindow();
+    });
+    mainWindow.hookWindowMessage(0x0231, () => {
+      // WM_ENTERSIZEMOVE (never create a new BrowserWindow here so Win32 mouse capture stays intact)
+      isNativeDragging = true;
+    });
+    mainWindow.hookWindowMessage(0x0003, () => {
+      // WM_MOVE (fires continuously inside native modal drag loop)
+      if (isNativeDragging) {
+        updateLiveSnapPreview();
+      }
+    });
+    mainWindow.hookWindowMessage(0x0232, () => {
+      // WM_EXITSIZEMOVE
+      handleWindowDragEnded();
+    });
+  }
 
   // Mouse side back button (XButton1) -> Navigate back
   mainWindow.on('app-command', (_evt, cmd) => {
     if (cmd === 'browser-backward') {
       mainWindow?.webContents.send('app:navigateBack');
+    }
+  });
+
+  // Keyboard window snap hotkeys: Ctrl + Alt + ArrowLeft / ArrowRight / ArrowUp / ArrowDown
+  // (Native Win + ArrowLeft / ArrowRight / ArrowUp / ArrowDown is also handled by wpp-desktop-helper.exe)
+  mainWindow.webContents.on('before-input-event', (evt, input) => {
+    if (input.type !== 'keyDown' || !input.control || !input.alt || input.shift) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (input.key === 'ArrowLeft') {
+      evt.preventDefault();
+      handleKeyboardSnap('left');
+    } else if (input.key === 'ArrowRight') {
+      evt.preventDefault();
+      handleKeyboardSnap('right');
+    } else if (input.key === 'ArrowUp') {
+      evt.preventDefault();
+      handleKeyboardSnap('up');
+    } else if (input.key === 'ArrowDown') {
+      evt.preventDefault();
+      handleKeyboardSnap('down');
     }
   });
 
@@ -533,6 +823,12 @@ function createWindow(showOnReady = true): void {
       if (shouldStartMaximized && !mainWindow.isMaximized()) {
         maximizeMainWindow();
       }
+      // Pre-warm hidden snap preview window after main window is shown so WM_ENTERSIZEMOVE never spawns a window
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          ensureSnapPreviewWindow();
+        }
+      }, 600);
     } else {
       ensureTray();
     }
@@ -549,11 +845,15 @@ function createWindow(showOnReady = true): void {
   mainWindow.on('closed', () => {
     if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
     saveBoundsTimer = null;
+    isNativeDragging = false;
+    hideSnapPreview();
+    desktopBridge.setAppWindowHandle(0);
     mainWindow = null;
     isWindowRevealed = false;
   });
 
   mainWindow.on('maximize', () => {
+    snapState = null;
     reapplyWindowChromeAndMaterial();
     schedulePersistBounds();
     mainWindow?.webContents.send('window:maximizeChanged', true);
@@ -573,15 +873,12 @@ function createWindow(showOnReady = true): void {
     }
   });
   mainWindow.on('moved', () => {
-    if (mainWindow && isWindowRevealed && !mainWindow.isMaximized()) {
-      captureNormalBoundsIfValid();
-      schedulePersistBounds();
-    }
+    handleWindowDragEnded();
   });
   mainWindow.on('resize', () => {
     if (mainWindow && isWindowRevealed) {
       syncWin10RoundedCorners(mainWindow);
-      if (!mainWindow.isMaximized()) {
+      if (!mainWindow.isMaximized() && !snapState && Date.now() >= suppressEdgeSnapUntil) {
         captureNormalBoundsIfValid();
         schedulePersistBounds();
       }
@@ -589,6 +886,7 @@ function createWindow(showOnReady = true): void {
   });
   mainWindow.on('focus', () => {
     if (!mainWindow || !isWindowRevealed) return;
+    desktopBridge.setAppWindowHandle(getWindowNumericHwnd(mainWindow));
     desktopBridge.requestSync();
   });
 
@@ -933,6 +1231,34 @@ function registerIpcHandlers(): void {
       ? mainWindow.isMaximized() || isWorkAreaFilled(mainWindow)
       : false
   );
+  ipcMain.on(
+    'window:startDragMove',
+    (_evt, payload: { ratioX: number; clientY: number }) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const cursor = screen.getCursorScreenPoint();
+      const ratioX = Math.max(0.1, Math.min(0.9, Number(payload?.ratioX) || 0.5));
+      const clientY = Math.max(12, Math.min(36, Math.round(Number(payload?.clientY) || 22)));
+
+      if (mainWindow.isMaximized() || isWorkAreaFilled(mainWindow)) {
+        restoreMainWindow({ cursor, ratioX, clientY });
+      } else if (snapState) {
+        // Dragging away from a left/right half-snap immediately restores original width/height under cursor
+        const base = getSafeNormalBounds(lastNormalBounds);
+        snapState = null;
+        suppressEdgeSnapUntil = Date.now() + 120;
+        mainWindow.setBounds({
+          x: Math.round(cursor.x - base.width * ratioX),
+          y: Math.round(cursor.y - clientY),
+          width: base.width,
+          height: base.height,
+        });
+      }
+
+      // Hand off to Windows' native DWM hardware move loop (WM_SYSCOMMAND 0xF012):
+      // zero-lag 144Hz tracking + guaranteed WM_EXITSIZEMOVE on release without thickFrame/WS_CAPTION.
+      beginNativeWindowDrag(mainWindow);
+    }
+  );
   ipcMain.handle('window:close', () => {
     if (loadSettings().closeToTray) {
       hideToTray();
@@ -1024,6 +1350,9 @@ if (!gotLock) {
     desktopBridge.onVisibilityChanged((vis) => {
       mainWindow?.webContents.send('desktop:visibilityChanged', vis);
     });
+    desktopBridge.onWinSnap((dir) => {
+      handleKeyboardSnap(dir);
+    });
 
     if (isSilentLaunch) {
       // Zero-renderer silent boot: only Tray + Desktop Helper + Global Hotkey run (~25MB RAM)
@@ -1045,6 +1374,10 @@ if (!gotLock) {
       wakeWatcher?.close();
       wakeWatcher = null;
     } catch {}
+    if (snapPreviewWin && !snapPreviewWin.isDestroyed()) {
+      snapPreviewWin.destroy();
+      snapPreviewWin = null;
+    }
     appUpdater?.applyPendingOnQuit();
     appUpdater?.stop();
     globalShortcut.unregisterAll();
