@@ -6,8 +6,8 @@
   "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.6/Wallpaper++-1.2.6-Portable.exe",
   "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.6",
   "sha256": {
-    "setup": "89994d078609895642bd2a6cb88a5cac11d5fb5265dd1dfcd8e9455084c60f4e",
-    "portable": "56d6a6960c0082276ac5fc4bd5dc65eec3d34f93dafd748dd9ddd3dbd5998f3d"
+    "setup": "d77ac487248b38e65e2c454c94c8cf79461dd17597ebce89c433fb30de9b8da4",
+    "portable": "ee11bf0fc12ece99c9e083a68de8c356a7e6a770092253827ea90f4af0457226"
   },
   "mirrorPrefixes": []
 }

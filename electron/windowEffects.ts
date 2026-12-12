@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow } from 'electron';
 import { MaterialLevel, MaterialMode } from './types';
 
 function getWindowsBuild(): number {
@@ -31,8 +31,6 @@ const WM_SYSCOMMAND = 0x0112;
 const SC_MAXIMIZE = 0xf030;
 const SC_RESTORE = 0xf120;
 
-const DWMWA_NCRENDERING_POLICY = 2;
-const DWMNCRP_DISABLED = 1;
 const DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 const DWMWA_WINDOW_CORNER_PREFERENCE = 33;
 const DWMWA_SYSTEMBACKDROP_TYPE = 38;
@@ -40,6 +38,10 @@ const DWMWA_SYSTEMBACKDROP_TYPE = 38;
 const DWMWCP_ROUND = 2;
 const DWMSBT_NONE = 1;
 const DWMSBT_TRANSIENTWINDOW = 3; // Acrylic
+
+export function getOpaqueFallbackBg(isDark: boolean): string {
+  return isDark ? '#14161b' : '#f2f4f8';
+}
 
 interface Win32Apis {
   dwmSetWindowAttribute: (
@@ -50,14 +52,7 @@ interface Win32Apis {
   ) => number;
   dwmExtendFrameFull: (hwnd: number | bigint) => number;
   isZoomed: (hwnd: number | bigint) => boolean;
-  sendSysCommand: (hwnd: number | bigint, cmd: number) => void;
-  setWin10RoundRegion: (
-    hwnd: number | bigint,
-    fallbackW: number,
-    fallbackH: number,
-    radiusPx: number
-  ) => void;
-  clearWin10Region: (hwnd: number | bigint) => void;
+  postSysCommand: (hwnd: number | bigint, cmd: number) => void;
 }
 
 let cachedApis: Win32Apis | null | undefined = undefined;
@@ -81,13 +76,6 @@ function loadWin32Apis(): Win32Apis | null {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const koffi = require('koffi');
 
-    const RECT = koffi.struct('RECT', {
-      left: 'long',
-      top: 'long',
-      right: 'long',
-      bottom: 'long',
-    });
-
     const MARGINS = koffi.struct('MARGINS', {
       cxLeftWidth: 'int',
       cxRightWidth: 'int',
@@ -97,7 +85,6 @@ function loadWin32Apis(): Win32Apis | null {
 
     const user32 = koffi.load('user32.dll');
     const dwmapi = koffi.load('dwmapi.dll');
-    const gdi32 = koffi.load('gdi32.dll');
 
     const rawDwmSetAttr = dwmapi.func(
       'long __stdcall DwmSetWindowAttribute(uintptr_t hwnd, uint32 attr, void *pvAttribute, uint32 cbAttribute)'
@@ -106,16 +93,8 @@ function loadWin32Apis(): Win32Apis | null {
       'long __stdcall DwmExtendFrameIntoClientArea(uintptr_t hwnd, const MARGINS *pMarInset)'
     );
     const rawIsZoomed = user32.func('int __stdcall IsZoomed(uintptr_t hwnd)');
-    const rawSendMessageW = user32.func(
-      'int64 __stdcall SendMessageW(uintptr_t hwnd, uint32 Msg, uintptr_t wParam, int64 lParam)'
-    );
-    const rawGetWindowRect = user32.func('int __stdcall GetWindowRect(uintptr_t hwnd, _Out_ RECT *lpRect)');
-    const rawGetClientRect = user32.func('int __stdcall GetClientRect(uintptr_t hwnd, _Out_ RECT *lpRect)');
-    const rawCreateRoundRectRgn = gdi32.func(
-      'uintptr_t __stdcall CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h)'
-    );
-    const rawSetWindowRgn = user32.func(
-      'int __stdcall SetWindowRgn(uintptr_t hwnd, uintptr_t hRgn, int bRedraw)'
+    const rawPostMessageW = user32.func(
+      'int __stdcall PostMessageW(uintptr_t hwnd, uint32 Msg, uintptr_t wParam, int64 lParam)'
     );
 
     const FULL_MARGINS = {
@@ -133,37 +112,8 @@ function loadWin32Apis(): Win32Apis | null {
         return rawDwmExtendFrame(hwnd, FULL_MARGINS);
       },
       isZoomed: (hwnd) => Boolean(rawIsZoomed(hwnd)),
-      sendSysCommand: (hwnd, cmd) => {
-        rawSendMessageW(hwnd, WM_SYSCOMMAND, cmd, 0);
-      },
-      setWin10RoundRegion: (hwnd, fallbackW, fallbackH, radiusPx) => {
-        const winRect = { left: 0, top: 0, right: 0, bottom: 0 };
-        const cliRect = { left: 0, top: 0, right: 0, bottom: 0 };
-        const gotWin = Boolean(rawGetWindowRect(hwnd, winRect));
-        const gotCli = Boolean(rawGetClientRect(hwnd, cliRect));
-
-        const winW = gotWin ? Math.max(1, winRect.right - winRect.left) : fallbackW;
-        const winH = gotWin ? Math.max(1, winRect.bottom - winRect.top) : fallbackH;
-        const cliW = gotCli ? Math.max(1, cliRect.right - cliRect.left) : winW;
-        const cliH = gotCli ? Math.max(1, cliRect.bottom - cliRect.top) : winH;
-
-        const insetX = Math.max(0, Math.floor((winW - cliW) / 2));
-        const insetY = Math.max(0, Math.floor((winH - cliH) / 2));
-        const diameter = Math.max(2, Math.round(radiusPx * 2));
-        const hrgn = rawCreateRoundRectRgn(
-          insetX,
-          insetY,
-          insetX + cliW,
-          insetY + cliH,
-          diameter,
-          diameter
-        );
-        if (hrgn) {
-          rawSetWindowRgn(hwnd, hrgn, 1);
-        }
-      },
-      clearWin10Region: (hwnd) => {
-        rawSetWindowRgn(hwnd, 0, 1);
+      postSysCommand: (hwnd, cmd) => {
+        rawPostMessageW(hwnd, WM_SYSCOMMAND, cmd, 0);
       },
     };
   } catch (err) {
@@ -223,7 +173,7 @@ export function nativeMaximizeWindow(win: BrowserWindow): void {
     try {
       const hwnd = getHwnd(win);
       if (!apis.isZoomed(hwnd)) {
-        apis.sendSysCommand(hwnd, SC_MAXIMIZE);
+        apis.postSysCommand(hwnd, SC_MAXIMIZE);
       }
       return;
     } catch {
@@ -247,7 +197,7 @@ export function nativeRestoreWindow(win: BrowserWindow): void {
     try {
       const hwnd = getHwnd(win);
       if (apis.isZoomed(hwnd)) {
-        apis.sendSysCommand(hwnd, SC_RESTORE);
+        apis.postSysCommand(hwnd, SC_RESTORE);
         return;
       }
     } catch {
@@ -259,42 +209,19 @@ export function nativeRestoreWindow(win: BrowserWindow): void {
   }
 }
 
-export function syncWin10RoundedCorners(win: BrowserWindow): void {
-  if (isWindows11OrLater() || win.isDestroyed()) return;
-  const apis = loadWin32Apis();
-  if (!apis) return;
-  try {
-    const hwnd = getHwnd(win);
-    if (isNativeMaximized(win) || win.isFullScreen()) {
-      apis.clearWin10Region(hwnd);
-      return;
-    }
-    const bounds = win.getBounds();
-    const display = screen.getDisplayMatching(bounds);
-    const scale = display?.scaleFactor || 1;
-    const physW = Math.round(bounds.width * scale);
-    const physH = Math.round(bounds.height * scale);
-    apis.setWin10RoundRegion(hwnd, physW, physH, Math.round(8 * scale));
-  } catch {
-    // Non-fatal
-  }
-}
-
 export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
   const apis = loadWin32Apis();
   if (!apis || win.isDestroyed()) return;
   try {
     const hwnd = getHwnd(win);
-    const win11 = isWindows11OrLater();
-    if (win11) {
+    if (isWindows11OrLater()) {
       // Let Windows 11 DWM natively draw both corners and the 1px theme-aware outer border:
       // 8px rounded when floating, 0px square when snapped in any layout (half/quadrant/vertical),
       // and borderless when maximized — zero CSS corner arcs peeking inside snapped edges!
       setDwmUInt32(apis, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
-    } else {
-      setDwmUInt32(apis, hwnd, DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED);
-      syncWin10RoundedCorners(win);
     }
+    // On Windows 10, keep 100% native DWM framing (never call GDI SetWindowRgn or DWMNCRP_DISABLED,
+    // which causes re-entrant WM_SIZE / DirectComposition deadlocks & crashes during Aero Snap!).
     setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, isDark ? 1 : 0);
   } catch {
     // Non-fatal
@@ -345,6 +272,9 @@ export function applyWindowMaterial(
         setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
         setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
       }
+    } else {
+      // Windows 10: keep opaque theme-matched native background color for flicker-free Aero Snap & resize
+      win.setBackgroundColor(getOpaqueFallbackBg(isDark));
     }
 
     windowStateMap.set(win, {

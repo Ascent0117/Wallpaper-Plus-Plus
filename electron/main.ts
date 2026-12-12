@@ -30,6 +30,7 @@ import {
 } from './settingsStore';
 import {
   applyWindowMaterial,
+  getOpaqueFallbackBg,
   initWindowChrome,
   isNativeMaximized,
   isWindows11OrLater,
@@ -38,7 +39,6 @@ import {
   refreshNativeBackdropAfterStateChange,
   resolveBackgroundMaterial,
   supportsNativeBackgroundMaterial,
-  syncWin10RoundedCorners,
 } from './windowEffects';
 import {
   getAutoStartState,
@@ -482,6 +482,9 @@ function createWindow(showOnReady = true): void {
   }
   const shouldStartMaximized = Boolean(savedBounds?.isMaximized);
 
+  const isDarkInit = resolveIsDark(settings.appearanceMode);
+  const supportsBackdrop = supportsNativeBackgroundMaterial();
+
   mainWindow = new BrowserWindow({
     width: initWidth,
     height: initHeight,
@@ -492,10 +495,12 @@ function createWindow(showOnReady = true): void {
     frame: false,
     transparent: false,
     thickFrame: true,
-    roundedCorners: true,
+    roundedCorners: isWindows11OrLater(),
     autoHideMenuBar: true,
-    backgroundColor: '#00000000',
-    backgroundMaterial: resolveBackgroundMaterial(settings.materialMode),
+    backgroundColor: supportsBackdrop ? '#00000000' : getOpaqueFallbackBg(isDarkInit),
+    ...(supportsBackdrop
+      ? { backgroundMaterial: resolveBackgroundMaterial(settings.materialMode) }
+      : {}),
     show: false,
     skipTaskbar: !showOnReady,
     title: 'Wallpaper++',
@@ -552,27 +557,23 @@ function createWindow(showOnReady = true): void {
 
   mainWindow.on('maximize', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    syncWin10RoundedCorners(mainWindow);
     refreshNativeBackdropAfterStateChange(mainWindow);
     schedulePersistBounds();
     mainWindow.webContents.send('window:maximizeChanged', true);
   });
   mainWindow.on('unmaximize', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    syncWin10RoundedCorners(mainWindow);
     refreshNativeBackdropAfterStateChange(mainWindow);
     schedulePersistBounds();
     mainWindow.webContents.send('window:maximizeChanged', false);
   });
   mainWindow.on('restore', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    syncWin10RoundedCorners(mainWindow);
     refreshNativeBackdropAfterStateChange(mainWindow);
     mainWindow.webContents.send('window:maximizeChanged', isNativeMaximized(mainWindow));
   });
   mainWindow.on('leave-full-screen', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    syncWin10RoundedCorners(mainWindow);
     refreshNativeBackdropAfterStateChange(mainWindow);
   });
   mainWindow.on('moved', () => {
@@ -581,16 +582,9 @@ function createWindow(showOnReady = true): void {
       schedulePersistBounds();
     }
   });
-  // Keep per-pixel resize loop zero-overhead on Windows 11 (only update Win10 GDI region during drag)
-  mainWindow.on('resize', () => {
-    if (mainWindow && isWindowRevealed && !isWindows11OrLater()) {
-      syncWin10RoundedCorners(mainWindow);
-    }
-  });
-  // On resize completion, persist bounds and flush DWM Acrylic dirty-rect cleanly
+  // On resize completion, persist bounds and flush DWM Acrylic dirty-rect cleanly (zero per-pixel resize hooks)
   mainWindow.on('resized', () => {
     if (!mainWindow || mainWindow.isDestroyed() || !isWindowRevealed) return;
-    syncWin10RoundedCorners(mainWindow);
     refreshNativeBackdropAfterStateChange(mainWindow);
     if (!isNativeMaximized(mainWindow)) {
       captureNormalBoundsIfValid();
