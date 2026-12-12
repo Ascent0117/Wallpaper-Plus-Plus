@@ -30,6 +30,7 @@ export interface ScanResult {
 export type AppearanceMode = 'system' | 'light' | 'dark';
 export type PresetId = 'azure' | 'graphite' | 'sage' | 'apricot' | 'iris' | 'rose';
 export type MaterialMode = 'off' | 'transparent' | 'blur';
+export type UiMaterialMode = 'off' | 'glass' | 'blur';
 export type MaterialLevel = 'low' | 'medium' | 'high';
 export type LoopMode = 'single' | 'list';
 export type LockMode = 'pin' | 'pattern';
@@ -121,6 +122,8 @@ export interface AppSettings {
   presetId: PresetId;
   materialMode: MaterialMode;
   materialLevel: MaterialLevel;
+  uiMaterialMode: UiMaterialMode;
+  uiMaterialLevel: MaterialLevel;
   customFolders: string[];
   loopMode: LoopMode;
   playbackRate: number;

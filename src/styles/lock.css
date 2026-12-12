@@ -41,9 +41,19 @@
 
 .search-pill.is-open {
   width: clamp(128px, 15vw, 168px);
-  background: var(--pill-track);
+  background-color: var(--pill-track);
+  background-image: var(--ui-glass-sheen);
   border-color: var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   padding-right: var(--space-4);
+}
+
+:root[data-ui-material='off'] .search-pill.is-open,
+:root[data-ui-material='glass'] .search-pill.is-open {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .search-pill.is-open:focus-within {
@@ -116,9 +126,23 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-24);
-  background: rgba(8, 10, 16, 0.34);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+}
+
+/* Keep backdrop blur on ::before so child modals (.glass-floating) don't hit a nested Backdrop Root */
+.passcode-backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(8, 10, 16, 0.36);
+  backdrop-filter: blur(var(--modal-backdrop-blur));
+  -webkit-backdrop-filter: blur(var(--modal-backdrop-blur));
+}
+
+:root[data-ui-material='off'] .passcode-backdrop::before,
+:root[data-ui-material='glass'] .passcode-backdrop::before {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .lock-card {
@@ -260,8 +284,10 @@
   width: 56px;
   height: 56px;
   border-radius: var(--radius-pill);
-  background: var(--pill-track);
+  background-color: var(--bg-control);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
   display: inline-flex;
   align-items: center;
   justify-content: center;

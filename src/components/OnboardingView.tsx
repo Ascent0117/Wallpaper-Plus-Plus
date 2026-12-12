@@ -38,11 +38,13 @@ import {
   MaterialLevel,
   MaterialMode,
   PresetId,
+  UiMaterialMode,
 } from '../types';
 
 interface OnboardingViewProps {
   settings: AppSettings;
   isDark: boolean;
+  supportsNativeMaterial: boolean;
   desktopVisibility: DesktopVisibilityState;
   lockStatus: LockStatus;
   workshopCount: number;
@@ -51,6 +53,8 @@ interface OnboardingViewProps {
   onPresetChange: (presetId: PresetId, origin?: { x: number; y: number }) => void;
   onMaterialModeChange: (mode: MaterialMode) => void;
   onMaterialLevelChange: (level: MaterialLevel) => void;
+  onUiMaterialModeChange: (mode: UiMaterialMode) => void;
+  onUiMaterialLevelChange: (level: MaterialLevel) => void;
   onContentFilterChange: (filter: ContentFilter) => void;
   onAddFolder: () => void;
   onRemoveFolder: (folder: string) => void;
@@ -68,6 +72,7 @@ const TOTAL_STEPS = 11;
 export const OnboardingView: React.FC<OnboardingViewProps> = ({
   settings,
   isDark,
+  supportsNativeMaterial,
   desktopVisibility,
   lockStatus,
   workshopCount,
@@ -76,6 +81,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   onPresetChange,
   onMaterialModeChange,
   onMaterialLevelChange,
+  onUiMaterialModeChange,
+  onUiMaterialLevelChange,
   onContentFilterChange,
   onAddFolder,
   onRemoveFolder,
@@ -99,6 +106,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const lastEscPracticeTsRef = useRef<number>(0);
 
   const showMaterialLevel = settings.materialMode !== 'off';
+  const showUiMaterialLevel = settings.uiMaterialMode !== 'off';
   const dc = settings.desktopControl;
 
   // Interactive detection strictly scoped to each step's own trigger source:
@@ -314,27 +322,77 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 </div>
               </div>
 
+              {supportsNativeMaterial && (
+                <div className="onboarding-panel onboarding-panel--collapsible">
+                  <div className="setting-row">
+                    <span className="setting-row-label">
+                      <span className="inline-label-icon">
+                        <Layers size={16} strokeWidth={2} />
+                      </span>
+                      <span>{messages.windowMaterial}</span>
+                    </span>
+                    <CapsuleTabs<MaterialMode>
+                      compact
+                      value={settings.materialMode}
+                      onChange={(val) => onMaterialModeChange(val)}
+                      options={[
+                        { value: 'off', label: messages.matOff },
+                        { value: 'transparent', label: messages.matClear },
+                        { value: 'blur', label: messages.matBlur },
+                      ]}
+                    />
+                  </div>
+
+                  <div className={`level-collapse${showMaterialLevel ? ' is-open' : ''}`}>
+                    <div className="level-collapse-inner">
+                      <div className="level-collapse-content">
+                        <span className="setting-row-label">
+                          <span className="inline-label-icon">
+                            <Sliders size={16} strokeWidth={2} />
+                          </span>
+                          <span>
+                            {settings.materialMode === 'transparent'
+                              ? messages.matClear
+                              : messages.matBlur}
+                          </span>
+                        </span>
+                        <CapsuleTabs<MaterialLevel>
+                          compact
+                          value={settings.materialLevel}
+                          onChange={(val) => onMaterialLevelChange(val)}
+                          options={[
+                            { value: 'low', label: messages.low },
+                            { value: 'medium', label: messages.medium },
+                            { value: 'high', label: messages.high },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="onboarding-panel onboarding-panel--collapsible">
                 <div className="setting-row">
                   <span className="setting-row-label">
                     <span className="inline-label-icon">
-                      <Layers size={16} strokeWidth={2} />
+                      <Sparkles size={16} strokeWidth={2} />
                     </span>
-                    <span>{messages.material}</span>
+                    <span>{messages.uiMaterial}</span>
                   </span>
-                  <CapsuleTabs<MaterialMode>
+                  <CapsuleTabs<UiMaterialMode>
                     compact
-                    value={settings.materialMode}
-                    onChange={(val) => onMaterialModeChange(val)}
+                    value={settings.uiMaterialMode}
+                    onChange={(val) => onUiMaterialModeChange(val)}
                     options={[
-                      { value: 'off', label: messages.matOff },
-                      { value: 'transparent', label: messages.matClear },
-                      { value: 'blur', label: messages.matBlur },
+                      { value: 'off', label: messages.uiMatOff },
+                      { value: 'glass', label: messages.uiMatGlass },
+                      { value: 'blur', label: messages.uiMatBlur },
                     ]}
                   />
                 </div>
 
-                <div className={`level-collapse${showMaterialLevel ? ' is-open' : ''}`}>
+                <div className={`level-collapse${showUiMaterialLevel ? ' is-open' : ''}`}>
                   <div className="level-collapse-inner">
                     <div className="level-collapse-content">
                       <span className="setting-row-label">
@@ -342,15 +400,15 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                           <Sliders size={16} strokeWidth={2} />
                         </span>
                         <span>
-                          {settings.materialMode === 'transparent'
-                            ? messages.matClear
-                            : messages.matBlur}
+                          {settings.uiMaterialMode === 'glass'
+                            ? messages.uiMatGlass
+                            : messages.uiMatBlur}
                         </span>
                       </span>
                       <CapsuleTabs<MaterialLevel>
                         compact
-                        value={settings.materialLevel}
-                        onChange={(val) => onMaterialLevelChange(val)}
+                        value={settings.uiMaterialLevel}
+                        onChange={(val) => onUiMaterialLevelChange(val)}
                         options={[
                           { value: 'low', label: messages.low },
                           { value: 'medium', label: messages.medium },

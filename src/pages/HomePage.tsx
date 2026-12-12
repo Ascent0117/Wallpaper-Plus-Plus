@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Download,
@@ -378,9 +379,9 @@ export const HomePage: React.FC<HomePageProps> = ({
     };
   }, [onSelectionChange]);
 
-  // Marquee drag box: scroll-anchored start, auto-scroll outside edges, >=35% card overlap threshold
+  // Marquee drag box: scroll-anchored start, auto-scroll outside edges, instant touch selection (Windows Explorer feel)
   useEffect(() => {
-    const MARQUEE_OVERLAP_THRESHOLD = 0.35;
+    const TOP_EDGE_SCROLL_ZONE_PX = 68;
     const EDGE_SCROLL_ZONE_PX = 28;
 
     const updateMarquee = () => {
@@ -404,11 +405,11 @@ export const HomePage: React.FC<HomePageProps> = ({
       const right = Math.max(anchorClientX, m.currentClientX);
       const bottom = Math.max(anchorClientY, m.currentClientY);
 
-      // Keep true unclamped geometry inside .marquee-clip-layer (overflow: hidden below TitleBar)
-      // so dragging past window edges clips naturally off-screen without hitting a fake wall.
+      // Keep true unclamped geometry inside portaled .marquee-clip-layer (top: 0)
+      // so dragging past window edges clips naturally off-screen with smooth top fade.
       setMarqueeRect({
         left,
-        top: top - scrollRect.top,
+        top,
         width: Math.max(0, right - left),
         height: Math.max(0, bottom - top),
       });
@@ -420,12 +421,10 @@ export const HomePage: React.FC<HomePageProps> = ({
       const cards = container.querySelectorAll<HTMLElement>('[data-card-id]');
       cards.forEach((el) => {
         const r = el.getBoundingClientRect();
-        const interW = Math.max(0, Math.min(r.right, right) - Math.max(r.left, left));
-        const interH = Math.max(0, Math.min(r.bottom, bottom) - Math.max(r.top, top));
-        const cardArea = r.width * r.height;
-        const overlapRatio = cardArea > 0 ? (interW * interH) / cardArea : 0;
+        const interW = Math.min(r.right, right) - Math.max(r.left, left);
+        const interH = Math.min(r.bottom, bottom) - Math.max(r.top, top);
         const id = el.dataset.cardId;
-        if (!id || overlapRatio < MARQUEE_OVERLAP_THRESHOLD) return;
+        if (!id || interW <= 0 || interH <= 0) return;
         if (m.additive && m.baseSelected.has(id)) {
           next.delete(id);
         } else {
@@ -452,8 +451,8 @@ export const HomePage: React.FC<HomePageProps> = ({
       }
       const sr = m.scrollEl.getBoundingClientRect();
       let delta = 0;
-      if (m.currentClientY < sr.top + EDGE_SCROLL_ZONE_PX) {
-        const dist = sr.top + EDGE_SCROLL_ZONE_PX - m.currentClientY;
+      if (m.currentClientY < sr.top + TOP_EDGE_SCROLL_ZONE_PX) {
+        const dist = sr.top + TOP_EDGE_SCROLL_ZONE_PX - m.currentClientY;
         delta = -Math.min(22, Math.max(3, Math.round(dist * 0.24)));
       } else if (m.currentClientY > sr.bottom - EDGE_SCROLL_ZONE_PX) {
         const dist = m.currentClientY - (sr.bottom - EDGE_SCROLL_ZONE_PX);
@@ -507,7 +506,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       if (m.autoScrollRaf === null && m.scrollEl) {
         const sr = m.scrollEl.getBoundingClientRect();
         if (
-          m.currentClientY < sr.top + EDGE_SCROLL_ZONE_PX ||
+          m.currentClientY < sr.top + TOP_EDGE_SCROLL_ZONE_PX ||
           m.currentClientY > sr.bottom - EDGE_SCROLL_ZONE_PX
         ) {
           m.autoScrollRaf = window.requestAnimationFrame(runAutoScroll);
@@ -769,191 +768,196 @@ export const HomePage: React.FC<HomePageProps> = ({
         ))}
       </div>
 
-      {/* Marquee Box Selection Overlay (clipped naturally below TitleBar & at window edges) */}
-      {marqueeRect && (
-        <div className="marquee-clip-layer" aria-hidden="true">
-          <div
-            className="marquee-selection-box"
-            style={{
-              left: marqueeRect.left,
-              top: marqueeRect.top,
-              width: marqueeRect.width,
-              height: marqueeRect.height,
-            }}
-          />
-        </div>
-      )}
+      {/* Portaled overlays (kept outside .scroll-area so top fade mask never clips context menus or marquee) */}
+      {createPortal(
+        <>
+          {marqueeRect && (
+            <div className="marquee-clip-layer" aria-hidden="true">
+              <div
+                className="marquee-selection-box"
+                style={{
+                  left: marqueeRect.left,
+                  top: marqueeRect.top,
+                  width: marqueeRect.width,
+                  height: marqueeRect.height,
+                }}
+              />
+            </div>
+          )}
 
-      {/* Multi-Select Floating Batch Bar */}
-      {selectionMode && (() => {
-        const selArr = Array.from(selectedIds);
-        const hasHiddenSelected = selArr.some((id) => hiddenIdsSet.has(id));
-        const hasVisibleSelected = selArr.some((id) => !hiddenIdsSet.has(id));
-        return (
-        <div className="batch-bar glass-floating" onPointerDown={(e) => e.stopPropagation()}>
-          <span className="batch-bar-count">
-            {messages.selectedPrefix} <strong>{selectedIds.size}</strong>
-            {messages.selectedSuffix ? ` ${messages.selectedSuffix}` : ''}
-          </span>
-          {hasHiddenSelected && (
-            <button
-              type="button"
-              className="pill-btn"
-              disabled={selectedIds.size === 0}
-              onClick={onUnhideSelected}
-            >
-              <span className="inline-label-icon">
-                <Eye size={14} strokeWidth={2} />
+          {/* Multi-Select Floating Batch Bar */}
+          {selectionMode && (() => {
+            const selArr = Array.from(selectedIds);
+            const hasHiddenSelected = selArr.some((id) => hiddenIdsSet.has(id));
+            const hasVisibleSelected = selArr.some((id) => !hiddenIdsSet.has(id));
+            return (
+            <div className="batch-bar glass-floating" onPointerDown={(e) => e.stopPropagation()}>
+              <span className="batch-bar-count">
+                {messages.selectedPrefix} <strong>{selectedIds.size}</strong>
+                {messages.selectedSuffix ? ` ${messages.selectedSuffix}` : ''}
               </span>
-              <span>{messages.unhideSelected}</span>
-            </button>
-          )}
-          {hasVisibleSelected && (
-            <button
-              type="button"
-              className="pill-btn"
-              disabled={selectedIds.size === 0}
-              onClick={onHideSelected}
+              {hasHiddenSelected && (
+                <button
+                  type="button"
+                  className="pill-btn"
+                  disabled={selectedIds.size === 0}
+                  onClick={onUnhideSelected}
+                >
+                  <span className="inline-label-icon">
+                    <Eye size={14} strokeWidth={2} />
+                  </span>
+                  <span>{messages.unhideSelected}</span>
+                </button>
+              )}
+              {(hasVisibleSelected || selectedIds.size === 0) && (
+                <button
+                  type="button"
+                  className="pill-btn"
+                  disabled={selectedIds.size === 0}
+                  onClick={onHideSelected}
+                >
+                  <span className="inline-label-icon">
+                    <EyeOff size={14} strokeWidth={2} />
+                  </span>
+                  <span>{messages.hideSelected}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="pill-btn pill-btn--accent"
+                disabled={selectedIds.size === 0}
+                onClick={onExportSelected}
+              >
+                <span className="inline-label-icon">
+                  <Download size={14} strokeWidth={2} />
+                </span>
+                <span>{messages.exportSelected}</span>
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  onSelectionChange(new Set(), false);
+                  anchorIndexRef.current = null;
+                }}
+                aria-label={messages.cancel}
+              >
+                <X size={15} strokeWidth={2} />
+              </button>
+            </div>
+            );
+          })()}
+
+          {/* Right-Click Context Menu */}
+          {contextMenu && (
+            <div
+              className="context-menu glass-floating"
+              style={{ left: contextMenu.x, top: contextMenu.y }}
+              role="menu"
+              onPointerDown={(e) => e.stopPropagation()}
             >
-              <span className="inline-label-icon">
-                <EyeOff size={14} strokeWidth={2} />
-              </span>
-              <span>{messages.hideSelected}</span>
-            </button>
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => {
+                  const target = contextMenu.item;
+                  setContextMenu(null);
+                  onOpenDetails(target);
+                }}
+              >
+                <Info size={14} strokeWidth={2} />
+                <span>{messages.details}</span>
+              </button>
+
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => {
+                  const target = contextMenu.item;
+                  setContextMenu(null);
+                  onSaveAs(target);
+                }}
+              >
+                <Download size={14} strokeWidth={2} />
+                <span>{messages.saveAs}</span>
+              </button>
+
+              <div className="popover-divider" />
+
+              {contextMenu.item.source === 'workshop' && (
+                <button
+                  type="button"
+                  className="popover-item"
+                  onClick={() => {
+                    const target = contextMenu.item;
+                    setContextMenu(null);
+                    onApplyWallpaperEngine(target);
+                  }}
+                >
+                  <MonitorPlay size={14} strokeWidth={2} />
+                  <span>{messages.applyInWe}</span>
+                </button>
+              )}
+
+              {contextMenu.item.workshopId && (
+                <button
+                  type="button"
+                  className="popover-item"
+                  onClick={() => {
+                    const target = contextMenu.item;
+                    setContextMenu(null);
+                    onOpenSteam(target);
+                  }}
+                >
+                  <ExternalLink size={14} strokeWidth={2} />
+                  <span>{messages.openInSteam}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => {
+                  const target = contextMenu.item;
+                  setContextMenu(null);
+                  onOpenExplorer(target);
+                }}
+              >
+                <FolderOpen size={14} strokeWidth={2} />
+                <span>{messages.openInExplorer}</span>
+              </button>
+
+              <div className="popover-divider" />
+
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => {
+                  const target = contextMenu.item;
+                  setContextMenu(null);
+                  if (hiddenIdsSet.has(target.id)) {
+                    onUnhideItem(target);
+                  } else {
+                    onHideItem(target);
+                  }
+                }}
+              >
+                {hiddenIdsSet.has(contextMenu.item.id) ? (
+                  <>
+                    <Eye size={14} strokeWidth={2} />
+                    <span>{messages.unhideItem}</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff size={14} strokeWidth={2} />
+                    <span>{messages.hideItem}</span>
+                  </>
+                )}
+              </button>
+            </div>
           )}
-          <button
-            type="button"
-            className="pill-btn pill-btn--accent"
-            disabled={selectedIds.size === 0}
-            onClick={onExportSelected}
-          >
-            <span className="inline-label-icon">
-              <Download size={14} strokeWidth={2} />
-            </span>
-            <span>{messages.exportSelected}</span>
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => {
-              onSelectionChange(new Set(), false);
-              anchorIndexRef.current = null;
-            }}
-            aria-label={messages.cancel}
-          >
-            <X size={15} strokeWidth={2} />
-          </button>
-        </div>
-        );
-      })()}
-
-      {/* Right-Click Context Menu */}
-      {contextMenu && (
-        <div
-          className="context-menu glass-floating"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-          role="menu"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            className="popover-item"
-            onClick={() => {
-              const target = contextMenu.item;
-              setContextMenu(null);
-              onOpenDetails(target);
-            }}
-          >
-            <Info size={14} strokeWidth={2} />
-            <span>{messages.details}</span>
-          </button>
-
-          <button
-            type="button"
-            className="popover-item"
-            onClick={() => {
-              const target = contextMenu.item;
-              setContextMenu(null);
-              onSaveAs(target);
-            }}
-          >
-            <Download size={14} strokeWidth={2} />
-            <span>{messages.saveAs}</span>
-          </button>
-
-          <div className="popover-divider" />
-
-          {contextMenu.item.source === 'workshop' && (
-            <button
-              type="button"
-              className="popover-item"
-              onClick={() => {
-                const target = contextMenu.item;
-                setContextMenu(null);
-                onApplyWallpaperEngine(target);
-              }}
-            >
-              <MonitorPlay size={14} strokeWidth={2} />
-              <span>{messages.applyInWe}</span>
-            </button>
-          )}
-
-          {contextMenu.item.workshopId && (
-            <button
-              type="button"
-              className="popover-item"
-              onClick={() => {
-                const target = contextMenu.item;
-                setContextMenu(null);
-                onOpenSteam(target);
-              }}
-            >
-              <ExternalLink size={14} strokeWidth={2} />
-              <span>{messages.openInSteam}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="popover-item"
-            onClick={() => {
-              const target = contextMenu.item;
-              setContextMenu(null);
-              onOpenExplorer(target);
-            }}
-          >
-            <FolderOpen size={14} strokeWidth={2} />
-            <span>{messages.openInExplorer}</span>
-          </button>
-
-          <div className="popover-divider" />
-
-          <button
-            type="button"
-            className="popover-item"
-            onClick={() => {
-              const target = contextMenu.item;
-              setContextMenu(null);
-              if (hiddenIdsSet.has(target.id)) {
-                onUnhideItem(target);
-              } else {
-                onHideItem(target);
-              }
-            }}
-          >
-            {hiddenIdsSet.has(contextMenu.item.id) ? (
-              <>
-                <Eye size={14} strokeWidth={2} />
-                <span>{messages.unhideItem}</span>
-              </>
-            ) : (
-              <>
-                <EyeOff size={14} strokeWidth={2} />
-                <span>{messages.hideItem}</span>
-              </>
-            )}
-          </button>
-        </div>
+        </>,
+        document.body
       )}
     </div>
   );

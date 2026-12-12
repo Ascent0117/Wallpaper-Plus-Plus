@@ -66,11 +66,17 @@
   --accent: #007aff;
   --accent-rgb: 0, 122, 255;
   --accent-soft: rgba(0, 122, 255, 0.14);
-  --bg-window: rgba(244, 246, 251, 0.65);
-  --bg-surface: rgba(255, 255, 255, 0.6);
+  --bg-window: rgba(245, 247, 251, 0.50);
+  --bg-window-blurred: rgba(245, 247, 251, 0.78);
+  --bg-surface: rgba(255, 255, 255, 0.64);
   --bg-elevated: rgba(255, 255, 255, 0.72);
-  --bg-control: rgba(255, 255, 255, 0.68);
-  --glass-blur: 22px;
+  --bg-control: rgba(255, 255, 255, 0.60);
+  --bg-pill-thumb: rgba(255, 255, 255, 0.82);
+  --glass-blur: 18px;
+  --glass-blur-floating: 24px;
+  --modal-backdrop-blur: 10px;
+  --glass-saturate: 1.5;
+  --ui-glass-sheen: none;
   --glow-a: rgba(0, 122, 255, 0.14);
   --glow-b: rgba(90, 200, 250, 0.12);
   --glow-opacity: 0.5;
@@ -96,7 +102,8 @@
   --bg-stage: rgba(255, 255, 255, 0.90);
 }
 
-:root[data-material='off'] {
+:root[data-material='off'],
+:root[data-ui-material='off'] {
   --bg-stage: #ffffff;
 }
 
@@ -116,6 +123,7 @@
   --bg-stage: rgba(5, 6, 9, 0.90);
 }
 
-:root[data-theme='dark'][data-material='off'] {
+:root[data-theme='dark'][data-material='off'],
+:root[data-theme='dark'][data-ui-material='off'] {
   --bg-stage: #050608;
 }

@@ -14,9 +14,14 @@ export interface Messages {
   presets: string;
   desktop: string;
   material: string;
+  windowMaterial: string;
+  uiMaterial: string;
   matOff: string;
   matClear: string;
   matBlur: string;
+  uiMatOff: string;
+  uiMatGlass: string;
+  uiMatBlur: string;
   low: string;
   medium: string;
   high: string;
@@ -86,6 +91,7 @@ export interface Messages {
   tourDone: string;
   loopSingle: string;
   loopList: string;
+  playbackRate: string;
   fullscreen: string;
   contentFilter: string;
   filterAll: string;
@@ -195,9 +201,14 @@ const ZH: Messages = {
   presets: '预设',
   desktop: '桌面',
   material: '材质',
+  windowMaterial: '窗口材质',
+  uiMaterial: '应用内材质',
   matOff: '关闭',
-  matClear: '透明',
-  matBlur: '模糊',
+  matClear: '云母',
+  matBlur: '亚克力',
+  uiMatOff: '关闭',
+  uiMatGlass: '玻璃',
+  uiMatBlur: '模糊',
   low: '低',
   medium: '中',
   high: '高',
@@ -270,6 +281,7 @@ const ZH: Messages = {
   tourDone: '开始使用',
   loopSingle: '单集循环',
   loopList: '列表循环',
+  playbackRate: '倍速',
   fullscreen: '全屏',
   contentFilter: '分级',
   filterAll: '全部',
@@ -411,9 +423,14 @@ const EN: Messages = {
   presets: 'Presets',
   desktop: 'Desktop',
   material: 'Material',
+  windowMaterial: 'Window Material',
+  uiMaterial: 'In-App Material',
   matOff: 'Off',
-  matClear: 'Clear',
-  matBlur: 'Blur',
+  matClear: 'Mica',
+  matBlur: 'Acrylic',
+  uiMatOff: 'Off',
+  uiMatGlass: 'Glass',
+  uiMatBlur: 'Blur',
   low: 'Low',
   medium: 'Mid',
   high: 'High',
@@ -490,6 +507,7 @@ const EN: Messages = {
   tourDone: 'Got It',
   loopSingle: 'Repeat One',
   loopList: 'Repeat All',
+  playbackRate: 'Speed',
   fullscreen: 'Fullscreen',
   contentFilter: 'Rating',
   filterAll: 'All',

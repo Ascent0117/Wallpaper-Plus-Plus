@@ -9,6 +9,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   presetId: 'azure',
   materialMode: 'blur',
   materialLevel: 'medium',
+  uiMaterialMode: 'blur',
+  uiMaterialLevel: 'medium',
   customFolders: [],
   loopMode: 'single',
   playbackRate: 1,

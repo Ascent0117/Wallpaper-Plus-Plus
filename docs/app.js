@@ -115,7 +115,8 @@
   let appearanceMode = 'system'; // 'system' | 'light' | 'dark'
   let resolvedDark = systemDarkQuery.matches;
   let currentPreset = 'azure';
-  let materialMode = 'blur';   // 'off' | 'transparent' | 'blur'
+  let winMaterialMode = 'acrylic'; // 'off' | 'mica' | 'acrylic'
+  let materialMode = 'blur';   // 'off' | 'transparent' (glass) | 'blur'
   let materialLevel = 'medium'; // 'low' | 'medium' | 'high'
   let currentLang = 'zh';
 
@@ -186,6 +187,13 @@
       [surfaceAlpha, elevatedAlpha, stageAlpha, blurPx] = map[materialLevel] || map.medium;
     }
 
+    if (winMaterialMode === 'off') {
+      stageAlpha = 1.0;
+    } else if (winMaterialMode === 'mica') {
+      stageAlpha = Math.max(stageAlpha, 0.86);
+    }
+
+    root.setAttribute('data-win-material', winMaterialMode);
     root.setAttribute('data-material', materialMode);
     root.setAttribute('data-material-level', materialLevel);
     root.style.setProperty('--surface-alpha', String(surfaceAlpha));
@@ -199,12 +207,17 @@
     collapse?.classList.toggle('is-open', materialMode !== 'off');
     if (levelLabel) {
       if (materialMode === 'transparent') {
-        levelLabel.textContent = currentLang === 'en' ? 'Clear' : '透明';
+        levelLabel.textContent = currentLang === 'en' ? 'Glass' : '玻璃';
       } else {
         levelLabel.textContent = currentLang === 'en' ? 'Blur' : '模糊';
       }
     }
 
+    document.querySelectorAll('[data-win-mat]').forEach((btn) => {
+      const active = btn.dataset.winMat === winMaterialMode;
+      btn.classList.toggle('active', active);
+      btn.classList.toggle('app-capsule-btn--solid', active);
+    });
     document.querySelectorAll('[data-mat-mode]').forEach((btn) => {
       const active = btn.dataset.matMode === materialMode;
       btn.classList.toggle('active', active);
@@ -373,6 +386,13 @@
   document.querySelectorAll('[data-appearance]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       applyTheme(currentPreset, btn.dataset.appearance, { x: e.clientX, y: e.clientY });
+    });
+  });
+
+  document.querySelectorAll('[data-win-mat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      winMaterialMode = btn.dataset.winMat || 'acrylic';
+      applyMaterial();
     });
   });
 
@@ -875,7 +895,9 @@
     const playBtn = document.getElementById('player-play-btn');
     const iconPause = document.getElementById('play-icon-pause');
     const iconPlay = document.getElementById('play-icon-play');
+    const rateWrap = document.getElementById('player-rate-wrap');
     const rateBtn = document.getElementById('player-rate-btn');
+    const rateOpts = Array.from(document.querySelectorAll('.real-rate-opt'));
     const rwBtn = document.getElementById('player-rw-btn');
     const ffBtn = document.getElementById('player-ff-btn');
     const track = document.getElementById('player-track');
@@ -886,8 +908,10 @@
     const statusDot = document.getElementById('player-status-dot');
     const statusText = document.getElementById('player-status-text');
 
-    const RATES = [0.5, 0.75, 1, 2, 3];
-    let rateIdx = 2;
+    const RATES = [3, 2, 1.5, 1.25, 1, 0.75, 0.5];
+    let currentRate = 1;
+    let ratePinned = false;
+    let rateSuppressed = false;
     let playing = true;
     let canvasHoldSpeed = 0; // 0 | 2 | 3 (long-press video area -> shows top capsule + dot)
     let transportHoldSpeed = 0; // 0 | 5 | -5 (hold FF/RW buttons -> NO top capsule)
@@ -899,7 +923,7 @@
 
     // Real Wallpaper++ long-press screen rule: 2x normally; 3x when rate is 2x; 2x when rate is 3x
     function getCanvasHoldSpeed() {
-      return RATES[rateIdx] === 2 ? 3 : 2;
+      return currentRate === 2 ? 3 : 2;
     }
 
     function showStatus(text) {
@@ -945,12 +969,50 @@
       if (canvasHoldTriggered) endCanvasHold(false);
     });
 
-    rateBtn?.addEventListener('click', () => {
-      rateIdx = (rateIdx + 1) % RATES.length;
-      const r = RATES[rateIdx];
-      rateBtn.textContent = `${r}x`;
-      rateBtn.classList.toggle('is-modified', r !== 1);
-      showStatus(`${r}x`);
+    function syncRatePopoverUI() {
+      rateWrap?.classList.toggle('is-open', ratePinned);
+      rateWrap?.classList.toggle('is-suppressed', rateSuppressed);
+      rateOpts.forEach((opt) => {
+        opt.classList.toggle('is-active', Math.abs(parseFloat(opt.dataset.rate || '1') - currentRate) < 0.01);
+      });
+    }
+
+    rateWrap?.addEventListener('mouseleave', () => {
+      rateSuppressed = false;
+      syncRatePopoverUI();
+    });
+
+    rateBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (ratePinned || !rateSuppressed) {
+        ratePinned = false;
+        rateSuppressed = true;
+      } else {
+        rateSuppressed = false;
+        ratePinned = true;
+      }
+      syncRatePopoverUI();
+    });
+
+    rateOpts.forEach((opt) => {
+      opt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = parseFloat(opt.dataset.rate || '1');
+        if (RATES.includes(r)) {
+          currentRate = r;
+          ratePinned = false;
+          rateSuppressed = true;
+          syncRatePopoverUI();
+          showStatus(`${r}x`);
+        }
+      });
+    });
+
+    window.addEventListener('pointerdown', (e) => {
+      if (ratePinned && rateWrap && !rateWrap.contains(e.target)) {
+        ratePinned = false;
+        syncRatePopoverUI();
+      }
     });
 
     // Hold FF / RW buttons -> 5x / -5x WITHOUT showing top status capsule
@@ -987,7 +1049,7 @@
 
       const eff = transportHoldSpeed !== 0
         ? transportHoldSpeed
-        : (canvasHoldSpeed !== 0 ? canvasHoldSpeed : (playing ? RATES[rateIdx] : 0));
+        : (canvasHoldSpeed !== 0 ? canvasHoldSpeed : (playing ? currentRate : 0));
       if (eff !== 0) {
         phase += dt * eff * 1.4;
         progress = (progress + dt * eff * 0.024 + 1) % 1;
@@ -1422,7 +1484,7 @@
       const meta = map[selectedType] || map.bug;
       const rawTitle = (titleInput?.value || '').trim();
       const rawBody = (bodyInput?.value || '').trim();
-      const ver = ddVersion?.dataset.value || 'v1.0.0 (安装版 Setup)';
+      const ver = ddVersion?.dataset.value || 'v1.2.6 (安装版 Setup)';
       const os = ddOs?.dataset.value || 'Windows 11 (x64)';
 
       return {
@@ -1790,35 +1852,39 @@
     'app.auto': 'Auto',
     'app.light': 'Light',
     'app.dark': 'Dark',
-    'app.material': 'Material',
+    'app.playbackRate': 'Speed',
+    'app.windowMaterial': 'Window Material',
+    'app.uiMaterial': 'In-App Material',
     'app.matOff': 'Off',
-    'app.matClear': 'Clear',
+    'app.matMica': 'Mica',
+    'app.matAcrylic': 'Acrylic',
+    'app.matGlass': 'Glass',
     'app.matBlur': 'Blur',
     'app.low': 'Low',
     'app.medium': 'Mid',
     'app.high': 'High',
     's1.title': 'Effortless playback.',
-    's1.desc': 'Floating bottom capsule with 0.5x–3x speed, long-press screen for 2x/3x boost, and 5x fast seek.',
-    's1.hint': 'Press & hold the video for 2x / 3x boost, hold Rewind / Fast Forward for 5x, or click rate for 0.5x–3x',
+    's1.desc': 'Floating bottom capsule with pop-up 7-step speed menu (0.5x–3x), playlist drawer, long-press 2x/3x boost, and 5x fast seek.',
+    's1.hint': 'Press & hold the video for 2x / 3x boost, hold Rewind / Fast Forward for 5x, or hover/click Speed for 0.5x–3x',
     's2.title': 'Double-click to clear the desktop.',
-    's2.desc': 'Native Rust Win32 engine fades desktop icons and multi-monitor taskbars in 220ms.',
+    's2.desc': 'Native Rust Win32 engine fades desktop icons and multi-monitor taskbars in 220ms, plus one-click shortcut arrow hiding.',
     's2.layer1': 'Wallpaper',
     's2.layer2': 'Desktop Icons',
     's2.layer3': 'Taskbar',
     's2.hint': 'Toggle switches on the left, double-click the 3D desktop, or double-tap Ctrl on your keyboard',
     's2.explodeBtn': 'Flat / 3D Layers',
     's3.title': 'Six themes. One fluid wave.',
-    's3.desc': 'The exact Presets panel from Wallpaper++ — click any color, appearance, or material live.',
-    'pil.p1t': 'Tray Hibernation',
-    'pil.p1d': 'Releases renderer memory when closed to tray for instant wake-up.',
+    's3.desc': 'Native Windows 11 Mica / Acrylic window backdrop paired with independent Off / Glass / Blur in-app material — preview live below.',
+    'pil.p1t': 'Native Window & Tray',
+    'pil.p1d': 'Full Win11 Snap Layouts & split-screen; closing to tray releases renderer memory for low-RAM idling.',
     'pil.p2t': 'Batch Management',
-    'pil.p2d': 'Long-press marquee select, batch export, and right-click metadata or Workshop jump.',
+    'pil.p2d': 'Instant-touch marquee selection, batch hide & export, full metadata details, and one-click Wallpaper Engine apply.',
     'pil.p3t': 'Privacy & Startup',
-    'pil.p3d': 'PIN/pattern lock, Safe/Mature rating filter, and silent scheduled startup.',
+    'pil.p3d': 'PIN/pattern lock, hidden items manager, rating filters, double-ESC close, and silent scheduled startup.',
     'pil.p4t': 'Purely Local',
-    'pil.p4d': 'No .pkg unpacking, zero telemetry or tracking, MIT open source.',
+    'pil.p4d': 'No .pkg unpacking, zero telemetry, dual-route auto-updates, MIT open source.',
     'dl.title': 'Download Wallpaper++',
-    'dl.desc': 'Latest v1.2.5 · Free & open source for Windows 10 / 11 (64-bit).',
+    'dl.desc': 'Latest v1.2.6 · Free & open source for Windows 10 / 11 (64-bit).',
     'dl.setupTitle': 'Installer',
     'dl.recommended': 'Recommended',
     'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',
@@ -1896,10 +1962,10 @@
 
     let officialSetupUrl =
       setupLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.5/Wallpaper++-1.2.5-Setup.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.6/Wallpaper++-1.2.6-Setup.exe`;
     let officialPortableUrl =
       portableLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.5/Wallpaper++-1.2.5-Portable.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.6/Wallpaper++-1.2.6-Portable.exe`;
     let autoUseOfficial = null; // null = pending, false = GitHub direct, true = Official CF CDN
     let autoProbePromise = null;
 

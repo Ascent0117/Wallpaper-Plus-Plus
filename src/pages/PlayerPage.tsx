@@ -49,7 +49,7 @@ const EDGE_HOTZONE_WIDTH_RATIO = 0.1;
 const EDGE_HOTZONE_MAX_WIDTH_PX = 108;
 const EDGE_HOTZONE_HALF_HEIGHT_RATIO = 0.18;
 const EDGE_HOTZONE_MAX_HALF_HEIGHT_PX = 90;
-const PLAYBACK_RATES = [0.5, 0.75, 1, 2, 3] as const;
+const PLAYBACK_RATES = [3, 2, 1.5, 1.25, 1, 0.75, 0.5] as const;
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -157,6 +157,13 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
   const volumeDraggingRef = useRef(false);
 
+  // Playback rate popover state (hover to reveal, click trigger to toggle)
+  const [ratePopoverOpen, setRatePopoverOpen] = useState(false);
+  const [rateHoverSuppressed, setRateHoverSuppressed] = useState(false);
+  const rateControlRef = useRef<HTMLDivElement>(null);
+  const ratePopoverOpenRef = useRef(false);
+  ratePopoverOpenRef.current = ratePopoverOpen;
+
   // Long-press timers & seek-gated 5x forward/reverse hold loop (never overflows 4K decoder)
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
@@ -225,6 +232,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       edgeArrowHoverRef.current ||
       timelineDraggingRef.current ||
       volumeDraggingRef.current ||
+      ratePopoverOpenRef.current ||
       holdSeekActiveRef.current
     ) {
       return;
@@ -237,11 +245,13 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         !edgeArrowHoverRef.current &&
         !timelineDraggingRef.current &&
         !volumeDraggingRef.current &&
+        !ratePopoverOpenRef.current &&
         !holdSeekActiveRef.current
       ) {
         setCursorHidden(true);
         setControlsVisible(false);
         setVolumePopoverOpen(false);
+        setRatePopoverOpen(false);
         setEdgeSide(null);
       }
       stageIdleTimerRef.current = null;
@@ -256,6 +266,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       nearBottomRef.current ||
       timelineDraggingRef.current ||
       volumeDraggingRef.current ||
+      ratePopoverOpenRef.current ||
       holdSeekActiveRef.current
     ) {
       return;
@@ -267,10 +278,12 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         !nearBottomRef.current &&
         !timelineDraggingRef.current &&
         !volumeDraggingRef.current &&
+        !ratePopoverOpenRef.current &&
         !holdSeekActiveRef.current
       ) {
         setControlsVisible(false);
         setVolumePopoverOpen(false);
+        setRatePopoverOpen(false);
       }
       hideTimerRef.current = null;
     }, CAPSULE_HIDE_DELAY_MS);
@@ -664,13 +677,29 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
   }, []);
 
-  const cyclePlaybackRate = useCallback(() => {
-    const idx = PLAYBACK_RATES.indexOf(playbackRate as (typeof PLAYBACK_RATES)[number]);
-    const nextRate = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
-    onPlaybackRateChange(nextRate);
-    showTopHud(formatRate(nextRate), 850);
-    revealControls();
-  }, [onPlaybackRateChange, playbackRate, revealControls, showTopHud]);
+  const selectPlaybackRate = useCallback(
+    (nextRate: number) => {
+      onPlaybackRateChange(nextRate);
+      showTopHud(formatRate(nextRate), 850);
+      setRatePopoverOpen(false);
+      setRateHoverSuppressed(true);
+      revealControls();
+    },
+    [onPlaybackRateChange, revealControls, showTopHud]
+  );
+
+  useEffect(() => {
+    if (!ratePopoverOpen) return;
+    const onPointerDownOutside = (e: PointerEvent) => {
+      if (rateControlRef.current && !rateControlRef.current.contains(e.target as Node)) {
+        setRatePopoverOpen(false);
+        scheduleHideControls();
+        resetStageIdleTimer();
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDownOutside, true);
+    return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
+  }, [ratePopoverOpen, resetStageIdleTimer, scheduleHideControls]);
 
   const toggleLoopMode = useCallback(() => {
     const next: LoopMode = loopMode === 'single' ? 'list' : 'single';
@@ -1114,6 +1143,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     if (!stage || !item) return;
 
     const onWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement | null;
+      // Let native wheel scrolling work inside the right-side playlist drawer instead of hijacking volume
+      if (target?.closest('.player-playlist-drawer')) return;
       e.preventDefault();
       if (item.kind === 'video') {
         const step = e.deltaY < 0 ? 0.05 : -0.05;
@@ -1381,7 +1413,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
             <button
               type="button"
               className={`edge-arrow edge-arrow--right glass-floating${
-                edgeSide === 'right' ? ' is-visible' : ''
+                edgeSide === 'right' && !playlistOpen ? ' is-visible' : ''
               }`}
               onMouseEnter={() => {
                 edgeArrowHoverRef.current = true;
@@ -1505,15 +1537,50 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
             </div>
 
             <div className="capsule-actions">
-              {/* Fixed-Width Playback Rate Cycle Button (0.5x / 0.75x / 1x / 2x / 3x) */}
-              <button
-                type="button"
-                className={`capsule-rate-btn${playbackRate !== 1 ? ' is-modified' : ''}`}
-                onClick={cyclePlaybackRate}
-                aria-label="Playback Rate"
+              {/* Playback Rate Hover/Click Popover */}
+              <div
+                ref={rateControlRef}
+                className={`player-rate${ratePopoverOpen ? ' is-open' : ''}${
+                  rateHoverSuppressed ? ' is-suppressed' : ''
+                }`}
+                onMouseLeave={() => setRateHoverSuppressed(false)}
               >
-                {formatRate(playbackRate)}
-              </button>
+                <div className="rate-popover glass-floating" role="menu">
+                  {PLAYBACK_RATES.map((rate) => {
+                    const active = Math.abs(playbackRate - rate) < 0.01;
+                    return (
+                      <button
+                        key={rate}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        className={`rate-option${active ? ' is-active' : ''}`}
+                        onClick={() => selectPlaybackRate(rate)}
+                      >
+                        {formatRate(rate)}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  className="capsule-text-btn"
+                  onClick={() => {
+                    if (ratePopoverOpen || !rateHoverSuppressed) {
+                      setRatePopoverOpen(false);
+                      setRateHoverSuppressed(true);
+                    } else {
+                      setRateHoverSuppressed(false);
+                      setRatePopoverOpen(true);
+                    }
+                  }}
+                  aria-label={messages.playbackRate}
+                  aria-expanded={ratePopoverOpen}
+                >
+                  {messages.playbackRate}
+                </button>
+              </div>
 
               {/* Volume Button + Vertical Popover */}
               <div className={`player-volume${volumePopoverOpen ? ' is-open' : ''}`}>

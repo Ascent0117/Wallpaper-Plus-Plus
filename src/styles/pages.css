@@ -11,7 +11,7 @@
 
 .media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 21vw, 352px), 1fr));
   gap: var(--space-16);
   width: 100%;
   animation: wpp-fade-slide 280ms var(--ease-apple);
@@ -42,9 +42,12 @@
   gap: var(--space-8);
   cursor: default;
   overflow: hidden;
-  background: var(--bg-surface);
+  background-color: var(--bg-surface);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 0 var(--hairline-highlight), var(--shadow-card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   content-visibility: auto;
   contain-intrinsic-size: 260px 200px;
   contain: layout style;
@@ -591,7 +594,12 @@
   transform: translate3d(0, -50%, 0) scale(0.94);
 }
 
-/* Bottom Video Capsule Control Bar (clean instant fade in-place, zero peeking top edge line) */
+/* Bottom Video Capsule Control Bar:
+ * 1. Frosted backdrop-filter lives on ::before so child .volume-popover, .rate-popover,
+ *    and [data-tooltip]::after are NOT trapped in a Chromium nested Backdrop Root.
+ * 2. Keep .player-capsule itself at opacity: 1 at all times (any ancestor with opacity < 1
+ *    creates a Chromium Backdrop Root that strips ::before's blur during the fade-in,
+ *    causing a brief transparent flash). Fade ::before and leaf controls independently. */
 .player-capsule {
   position: absolute;
   bottom: var(--space-20);
@@ -604,21 +612,82 @@
   align-items: center;
   gap: var(--space-12);
   max-width: calc(100% - var(--space-32));
-  opacity: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   visibility: hidden;
   pointer-events: none;
+  transition: visibility 0s linear 120ms;
+}
+
+.player-capsule::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--bg-elevated);
+  background-image: var(--ui-glass-sheen);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight), var(--shadow-floating);
+  backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate)) url(#wpp-blur-alpha-fix);
+  -webkit-backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate)) url(#wpp-blur-alpha-fix);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.player-capsule .player-capsule-transport,
+.player-capsule .player-timeline {
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.player-capsule .capsule-actions > .capsule-icon-btn,
+.player-capsule .player-volume > .capsule-icon-btn,
+.player-capsule .player-rate > .capsule-text-btn {
+  opacity: 0;
   transition:
     opacity 120ms ease-out,
-    visibility 0s linear 120ms;
+    background-color 160ms var(--ease-apple),
+    transform 180ms var(--ease-spring);
+}
+
+:root[data-ui-material='off'] .player-capsule::before,
+:root[data-ui-material='glass'] .player-capsule::before {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .player-capsule.is-visible {
-  opacity: 1;
   visibility: visible;
   pointer-events: auto;
+  transition: visibility 0s linear 0s;
+}
+
+.player-capsule.is-visible::before,
+.player-capsule.is-visible .player-capsule-transport,
+.player-capsule.is-visible .player-timeline {
+  opacity: 1;
+  transition: opacity 150ms var(--ease-apple);
+}
+
+.player-capsule.is-visible .capsule-actions > .capsule-icon-btn,
+.player-capsule.is-visible .player-volume > .capsule-icon-btn,
+.player-capsule.is-visible .player-rate > .capsule-text-btn {
+  opacity: 1;
   transition:
     opacity 150ms var(--ease-apple),
-    visibility 0s linear 0s;
+    background-color 160ms var(--ease-apple),
+    transform 180ms var(--ease-spring);
+}
+
+.player-capsule:not(.is-visible) .volume-popover,
+.player-capsule:not(.is-visible) .rate-popover {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .player-capsule-transport {
@@ -830,36 +899,94 @@
   pointer-events: none;
 }
 
-.capsule-rate-btn {
+.player-rate {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.capsule-text-btn {
   height: var(--size-32);
-  width: 52px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: var(--lh-caption);
+  color: var(--text-primary);
+  white-space: nowrap;
   flex-shrink: 0;
-  padding: 0 var(--space-4);
+  transition: background-color 160ms var(--ease-apple), transform 180ms var(--ease-spring);
+}
+
+.capsule-text-btn:hover {
+  background: var(--scrim-hover);
+}
+
+.capsule-text-btn:active {
+  transform: scale(0.9);
+}
+
+.rate-popover {
+  position: absolute;
+  bottom: calc(100% + var(--space-12));
+  left: 50%;
+  transform: translateX(-50%) translateY(6px) scale(0.94);
+  min-width: 68px;
+  padding: 6px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--ease-apple), transform 220ms var(--ease-spring);
+  z-index: 24;
+}
+
+/* Invisible hover bridge so moving pointer from button to popover never closes it */
+.rate-popover::after {
+  content: '';
+  position: absolute;
+  left: -8px;
+  right: -8px;
+  top: 100%;
+  height: var(--space-16);
+}
+
+.player-rate.is-open .rate-popover,
+.player-rate:not(.is-suppressed):hover .rate-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+.rate-option {
+  height: 28px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  line-height: var(--lh-caption);
   color: var(--text-primary);
-  background: var(--pill-track);
-  transition: background-color 160ms var(--ease-apple), color 160ms var(--ease-apple),
-    transform 180ms var(--ease-spring);
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease-apple), color 150ms var(--ease-apple);
 }
 
-.capsule-rate-btn:hover {
+.rate-option:hover {
   background: var(--scrim-hover);
 }
 
-.capsule-rate-btn:active {
-  transform: scale(0.92);
-}
-
-.capsule-rate-btn.is-modified {
+.rate-option.is-active {
   background: var(--accent-soft);
   color: var(--accent);
+  font-weight: 600;
 }
 
 .capsule-icon-btn--accent {
@@ -1088,8 +1215,10 @@
   height: var(--size-32);
   padding: 0 var(--space-12);
   border-radius: var(--radius-pill);
-  background: var(--pill-track);
+  background-color: var(--pill-track);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
@@ -1136,8 +1265,10 @@
   font-weight: 500;
   line-height: var(--lh-body);
   color: var(--text-secondary);
-  background: var(--pill-track);
+  background-color: var(--pill-track);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
   transition:
     background-color 180ms var(--ease-apple),
     color 180ms var(--ease-apple),
@@ -1166,8 +1297,10 @@
   height: var(--size-32);
   padding: var(--space-4);
   border-radius: var(--radius-pill);
-  background: var(--pill-track);
+  background-color: var(--pill-track);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
@@ -1215,8 +1348,9 @@
 .hotkey-box.has-value .hotkey-btn {
   color: var(--text-primary);
   font-weight: 600;
-  background: var(--pill-thumb);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  background-color: var(--bg-pill-thumb);
+  background-image: var(--ui-glass-sheen);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight), 0 1px 4px rgba(0, 0, 0, 0.12);
 }
 
 .hotkey-box.is-recording .hotkey-btn {
@@ -1393,8 +1527,10 @@
   height: var(--size-32);
   padding: 0 var(--space-12);
   border-radius: var(--radius-pill);
-  background: var(--pill-track);
+  background-color: var(--pill-track);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
   display: inline-flex;
   align-items: center;
   gap: var(--space-6, 6px);
@@ -1437,8 +1573,10 @@
 .onboarding-panel {
   border-radius: var(--radius-card-inner);
   padding: var(--space-12) var(--space-16);
-  background: var(--pill-track);
+  background-color: var(--bg-control);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
@@ -1718,13 +1856,27 @@
 
 .marquee-clip-layer {
   position: fixed;
-  top: var(--titlebar-height);
+  top: 0;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 120;
   overflow: hidden;
   pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    rgba(0, 0, 0, 0.35) 36px,
+    #000 58px,
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    rgba(0, 0, 0, 0.35) 36px,
+    #000 58px,
+    #000 100%
+  );
 }
 
 .marquee-selection-box {
@@ -1746,6 +1898,24 @@
   }
 }
 
+@keyframes wpp-center-slide-only {
+  from {
+    transform: translateX(-50%) translateY(10px) scale(0.96);
+  }
+  to {
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@keyframes wpp-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .batch-bar {
   position: fixed;
   left: 50%;
@@ -1758,7 +1928,43 @@
   align-items: center;
   gap: var(--space-12);
   z-index: 110;
-  animation: wpp-center-fade-slide 200ms var(--ease-spring);
+  background: none;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: wpp-center-slide-only 200ms var(--ease-spring);
+}
+
+.batch-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--bg-elevated);
+  background-image: var(--ui-glass-sheen);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight), var(--shadow-floating);
+  backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate)) url(#wpp-blur-alpha-fix);
+  -webkit-backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate)) url(#wpp-blur-alpha-fix);
+  animation: wpp-fade-in 180ms var(--ease-apple);
+}
+
+.batch-bar > * {
+  animation: wpp-fade-in 180ms var(--ease-apple);
+}
+
+:root[data-ui-material='off'] .batch-bar::before,
+:root[data-ui-material='glass'] .batch-bar::before {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.batch-bar .pill-btn {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .batch-bar-count {
@@ -1777,7 +1983,7 @@
 /* ==================== Media Details Modal ==================== */
 .details-modal {
   width: 100%;
-  max-width: 600px;
+  max-width: min(640px, calc(100vw - 48px));
   max-height: calc(100vh - 88px);
   border-radius: calc(var(--radius-card-outer) + 4px);
   padding: var(--space-20);
@@ -1868,8 +2074,10 @@
 .details-section {
   border-radius: var(--radius-card-inner);
   padding: var(--space-12) var(--space-14, 14px);
-  background: var(--pill-track);
+  background-color: var(--bg-control);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -1924,11 +2132,19 @@
 
 .details-modal-footer {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-8);
+  gap: 6px;
   padding-top: var(--space-4);
+}
+
+.details-modal-footer .pill-btn {
+  padding: 0 11px;
+  gap: 6px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* ==================== Hidden Items Restore Modal ==================== */
@@ -1961,15 +2177,23 @@
   gap: 4px;
   padding: 3px 8px;
   border-radius: var(--radius-pill);
-  background: rgba(18, 20, 26, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  color: #fff;
+  background-color: var(--bg-elevated);
+  background-image: var(--ui-glass-sheen);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight), var(--shadow-card);
+  backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate)) url(#wpp-blur-alpha-fix);
+  -webkit-backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate)) url(#wpp-blur-alpha-fix);
+  color: var(--text-primary);
   font-size: 11px;
   font-weight: 600;
   pointer-events: none;
   z-index: 4;
+}
+
+:root[data-ui-material='off'] .card-hidden-badge,
+:root[data-ui-material='glass'] .card-hidden-badge {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .media-card.is-hidden-card .media-thumb {
@@ -2010,8 +2234,10 @@
   gap: var(--space-12);
   padding: 8px 10px;
   border-radius: var(--radius-group-inner);
-  background: var(--bg-control);
+  background-color: var(--bg-control);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
 }
 
 .hidden-item-thumb {
@@ -2133,8 +2359,10 @@
   height: var(--size-32);
   padding: 0 var(--space-16);
   border-radius: var(--radius-pill);
-  background: var(--pill-track);
+  background-color: var(--pill-track);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
@@ -2149,7 +2377,7 @@
 }
 
 .onboarding-try-pill.is-done {
-  background: var(--accent-soft);
+  background-color: var(--accent-soft);
   border-color: rgba(var(--accent-rgb), 0.4);
   color: var(--accent);
   font-weight: 600;
@@ -2167,9 +2395,10 @@
   height: 48px;
   padding: 0 var(--space-16);
   border-radius: 14px;
-  background: var(--pill-track);
+  background-color: var(--bg-control);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 4px 0 var(--border-subtle), 0 8px 18px rgba(0, 0, 0, 0.16);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight), 0 4px 0 var(--border-subtle), 0 8px 18px rgba(0, 0, 0, 0.16);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2233,8 +2462,10 @@
   height: 22px;
   padding: 0 8px;
   border-radius: var(--radius-pill);
-  background: var(--pill-track);
+  background-color: var(--pill-track);
+  background-image: var(--ui-glass-sheen);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--hairline-highlight);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
@@ -2308,7 +2539,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--pill-track);
+  background-color: var(--pill-track);
+  background-image: var(--ui-glass-sheen);
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;

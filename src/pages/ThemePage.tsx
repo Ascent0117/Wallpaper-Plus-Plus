@@ -49,6 +49,7 @@ import {
   PresetId,
   SettingsTab,
   StartupMode,
+  UiMaterialMode,
   UpdateState,
 } from '../types';
 
@@ -56,6 +57,7 @@ interface ThemePageProps {
   activeTab: SettingsTab;
   settings: AppSettings;
   isDark: boolean;
+  supportsNativeMaterial: boolean;
   autoStartState: AutoStartState;
   lockStatus: LockStatus;
   desktopVisibility: DesktopVisibilityState;
@@ -69,6 +71,8 @@ interface ThemePageProps {
   onPresetChange: (presetId: PresetId, origin?: { x: number; y: number }) => void;
   onMaterialModeChange: (mode: MaterialMode) => void;
   onMaterialLevelChange: (level: MaterialLevel) => void;
+  onUiMaterialModeChange: (mode: UiMaterialMode) => void;
+  onUiMaterialLevelChange: (level: MaterialLevel) => void;
   onStartupModeChange: (mode: StartupMode) => void;
   onSilentStartChange: (enabled: boolean) => void;
   onCloseToTrayChange: (enabled: boolean) => void;
@@ -97,6 +101,7 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   activeTab,
   settings,
   isDark,
+  supportsNativeMaterial,
   autoStartState,
   lockStatus,
   desktopVisibility,
@@ -110,6 +115,8 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   onPresetChange,
   onMaterialModeChange,
   onMaterialLevelChange,
+  onUiMaterialModeChange,
+  onUiMaterialLevelChange,
   onStartupModeChange,
   onSilentStartChange,
   onCloseToTrayChange,
@@ -131,7 +138,8 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   onRemoveFolder,
   onRefresh,
 }) => {
-  const showIntensity = settings.materialMode !== 'off';
+  const showWindowIntensity = settings.materialMode !== 'off';
+  const showUiIntensity = settings.uiMaterialMode !== 'off';
   const showSilentStart = autoStartState.mode !== 'off';
   const passcodeSegmentValue: 'off' | LockMode = lockStatus.enabled ? lockStatus.mode : 'off';
 
@@ -755,30 +763,85 @@ export const ThemePage: React.FC<ThemePageProps> = ({
         </div>
       </section>
 
-      {/* Material Section */}
+      {/* Window Material Section (Windows 11+ native Mica / Acrylic; hidden on Windows 10) */}
+      {supportsNativeMaterial && (
+        <section className="theme-section">
+          <div className="theme-card theme-card--collapsible glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Layers size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.windowMaterial}</span>
+              </span>
+
+              <CapsuleTabs<MaterialMode>
+                compact
+                value={settings.materialMode}
+                onChange={(mode) => onMaterialModeChange(mode)}
+                options={[
+                  { value: 'off', label: messages.matOff },
+                  { value: 'transparent', label: messages.matClear },
+                  { value: 'blur', label: messages.matBlur },
+                ]}
+              />
+            </div>
+
+            <div className={`level-collapse${showWindowIntensity ? ' is-open' : ''}`}>
+              <div className="level-collapse-inner">
+                <div className="level-collapse-content">
+                  <span className="setting-row-label">
+                    <span className="inline-label-icon">
+                      <Sliders size={16} strokeWidth={2} />
+                    </span>
+                    <span>
+                      {settings.materialMode === 'transparent'
+                        ? messages.matClear
+                        : messages.matBlur}
+                    </span>
+                  </span>
+
+                  <CapsuleTabs<MaterialLevel>
+                    compact
+                    value={settings.materialLevel}
+                    onChange={(lvl) => onMaterialLevelChange(lvl)}
+                    options={[
+                      { value: 'low', label: messages.low },
+                      { value: 'medium', label: messages.medium },
+                      { value: 'high', label: messages.high },
+                    ]}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* In-App Material Section (Controls / Cards / Popovers / Player / TitleBar: Off / Glass / Blur) */}
       <section className="theme-section">
         <div className="theme-card theme-card--collapsible glass-surface">
           <div className="setting-row">
             <span className="setting-row-label">
               <span className="inline-label-icon">
-                <Layers size={16} strokeWidth={2} />
+                <Sparkles size={16} strokeWidth={2} />
               </span>
-              <span>{messages.material}</span>
+              <span>{messages.uiMaterial}</span>
             </span>
 
-            <CapsuleTabs<MaterialMode>
+            <CapsuleTabs<UiMaterialMode>
               compact
-              value={settings.materialMode}
-              onChange={(mode) => onMaterialModeChange(mode)}
+              value={settings.uiMaterialMode}
+              onChange={(mode) => onUiMaterialModeChange(mode)}
               options={[
-                { value: 'off', label: messages.matOff },
-                { value: 'transparent', label: messages.matClear },
-                { value: 'blur', label: messages.matBlur },
+                { value: 'off', label: messages.uiMatOff },
+                { value: 'glass', label: messages.uiMatGlass },
+                { value: 'blur', label: messages.uiMatBlur },
               ]}
             />
           </div>
 
-          <div className={`level-collapse${showIntensity ? ' is-open' : ''}`}>
+          <div className={`level-collapse${showUiIntensity ? ' is-open' : ''}`}>
             <div className="level-collapse-inner">
               <div className="level-collapse-content">
                 <span className="setting-row-label">
@@ -786,16 +849,16 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                     <Sliders size={16} strokeWidth={2} />
                   </span>
                   <span>
-                    {settings.materialMode === 'transparent'
-                      ? messages.matClear
-                      : messages.matBlur}
+                    {settings.uiMaterialMode === 'glass'
+                      ? messages.uiMatGlass
+                      : messages.uiMatBlur}
                   </span>
                 </span>
 
                 <CapsuleTabs<MaterialLevel>
                   compact
-                  value={settings.materialLevel}
-                  onChange={(lvl) => onMaterialLevelChange(lvl)}
+                  value={settings.uiMaterialLevel}
+                  onChange={(lvl) => onUiMaterialLevelChange(lvl)}
                   options={[
                     { value: 'low', label: messages.low },
                     { value: 'medium', label: messages.medium },

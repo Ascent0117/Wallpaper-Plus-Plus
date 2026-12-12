@@ -35,6 +35,7 @@ import {
   SortBy,
   SortOrder,
   StartupMode,
+  UiMaterialMode,
   UpdateState,
 } from './types';
 
@@ -43,6 +44,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   presetId: 'azure',
   materialMode: 'blur',
   materialLevel: 'medium',
+  uiMaterialMode: 'blur',
+  uiMaterialLevel: 'medium',
   customFolders: [],
   loopMode: 'single',
   playbackRate: 1,
@@ -99,7 +102,7 @@ export const App: React.FC = () => {
   });
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
-    currentVersion: '1.0.0',
+    currentVersion: '1.2.6',
     latestVersion: null,
     releaseNotes: null,
     progress: 0,
@@ -116,6 +119,9 @@ export const App: React.FC = () => {
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     window.matchMedia('(prefers-color-scheme: dark)').matches
   );
+  const [supportsNativeMaterial, setSupportsNativeMaterial] = useState<boolean>(true);
+  const supportsNativeMaterialRef = useRef<boolean>(true);
+  supportsNativeMaterialRef.current = supportsNativeMaterial;
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
   settingsRef.current = settings;
@@ -138,6 +144,7 @@ export const App: React.FC = () => {
     targetMode?: LockMode;
   } | null>(null);
   const [isMaximized, setIsMaximized] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const [scanResult, setScanResult] = useState<ScanResult>({
     videos: [],
@@ -269,11 +276,12 @@ export const App: React.FC = () => {
     };
   }, [isLocked, detailsItem, hiddenModalOpen, feedbackOpen, passcodeModal, homeTourActive, route]);
 
-  // Reset multi-select when changing tab or leaving home
+  // Reset multi-select and scroll shadow state when changing tab or route
   useEffect(() => {
     setSelectionMode(false);
     setSelectedIds(new Set());
-  }, [activeTab, route]);
+    setIsScrolled(false);
+  }, [activeTab, route, settingsTab]);
 
   useEffect(() => {
     const viewing = route === 'player';
@@ -308,7 +316,7 @@ export const App: React.FC = () => {
   }, [settings.appearanceMode, systemDark]);
 
   const syncVisualTheme = useCallback(
-    (nextSettings: AppSettings, nextSystemDark: boolean) => {
+    (nextSettings: AppSettings, nextSystemDark: boolean, nextSupportsNative?: boolean) => {
       const dark =
         nextSettings.appearanceMode === 'dark'
           ? true
@@ -321,6 +329,9 @@ export const App: React.FC = () => {
         isDark: dark,
         materialMode: nextSettings.materialMode,
         materialLevel: nextSettings.materialLevel,
+        uiMaterialMode: nextSettings.uiMaterialMode,
+        uiMaterialLevel: nextSettings.uiMaterialLevel,
+        supportsNativeMaterial: nextSupportsNative ?? supportsNativeMaterialRef.current,
       });
 
       window.wpp?.applyMaterial({
@@ -342,6 +353,24 @@ export const App: React.FC = () => {
     } finally {
       setTimeout(() => setIsScanning(false), 320);
     }
+  }, []);
+
+  // Track native window focus/blur so unfocused Dark Mode stays sleek deep dark instead of Windows gray
+  useEffect(() => {
+    const setFocused = (focused: boolean) => {
+      document.documentElement.classList.toggle('is-window-blurred', !focused);
+    };
+    setFocused(document.hasFocus());
+    const onFocus = () => setFocused(true);
+    const onBlur = () => setFocused(false);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
+    const cleanupIpc = window.wpp?.onFocusChanged(setFocused);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
+      cleanupIpc?.();
+    };
   }, []);
 
   // Initial bootstrap
@@ -389,6 +418,10 @@ export const App: React.FC = () => {
         },
       };
       settingsRef.current = mergedSettings;
+      const nativeMat = sysTheme.supportsNativeMaterial ?? true;
+      supportsNativeMaterialRef.current = nativeMat;
+      setSupportsNativeMaterial(nativeMat);
+      document.documentElement.dataset.win11 = sysTheme.isWindows11 ? 'true' : 'false';
       setLocale(resolveLocale(rawLocale));
       setSystemDark(sysTheme.isDark);
       setSettings(mergedSettings);
@@ -399,7 +432,7 @@ export const App: React.FC = () => {
       setDesktopVisibility(savedDesktopVis);
       setShortcutArrowHidden(Boolean(savedShortcutArrowHidden));
       setIsMaximized(maxState);
-      syncVisualTheme(mergedSettings, sysTheme.isDark);
+      syncVisualTheme(mergedSettings, sysTheme.isDark, nativeMat);
       setBootReady(true);
 
       cleanupTheme = window.wpp.onSystemThemeChanged(({ isDark: nextDark }) => {
@@ -485,6 +518,14 @@ export const App: React.FC = () => {
 
   const handleMaterialLevelChange = (materialLevel: MaterialLevel) => {
     updateSettings({ materialLevel });
+  };
+
+  const handleUiMaterialModeChange = (uiMaterialMode: UiMaterialMode) => {
+    updateSettings({ uiMaterialMode });
+  };
+
+  const handleUiMaterialLevelChange = (uiMaterialLevel: MaterialLevel) => {
+    updateSettings({ uiMaterialLevel });
   };
 
   const applyAutoStartState = async (next: AutoStartState) => {
@@ -942,12 +983,34 @@ export const App: React.FC = () => {
 
   const homeDisplayItems = tourDemoItems.length > 0 ? tourDemoItems : activeItems;
 
+  const hasFloatingTitlebar =
+    bootReady && !isLocked && !showOnboarding && (route === 'home' || route === 'theme');
+
   return (
     <div
       className={`app-shell${isMaximized ? ' is-maximized' : ''}${
         route === 'player' && !isLocked && !showOnboarding ? ' is-player-route' : ''
+      }${hasFloatingTitlebar ? ' has-floating-titlebar' : ''}${
+        hasFloatingTitlebar && isScrolled ? ' is-scrolled' : ''
       }`}
     >
+      {/* Hidden SVG alpha-curve filter: prevents Chromium backdrop-filter from leaking unblurred
+       * card/text edges over semi-transparent Windows 11 Acrylic/Mica backgrounds! */}
+      <svg
+        width="0"
+        height="0"
+        aria-hidden="true"
+        style={{ position: 'fixed', pointerEvents: 'none', opacity: 0 }}
+      >
+        <defs>
+          <filter id="wpp-blur-alpha-fix" colorInterpolationFilters="sRGB">
+            <feComponentTransfer>
+              <feFuncA type="table" tableValues="0 0.14 0.28 0.44 0.62 0.92 1 1" />
+            </feComponentTransfer>
+          </filter>
+        </defs>
+      </svg>
+
       <div className="app-ambient" aria-hidden="true" />
 
       <TitleBar
@@ -1004,6 +1067,7 @@ export const App: React.FC = () => {
         <OnboardingView
           settings={settings}
           isDark={isDark}
+          supportsNativeMaterial={supportsNativeMaterial}
           desktopVisibility={desktopVisibility}
           lockStatus={lockStatus}
           workshopCount={workshopCount}
@@ -1012,6 +1076,8 @@ export const App: React.FC = () => {
           onPresetChange={handlePresetChange}
           onMaterialModeChange={handleMaterialModeChange}
           onMaterialLevelChange={handleMaterialLevelChange}
+          onUiMaterialModeChange={handleUiMaterialModeChange}
+          onUiMaterialLevelChange={handleUiMaterialLevelChange}
           onContentFilterChange={(contentFilter) => {
             setPlayerIndex(0);
             updateSettings({ contentFilter });
@@ -1051,7 +1117,13 @@ export const App: React.FC = () => {
           messages={messages}
         />
       ) : (
-        <main className="scroll-area">
+        <main
+          className="scroll-area"
+          onScroll={(e) => {
+            const scrolled = e.currentTarget.scrollTop > 4;
+            setIsScrolled((prev) => (prev === scrolled ? prev : scrolled));
+          }}
+        >
           {route === 'home' ? (
             <HomePage
               activeTab={activeTab}
@@ -1092,6 +1164,7 @@ export const App: React.FC = () => {
               activeTab={settingsTab}
               settings={settings}
               isDark={isDark}
+              supportsNativeMaterial={supportsNativeMaterial}
               autoStartState={autoStartState}
               lockStatus={lockStatus}
               desktopVisibility={desktopVisibility}
@@ -1105,6 +1178,8 @@ export const App: React.FC = () => {
               onPresetChange={handlePresetChange}
               onMaterialModeChange={handleMaterialModeChange}
               onMaterialLevelChange={handleMaterialLevelChange}
+              onUiMaterialModeChange={handleUiMaterialModeChange}
+              onUiMaterialLevelChange={handleUiMaterialLevelChange}
               onStartupModeChange={handleStartupModeChange}
               onSilentStartChange={handleSilentStartChange}
               onCloseToTrayChange={(closeToTray) => updateSettings({ closeToTray })}

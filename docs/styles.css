@@ -1557,27 +1557,106 @@ img {
   transform: translate(-50%, -50%);
 }
 
-.real-rate-btn {
-  height: 30px;
-  width: 50px;
+.real-player-rate {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.real-cap-text {
+  height: 32px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
   border: none;
-  background: var(--pill-track);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 160ms var(--ease-apple), transform 180ms var(--ease-spring);
+}
+
+.real-cap-text:hover {
+  background: var(--bg-control);
+}
+
+.real-cap-text:active {
+  transform: scale(0.9);
+}
+
+.real-rate-popover {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%) translateY(6px) scale(0.94);
+  min-width: 66px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--bg-surface-strong);
+  backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(175%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(175%);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-float), inset 0 1px 0 var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--ease-apple), transform 220ms var(--ease-spring);
+  z-index: 20;
+}
+
+.real-rate-popover::after {
+  content: '';
+  position: absolute;
+  left: -8px;
+  right: -8px;
+  top: 100%;
+  height: 16px;
+}
+
+.real-player-rate.is-open .real-rate-popover,
+.real-player-rate:not(.is-suppressed):hover .real-rate-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+.real-rate-opt {
+  height: 27px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
   color: var(--text-primary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background-color 160ms var(--ease-apple), color 160ms var(--ease-apple);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 150ms var(--ease-apple), color 150ms var(--ease-apple);
 }
 
-.real-rate-btn:hover {
-  background: var(--bg-control-hover);
+.real-rate-opt:hover {
+  background: var(--bg-control);
 }
 
-.real-rate-btn.is-modified {
+.real-rate-opt.is-active {
   background: var(--accent-soft);
   color: var(--accent);
+  font-weight: 600;
+}
+
+.app-setting-row--sep {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 /* ==================== SECTION 2: 1:1 DESKTOP TAB + 3D MODEL ==================== */

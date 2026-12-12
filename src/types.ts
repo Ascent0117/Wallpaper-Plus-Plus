@@ -30,6 +30,7 @@ export interface ScanResult {
 export type AppearanceMode = 'system' | 'light' | 'dark';
 export type PresetId = 'azure' | 'graphite' | 'sage' | 'apricot' | 'iris' | 'rose';
 export type MaterialMode = 'off' | 'transparent' | 'blur';
+export type UiMaterialMode = 'off' | 'glass' | 'blur';
 export type MaterialLevel = 'low' | 'medium' | 'high';
 export type LoopMode = 'single' | 'list';
 export type LockMode = 'pin' | 'pattern';
@@ -107,6 +108,8 @@ export interface AppSettings {
   presetId: PresetId;
   materialMode: MaterialMode;
   materialLevel: MaterialLevel;
+  uiMaterialMode: UiMaterialMode;
+  uiMaterialLevel: MaterialLevel;
   customFolders: string[];
   loopMode: LoopMode;
   playbackRate: number;
@@ -166,7 +169,11 @@ export interface WppApi {
   setHotkeyRecording: (recording: boolean) => Promise<void>;
   onDesktopVisibilityChanged: (cb: (state: DesktopVisibilityState) => void) => () => void;
   getLocale: () => Promise<string>;
-  getSystemTheme: () => Promise<{ isDark: boolean }>;
+  getSystemTheme: () => Promise<{
+    isDark: boolean;
+    supportsNativeMaterial?: boolean;
+    isWindows11?: boolean;
+  }>;
   onSystemThemeChanged: (cb: (data: { isDark: boolean }) => void) => () => void;
   getAutoStart: () => Promise<AutoStartState>;
   setAutoStart: (next: AutoStartState) => Promise<AutoStartState>;
@@ -187,9 +194,9 @@ export interface WppApi {
   minimize: () => Promise<void>;
   toggleMaximize: () => Promise<boolean>;
   isMaximized: () => Promise<boolean>;
-  startDragMove: (payload: { ratioX: number; clientY: number }) => void;
   close: () => Promise<void>;
   onMaximizeChanged: (cb: (isMaximized: boolean) => void) => () => void;
+  onFocusChanged: (cb: (isFocused: boolean) => void) => () => void;
   onNavigateBack: (cb: () => void) => () => void;
 }
 

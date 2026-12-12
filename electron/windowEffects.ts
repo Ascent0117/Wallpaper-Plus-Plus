@@ -2,73 +2,73 @@ import os from 'node:os';
 import { BrowserWindow, screen } from 'electron';
 import { MaterialLevel, MaterialMode } from './types';
 
-function isWindows11OrLater(): boolean {
-  if (process.platform !== 'win32') return false;
+function getWindowsBuild(): number {
+  if (process.platform !== 'win32') return 0;
   const parts = os.release().split('.');
-  const build = parseInt(parts[2] || '0', 10);
-  return build >= 22000;
+  return parseInt(parts[2] || '0', 10);
 }
 
-// Windows DWM & Composition Attribute constants
-const WCA_ACCENT_POLICY = 19;
-const ACCENT_DISABLED = 0;
-const ACCENT_ENABLE_BLURBEHIND = 3;
-const ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
-// AccentFlags = 2 activates Acrylic luminosity composite (no border)
-const ACCENT_FLAG_DRAW_ALL_BORDERS = 2;
+export function isWindows11OrLater(): boolean {
+  return getWindowsBuild() >= 22000;
+}
+
+// Windows 11 22H2+ (Build 22621+) officially supports DWMWA_SYSTEMBACKDROP_TYPE (Acrylic & Mica)
+export function supportsNativeBackgroundMaterial(): boolean {
+  return getWindowsBuild() >= 22621;
+}
+
+export function resolveBackgroundMaterial(
+  mode: MaterialMode
+): 'acrylic' | 'mica' | 'none' {
+  if (!supportsNativeBackgroundMaterial()) return 'none';
+  if (mode === 'blur') return 'acrylic';
+  if (mode === 'transparent') return 'mica';
+  return 'none';
+}
+
+// Documented Microsoft Win32 & DWM Constants (zero undocumented WCA hacks!)
+const WM_SYSCOMMAND = 0x0112;
+const SC_MAXIMIZE = 0xf030;
+const SC_RESTORE = 0xf120;
 
 const DWMWA_NCRENDERING_POLICY = 2;
 const DWMNCRP_DISABLED = 1;
 const DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 const DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-const DWMWA_BORDER_COLOR = 34;
-const DWMWA_CAPTION_COLOR = 35;
+const DWMWA_SYSTEMBACKDROP_TYPE = 38;
 
-const DWMWCP_DONOTROUND = 1;
 const DWMWCP_ROUND = 2;
-const DWMWA_COLOR_NONE = 0xfffffffe;
-
-// Win32 GWL_STYLE & SetWindowPos constants
-const GWL_STYLE = -16;
-const WS_CAPTION = 0x00c00000;
-const WS_BORDER = 0x00800000;
-const WS_DLGFRAME = 0x00400000;
-const WS_SYSMENU = 0x00080000;
-const SWP_NOSIZE = 0x0001;
-const SWP_NOMOVE = 0x0002;
-const SWP_NOZORDER = 0x0004;
-const SWP_NOACTIVATE = 0x0010;
-const SWP_FRAMECHANGED = 0x0020;
-const SWP_SHOWWINDOW = 0x0040;
-const SWP_HIDEWINDOW = 0x0080;
-const WM_SYSCOMMAND = 0x0112;
-const SC_DRAGMOVE = 0xf012; // SC_MOVE (0xF010) | HTCAPTION (0x0002): native DWM drag without WS_CAPTION
+const DWMSBT_NONE = 1;
+const DWMSBT_TRANSIENTWINDOW = 3; // Acrylic
 
 interface Win32Apis {
-  setWindowCompositionAttribute: (hwnd: number | bigint, data: unknown) => boolean;
   dwmSetWindowAttribute: (
     hwnd: number | bigint,
     attr: number,
     valuePtr: Buffer,
     size: number
   ) => number;
-  dwmSetMargins: (hwnd: number | bigint, margin: number) => number;
-  stripNativeCaption: (hwnd: number | bigint, isWin10: boolean) => void;
-  beginNativeDrag: (hwnd: number | bigint) => void;
-  showWindowBehind: (
+  dwmExtendFrameFull: (hwnd: number | bigint) => number;
+  isZoomed: (hwnd: number | bigint) => boolean;
+  sendSysCommand: (hwnd: number | bigint, cmd: number) => void;
+  setWin10RoundRegion: (
     hwnd: number | bigint,
-    insertAfterHwnd: number | bigint,
-    x: number,
-    y: number,
-    w: number,
-    h: number
+    fallbackW: number,
+    fallbackH: number,
+    radiusPx: number
   ) => void;
-  hideWindowNoActivate: (hwnd: number | bigint) => void;
-  setWin10RoundRegion: (hwnd: number | bigint, fallbackW: number, fallbackH: number, radiusPx: number) => void;
   clearWin10Region: (hwnd: number | bigint) => void;
 }
 
 let cachedApis: Win32Apis | null | undefined = undefined;
+
+interface AppliedMaterialState {
+  material: 'acrylic' | 'mica' | 'none';
+  isDark: boolean;
+  refreshTimer: NodeJS.Timeout | null;
+}
+
+const windowStateMap = new WeakMap<BrowserWindow, AppliedMaterialState>();
 
 function loadWin32Apis(): Win32Apis | null {
   if (cachedApis !== undefined) return cachedApis;
@@ -81,17 +81,11 @@ function loadWin32Apis(): Win32Apis | null {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const koffi = require('koffi');
 
-    const ACCENT_POLICY = koffi.struct('ACCENT_POLICY', {
-      AccentState: 'int',
-      AccentFlags: 'int',
-      GradientColor: 'uint32',
-      AnimationId: 'int',
-    });
-
-    const WINDOWCOMPOSITIONATTRIBDATA = koffi.struct('WINDOWCOMPOSITIONATTRIBDATA', {
-      Attrib: 'int',
-      pvData: koffi.pointer(ACCENT_POLICY),
-      cbData: 'size_t',
+    const RECT = koffi.struct('RECT', {
+      left: 'long',
+      top: 'long',
+      right: 'long',
+      bottom: 'long',
     });
 
     const MARGINS = koffi.struct('MARGINS', {
@@ -101,37 +95,19 @@ function loadWin32Apis(): Win32Apis | null {
       cyBottomHeight: 'int',
     });
 
-    const RECT = koffi.struct('RECT', {
-      left: 'long',
-      top: 'long',
-      right: 'long',
-      bottom: 'long',
-    });
-
-    const POINT = koffi.struct('POINT', {
-      x: 'long',
-      y: 'long',
-    });
-
     const user32 = koffi.load('user32.dll');
     const dwmapi = koffi.load('dwmapi.dll');
     const gdi32 = koffi.load('gdi32.dll');
 
-    const rawSetWCA = user32.func(
-      'int __stdcall SetWindowCompositionAttribute(uintptr_t hwnd, WINDOWCOMPOSITIONATTRIBDATA *data)'
-    );
     const rawDwmSetAttr = dwmapi.func(
       'long __stdcall DwmSetWindowAttribute(uintptr_t hwnd, uint32 attr, void *pvAttribute, uint32 cbAttribute)'
     );
-    const rawDwmExtend = dwmapi.func(
-      'long __stdcall DwmExtendFrameIntoClientArea(uintptr_t hwnd, MARGINS *pMarInset)'
+    const rawDwmExtendFrame = dwmapi.func(
+      'long __stdcall DwmExtendFrameIntoClientArea(uintptr_t hwnd, const MARGINS *pMarInset)'
     );
-    const rawGetWindowLong = user32.func('long __stdcall GetWindowLongW(uintptr_t hwnd, int nIndex)');
-    const rawSetWindowLong = user32.func(
-      'long __stdcall SetWindowLongW(uintptr_t hwnd, int nIndex, long dwNewLong)'
-    );
-    const rawSetWindowPos = user32.func(
-      'int __stdcall SetWindowPos(uintptr_t hwnd, uintptr_t hwndInsertAfter, int X, int Y, int cx, int cy, uint32 uFlags)'
+    const rawIsZoomed = user32.func('int __stdcall IsZoomed(uintptr_t hwnd)');
+    const rawSendMessageW = user32.func(
+      'int64 __stdcall SendMessageW(uintptr_t hwnd, uint32 Msg, uintptr_t wParam, int64 lParam)'
     );
     const rawGetWindowRect = user32.func('int __stdcall GetWindowRect(uintptr_t hwnd, _Out_ RECT *lpRect)');
     const rawGetClientRect = user32.func('int __stdcall GetClientRect(uintptr_t hwnd, _Out_ RECT *lpRect)');
@@ -141,84 +117,24 @@ function loadWin32Apis(): Win32Apis | null {
     const rawSetWindowRgn = user32.func(
       'int __stdcall SetWindowRgn(uintptr_t hwnd, uintptr_t hRgn, int bRedraw)'
     );
-    const rawReleaseCapture = user32.func('int __stdcall ReleaseCapture()');
-    const rawGetCursorPos = user32.func('int __stdcall GetCursorPos(_Out_ POINT *lpPoint)');
-    const rawPostMessage = user32.func(
-      'int __stdcall PostMessageW(uintptr_t hwnd, uint32 msg, uintptr_t wParam, intptr_t lParam)'
-    );
 
-    const accentSize = koffi.sizeof(ACCENT_POLICY);
+    const FULL_MARGINS = {
+      cxLeftWidth: -1,
+      cxRightWidth: -1,
+      cyTopHeight: -1,
+      cyBottomHeight: -1,
+    };
 
     cachedApis = {
-      setWindowCompositionAttribute: (hwnd, policy) => {
-        const data = {
-          Attrib: WCA_ACCENT_POLICY,
-          pvData: policy,
-          cbData: accentSize,
-        };
-        return Boolean(rawSetWCA(hwnd, data));
-      },
       dwmSetWindowAttribute: (hwnd, attr, buf, size) => {
         return rawDwmSetAttr(hwnd, attr, buf, size);
       },
-      dwmSetMargins: (hwnd, margin) => {
-        return rawDwmExtend(hwnd, {
-          cxLeftWidth: margin,
-          cxRightWidth: margin,
-          cyTopHeight: margin,
-          cyBottomHeight: margin,
-        });
+      dwmExtendFrameFull: (hwnd) => {
+        return rawDwmExtendFrame(hwnd, FULL_MARGINS);
       },
-      stripNativeCaption: (hwnd, isWin10) => {
-        const style = Number(rawGetWindowLong(hwnd, GWL_STYLE));
-        // Strip WS_CAPTION & WS_SYSMENU (and Win10 borders) WITHOUT adding WS_THICKFRAME,
-        // because WS_THICKFRAME disables per-pixel transparency on Electron transparent:true windows
-        // and causes DWM to paint a gray native titlebar on screenshots/focus.
-        const mask = isWin10
-          ? WS_CAPTION | WS_SYSMENU | WS_BORDER | WS_DLGFRAME
-          : WS_CAPTION | WS_SYSMENU;
-        const nextStyle = style & ~mask;
-        if (nextStyle !== style) {
-          rawSetWindowLong(hwnd, GWL_STYLE, nextStyle);
-          rawSetWindowPos(
-            hwnd,
-            0,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
-          );
-        }
-      },
-      beginNativeDrag: (hwnd) => {
-        const pt = { x: 0, y: 0 };
-        rawGetCursorPos(pt);
-        const lParam = (((pt.y & 0xffff) << 16) | (pt.x & 0xffff)) | 0;
-        rawReleaseCapture();
-        rawPostMessage(hwnd, WM_SYSCOMMAND, SC_DRAGMOVE, lParam);
-      },
-      showWindowBehind: (hwnd, insertAfterHwnd, x, y, w, h) => {
-        rawSetWindowPos(
-          hwnd,
-          insertAfterHwnd,
-          x,
-          y,
-          w,
-          h,
-          SWP_NOACTIVATE | SWP_SHOWWINDOW
-        );
-      },
-      hideWindowNoActivate: (hwnd) => {
-        rawSetWindowPos(
-          hwnd,
-          0,
-          0,
-          0,
-          0,
-          0,
-          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW
-        );
+      isZoomed: (hwnd) => Boolean(rawIsZoomed(hwnd)),
+      sendSysCommand: (hwnd, cmd) => {
+        rawSendMessageW(hwnd, WM_SYSCOMMAND, cmd, 0);
       },
       setWin10RoundRegion: (hwnd, fallbackW, fallbackH, radiusPx) => {
         const winRect = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -231,8 +147,6 @@ function loadWin32Apis(): Win32Apis | null {
         const cliW = gotCli ? Math.max(1, cliRect.right - cliRect.left) : winW;
         const cliH = gotCli ? Math.max(1, cliRect.bottom - cliRect.top) : winH;
 
-        // Clip precisely to the client area inside HWND coordinates so Win10's protruding
-        // non-client border / resize overhang never peeks outside the rounded corners.
         const insetX = Math.max(0, Math.floor((winW - cliW) / 2));
         const insetY = Math.max(0, Math.floor((winH - cliH) / 2));
         const diameter = Math.max(2, Math.round(radiusPx * 2));
@@ -245,7 +159,6 @@ function loadWin32Apis(): Win32Apis | null {
           diameter
         );
         if (hrgn) {
-          // Windows owns hRgn after SetWindowRgn succeeds
           rawSetWindowRgn(hwnd, hrgn, 1);
         }
       },
@@ -254,7 +167,7 @@ function loadWin32Apis(): Win32Apis | null {
       },
     };
   } catch (err) {
-    console.warn('[WindowEffects] Native Win32 backdrop unavailable:', err);
+    console.warn('[WindowEffects] Native Win32 DWM helpers unavailable:', err);
     cachedApis = null;
   }
 
@@ -269,10 +182,6 @@ function getHwnd(win: BrowserWindow): bigint {
   return BigInt(buf.readUInt32LE(0));
 }
 
-function makeAbgr(r: number, g: number, b: number, a: number): number {
-  return (((a & 0xff) << 24) | ((b & 0xff) << 16) | ((g & 0xff) << 8) | (r & 0xff)) >>> 0;
-}
-
 function setDwmUInt32(
   apis: Win32Apis,
   hwnd: bigint,
@@ -284,13 +193,79 @@ function setDwmUInt32(
   apis.dwmSetWindowAttribute(hwnd, attr, buf, 4);
 }
 
+/**
+ * True native Windows maximize check (IsZoomed handles real WS_MAXIMIZE set by
+ * double-clicking titlebar, Aero Snap drag-to-top, Win+Up, and SC_MAXIMIZE).
+ */
+export function isNativeMaximized(win: BrowserWindow): boolean {
+  if (win.isDestroyed()) return false;
+  const apis = loadWin32Apis();
+  if (apis) {
+    try {
+      if (apis.isZoomed(getHwnd(win))) return true;
+    } catch {
+      // Fallback below
+    }
+  }
+  return win.isMaximized();
+}
+
+/**
+ * Uses Win32 WM_SYSCOMMAND/SC_MAXIMIZE instead of Electron's frameless win.maximize(),
+ * because Electron 35's frameless win.maximize() simulates maximize without WS_MAXIMIZE,
+ * which breaks native drag-down Aero restore and leaves win.unmaximize() out of sync
+ * with double-click / drag-to-top maximization.
+ */
+export function nativeMaximizeWindow(win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  const apis = loadWin32Apis();
+  if (apis) {
+    try {
+      const hwnd = getHwnd(win);
+      if (!apis.isZoomed(hwnd)) {
+        apis.sendSysCommand(hwnd, SC_MAXIMIZE);
+      }
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
+  if (!win.isMaximized()) {
+    win.maximize();
+  }
+}
+
+/**
+ * Uses Win32 WM_SYSCOMMAND/SC_RESTORE so clicking the top-right Restore button
+ * properly shrinks windows that were maximized via double-click, drag-to-top,
+ * Win+Up, or SC_MAXIMIZE back to their exact original rcNormalPosition.
+ */
+export function nativeRestoreWindow(win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  const apis = loadWin32Apis();
+  if (apis) {
+    try {
+      const hwnd = getHwnd(win);
+      if (apis.isZoomed(hwnd)) {
+        apis.sendSysCommand(hwnd, SC_RESTORE);
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  if (win.isMaximized()) {
+    win.unmaximize();
+  }
+}
+
 export function syncWin10RoundedCorners(win: BrowserWindow): void {
   if (isWindows11OrLater() || win.isDestroyed()) return;
   const apis = loadWin32Apis();
   if (!apis) return;
   try {
     const hwnd = getHwnd(win);
-    if (win.isMaximized() || win.isFullScreen()) {
+    if (isNativeMaximized(win) || win.isFullScreen()) {
       apis.clearWin10Region(hwnd);
       return;
     }
@@ -305,75 +280,18 @@ export function syncWin10RoundedCorners(win: BrowserWindow): void {
   }
 }
 
-export function beginNativeWindowDrag(win: BrowserWindow): void {
-  const apis = loadWin32Apis();
-  if (!apis || win.isDestroyed()) return;
-  try {
-    apis.beginNativeDrag(getHwnd(win));
-  } catch {
-    // Non-fatal
-  }
-}
-
-export function getWindowNumericHwnd(win: BrowserWindow): number {
-  if (win.isDestroyed()) return 0;
-  try {
-    return Number(getHwnd(win));
-  } catch {
-    return 0;
-  }
-}
-
-/**
- * Atomically positions and shows an overlay window directly behind `anchorWin`
- * without stealing focus or disrupting an active Win32 modal drag loop.
- */
-export function showOverlayBehindWindow(
-  overlayWin: BrowserWindow,
-  anchorWin: BrowserWindow,
-  dipBounds: Electron.Rectangle
-): void {
-  const apis = loadWin32Apis();
-  if (!apis || overlayWin.isDestroyed() || anchorWin.isDestroyed()) return;
-  try {
-    const phys = screen.dipToScreenRect(overlayWin, dipBounds);
-    apis.showWindowBehind(
-      getHwnd(overlayWin),
-      getHwnd(anchorWin),
-      phys.x,
-      phys.y,
-      phys.width,
-      phys.height
-    );
-  } catch {
-    // Non-fatal
-  }
-}
-
-export function hideOverlayWindow(overlayWin: BrowserWindow): void {
-  const apis = loadWin32Apis();
-  if (!apis || overlayWin.isDestroyed()) return;
-  try {
-    apis.hideWindowNoActivate(getHwnd(overlayWin));
-  } catch {
-    // Non-fatal
-  }
-}
-
 export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
   const apis = loadWin32Apis();
   if (!apis || win.isDestroyed()) return;
   try {
     const hwnd = getHwnd(win);
     const win11 = isWindows11OrLater();
-    apis.stripNativeCaption(hwnd, !win11);
     if (win11) {
-      const corner = win.isMaximized() || win.isFullScreen() ? DWMWCP_DONOTROUND : DWMWCP_ROUND;
-      setDwmUInt32(apis, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, corner);
-      setDwmUInt32(apis, hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
-      setDwmUInt32(apis, hwnd, DWMWA_CAPTION_COLOR, DWMWA_COLOR_NONE);
+      // Let Windows 11 DWM natively draw both corners and the 1px theme-aware outer border:
+      // 8px rounded when floating, 0px square when snapped in any layout (half/quadrant/vertical),
+      // and borderless when maximized — zero CSS corner arcs peeking inside snapped edges!
+      setDwmUInt32(apis, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
     } else {
-      // Disable Win10 native DWM non-client frame rendering so no square native border protrudes
       setDwmUInt32(apis, hwnd, DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED);
       syncWin10RoundedCorners(win);
     }
@@ -386,61 +304,88 @@ export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
 export function applyWindowMaterial(
   win: BrowserWindow,
   mode: MaterialMode,
-  level: MaterialLevel,
+  _level: MaterialLevel,
   isDark: boolean,
-  tintRgb?: [number, number, number]
+  _tintRgb?: [number, number, number]
 ): void {
+  if (win.isDestroyed()) return;
   const apis = loadWin32Apis();
-  if (!apis || win.isDestroyed()) return;
+  const target = resolveBackgroundMaterial(mode);
+  const prev = windowStateMap.get(win);
+
+  // Skip redundant native DWM / setBackgroundMaterial calls when neither material nor
+  // light/dark polarity changed (prevents Win11 Acrylic from collapsing to solid #000!).
+  if (prev && prev.material === target && prev.isDark === isDark) {
+    return;
+  }
 
   try {
-    const hwnd = getHwnd(win);
-    const win11 = isWindows11OrLater();
-
-    if (win11) {
-      const corner = win.isMaximized() || win.isFullScreen() ? DWMWCP_DONOTROUND : DWMWCP_ROUND;
-      setDwmUInt32(apis, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, corner);
-      setDwmUInt32(apis, hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
-      setDwmUInt32(apis, hwnd, DWMWA_CAPTION_COLOR, DWMWA_COLOR_NONE);
-    }
-    setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, isDark ? 1 : 0);
-
-    if (mode === 'off' || mode === 'transparent') {
-      // Disable Acrylic blur while preserving Chromium's native per-pixel DWM alpha sheet (-1)
-      // so 'transparent' mode cleanly reveals the desktop behind the window with zero gray bar.
-      apis.setWindowCompositionAttribute(hwnd, {
-        AccentState: ACCENT_DISABLED,
-        AccentFlags: 0,
-        GradientColor: 0,
-        AnimationId: 0,
-      });
-      apis.dwmSetMargins(hwnd, -1);
-      return;
+    if (apis) {
+      const hwnd = getHwnd(win);
+      // Always sync immersive dark mode BEFORE setting DWM system backdrop so Acrylic/Mica match polarity
+      setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, isDark ? 1 : 0);
     }
 
-    // Blur mode: extend DWM glass sheet (-1) and engage Windows hardware Acrylic Gaussian blur
-    apis.dwmSetMargins(hwnd, -1);
-    const [r, g, b] = tintRgb ?? (isDark ? [20, 22, 28] : [244, 246, 251]);
-    const alphaByLevel: Record<MaterialLevel, number> = isDark
-      ? { low: 0x1c, medium: 0x42, high: 0x72 }
-      : { low: 0x1a, medium: 0x3e, high: 0x6c };
+    if (supportsNativeBackgroundMaterial()) {
+      const materialChanged = !prev || prev.material !== target;
+      if (materialChanged) {
+        // When switching directly between Mica <-> Acrylic, transition cleanly through 'none'
+        // so Windows 11 DWM cleanly tears down the previous backdrop brush.
+        if (prev && prev.material !== 'none' && target !== 'none') {
+          win.setBackgroundMaterial('none');
+        }
+        win.setBackgroundMaterial(target);
+        if (apis && target !== 'none') {
+          apis.dwmExtendFrameFull(getHwnd(win));
+        }
+      } else if (target === 'acrylic' && apis) {
+        // Polarity (Light <-> Dark) changed while Acrylic is active: re-attach cleanly so tint updates
+        const hwnd = getHwnd(win);
+        apis.dwmExtendFrameFull(hwnd);
+        setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+        setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
+      }
+    }
 
-    const ok = apis.setWindowCompositionAttribute(hwnd, {
-      AccentState: ACCENT_ENABLE_ACRYLICBLURBEHIND,
-      AccentFlags: ACCENT_FLAG_DRAW_ALL_BORDERS,
-      GradientColor: makeAbgr(r, g, b, alphaByLevel[level]),
-      AnimationId: 0,
+    windowStateMap.set(win, {
+      material: target,
+      isDark,
+      refreshTimer: prev?.refreshTimer ?? null,
     });
-
-    if (!ok) {
-      apis.setWindowCompositionAttribute(hwnd, {
-        AccentState: ACCENT_ENABLE_BLURBEHIND,
-        AccentFlags: 0,
-        GradientColor: 0,
-        AnimationId: 0,
-      });
-    }
   } catch (err) {
-    console.warn('[WindowEffects] Failed to apply material:', err);
+    console.warn('[WindowEffects] Failed to apply official backgroundMaterial:', err);
   }
+}
+
+/**
+ * Recovers Windows 11 DWM Acrylic backdrop after maximize / unmaximize / restore / snap,
+ * because Windows 11 DWM drops DWMSBT_TRANSIENTWINDOW to solid #000000 (or stale half-blur)
+ * when a frameless Electron window transitions into/out of WS_MAXIMIZE.
+ * Uses a single-frame (16ms) debounced re-attach so recovery is virtually instant with zero blackout.
+ */
+export function refreshNativeBackdropAfterStateChange(win: BrowserWindow): void {
+  if (win.isDestroyed() || !supportsNativeBackgroundMaterial()) return;
+  const state = windowStateMap.get(win);
+  if (!state || state.material === 'none') return;
+
+  if (state.refreshTimer) {
+    clearTimeout(state.refreshTimer);
+  }
+  state.refreshTimer = setTimeout(() => {
+    state.refreshTimer = null;
+    if (win.isDestroyed()) return;
+    const apis = loadWin32Apis();
+    if (!apis) return;
+    try {
+      const hwnd = getHwnd(win);
+      setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, state.isDark ? 1 : 0);
+      apis.dwmExtendFrameFull(hwnd);
+      if (state.material === 'acrylic') {
+        setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+        setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, 16);
 }

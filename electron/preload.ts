@@ -79,7 +79,11 @@ const api = {
   },
 
   getLocale: (): Promise<string> => ipcRenderer.invoke('system:getLocale'),
-  getSystemTheme: (): Promise<{ isDark: boolean }> => ipcRenderer.invoke('system:getTheme'),
+  getSystemTheme: (): Promise<{
+    isDark: boolean;
+    supportsNativeMaterial: boolean;
+    isWindows11: boolean;
+  }> => ipcRenderer.invoke('system:getTheme'),
   onSystemThemeChanged: (cb: (data: { isDark: boolean }) => void): (() => void) => {
     const listener = (_evt: Electron.IpcRendererEvent, data: { isDark: boolean }) => cb(data);
     ipcRenderer.on('system:themeChanged', listener);
@@ -116,13 +120,16 @@ const api = {
   minimize: (): Promise<void> => ipcRenderer.invoke('window:minimize'),
   toggleMaximize: (): Promise<boolean> => ipcRenderer.invoke('window:toggleMaximize'),
   isMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:isMaximized'),
-  startDragMove: (payload: { ratioX: number; clientY: number }): void =>
-    ipcRenderer.send('window:startDragMove', payload),
   close: (): Promise<void> => ipcRenderer.invoke('window:close'),
   onMaximizeChanged: (cb: (isMaximized: boolean) => void): (() => void) => {
     const listener = (_evt: Electron.IpcRendererEvent, val: boolean) => cb(val);
     ipcRenderer.on('window:maximizeChanged', listener);
     return () => ipcRenderer.removeListener('window:maximizeChanged', listener);
+  },
+  onFocusChanged: (cb: (isFocused: boolean) => void): (() => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, val: boolean) => cb(val);
+    ipcRenderer.on('window:focusChanged', listener);
+    return () => ipcRenderer.removeListener('window:focusChanged', listener);
   },
   onNavigateBack: (cb: () => void): (() => void) => {
     const listener = () => cb();

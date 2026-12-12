@@ -1,13 +1,13 @@
 {
-  "version": "1.2.5",
-  "releaseDate": "2026-12-11",
-  "releaseNotes": "保真玻璃透明与强亚克力高斯模糊（Win10/11 零复古框零灰条与零顶边白线）；升级 144Hz 硬件拖动、拖动实时贴靠预览框、Rust 助手原生支持 Win+方向键分屏、防手抖双击标题栏；修复隐藏桌面角标重启/注销变黑块；修复注销/重启后无法从快捷方式打开应用；手动检查更新静默化。",
-  "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.5/Wallpaper++-1.2.5-Setup.exe",
-  "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.5/Wallpaper++-1.2.5-Portable.exe",
-  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.5",
+  "version": "1.2.6",
+  "releaseDate": "2026-12-12",
+  "releaseNotes": "全面切换 Windows 11 原生窗口框架与官方云母/亚克力材质（完整支持原生贴靠布局、Win+方向键分屏、双击标题栏、最大化拖离还原与原生圆角无弧边残留）；将材质拆分为「窗口材质（关闭/云母/亚克力，Win10 自动隐藏）」与「应用内材质（关闭/玻璃/模糊）」两类独立调节并全量同步所有控件与引导页；标题栏升级渐隐模糊过渡；主页网格改为视口比例防缩放变小、框选改为触碰即选；播放器新增悬停/点击弹出式 7 档倍速菜单、修复播放列表滚轮与底部控制栏弹出闪透明；详情弹窗底部按钮排成单行。",
+  "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.6/Wallpaper++-1.2.6-Setup.exe",
+  "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.6/Wallpaper++-1.2.6-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.6",
   "sha256": {
-    "setup": "663c7fe1f6f4e428d3f758b2548dfe0f87c8c358f047d9705ff9a81136910c1b",
-    "portable": "d0281b5dd0f7c7c0f1b781b7295fd3a29670c52469b0e5a484979609da954e3b"
+    "setup": "89994d078609895642bd2a6cb88a5cac11d5fb5265dd1dfcd8e9455084c60f4e",
+    "portable": "56d6a6960c0082276ac5fc4bd5dc65eec3d34f93dafd748dd9ddd3dbd5998f3d"
   },
   "mirrorPrefixes": []
 }

@@ -34,9 +34,6 @@ enum Command {
         link_desktop: bool,
         link_taskbar: bool,
     },
-    SetAppHwnd {
-        hwnd: isize,
-    },
     Quit,
 }
 
@@ -46,25 +43,6 @@ struct OutEvent {
     desktop_hidden: bool,
     taskbar_hidden: bool,
     source: &'static str,
-}
-
-#[derive(Debug, Serialize)]
-struct WinSnapEvent {
-    event: &'static str,
-    dir: &'static str,
-}
-
-fn emit_win_snap(out_lock: &Mutex<()>, dir: &'static str) {
-    let payload = WinSnapEvent {
-        event: "win_snap",
-        dir,
-    };
-    if let Ok(line) = serde_json::to_string(&payload) {
-        let _g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stdout = io::stdout().lock();
-        let _ = writeln!(stdout, "{line}");
-        let _ = stdout.flush();
-    }
 }
 
 fn emit(
@@ -97,18 +75,12 @@ fn main() {
 
     // Start native Win32 WH_MOUSE_LL + WH_KEYBOARD_LL hook thread
     let out_hook = Arc::clone(&out_lock);
-    let out_snap = Arc::clone(&out_lock);
     let link_hook = Arc::clone(&link_cfg);
-    hooks::start_hooks(
-        move |source| {
-            let cfg = *link_hook.lock().unwrap_or_else(|e| e.into_inner());
-            let (d, t) = desktop::toggle_linked(cfg.link_desktop, cfg.link_taskbar);
-            emit(&out_hook, "visibility_changed", d, t, source);
-        },
-        move |dir| {
-            emit_win_snap(&out_snap, dir);
-        },
-    );
+    hooks::start_hooks(move |source| {
+        let cfg = *link_hook.lock().unwrap_or_else(|e| e.into_inner());
+        let (d, t) = desktop::toggle_linked(cfg.link_desktop, cfg.link_taskbar);
+        emit(&out_hook, "visibility_changed", d, t, source);
+    });
 
     // Emit initial OS visibility state
     emit(
@@ -171,9 +143,6 @@ fn main() {
                     guard.link_desktop = link_desktop;
                     guard.link_taskbar = link_taskbar;
                 }
-            }
-            Command::SetAppHwnd { hwnd } => {
-                hooks::set_app_hwnd(hwnd);
             }
             Command::Quit => {
                 break;

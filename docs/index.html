@@ -108,7 +108,7 @@
         <div class="hero-cta-group" id="hero-cta-sentinel">
           <a
             id="hero-dl-btn"
-            href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.5/Wallpaper++-1.2.5-Setup.exe"
+            href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.6/Wallpaper++-1.2.6-Setup.exe"
             class="btn-primary btn-lg hero-dl-btn"
           >
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -298,7 +298,7 @@
         <div class="section-header reveal-up">
           <h2 class="section-title" data-i18n="s1.title">沉浸播放，丝滑无阻。</h2>
           <p class="section-desc" data-i18n="s1.desc">
-            底部浮空胶囊随动显隐，支持 0.5x–3x 倍速、长按画面 2x / 3x 加速与 5x 快进快退。
+            底部浮空胶囊随动显隐，支持弹出式 7 档倍速（0.5x–3x）、右侧播放列表抽屉、长按画面 2x / 3x 加速与 5x 快进快退。
           </p>
         </div>
 
@@ -363,12 +363,26 @@
               </div>
 
               <div class="real-capsule-actions">
-                <button type="button" class="real-rate-btn" id="player-rate-btn" title="切换播放倍速">1x</button>
+                <div class="real-player-rate" id="player-rate-wrap">
+                  <div class="real-rate-popover" id="player-rate-popover" role="menu">
+                    <button type="button" class="real-rate-opt" data-rate="3">3x</button>
+                    <button type="button" class="real-rate-opt" data-rate="2">2x</button>
+                    <button type="button" class="real-rate-opt" data-rate="1.5">1.5x</button>
+                    <button type="button" class="real-rate-opt" data-rate="1.25">1.25x</button>
+                    <button type="button" class="real-rate-opt is-active" data-rate="1">1x</button>
+                    <button type="button" class="real-rate-opt" data-rate="0.75">0.75x</button>
+                    <button type="button" class="real-rate-opt" data-rate="0.5">0.5x</button>
+                  </div>
+                  <button type="button" class="real-cap-text" id="player-rate-btn" data-i18n="app.playbackRate">倍速</button>
+                </div>
                 <button type="button" class="real-cap-icon" aria-label="Volume">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                 </button>
                 <button type="button" class="real-cap-icon" id="player-loop-btn" title="单集循环 / 列表循环" aria-label="Loop">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                </button>
+                <button type="button" class="real-cap-icon" aria-label="Playlist">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg>
                 </button>
                 <button type="button" class="real-cap-icon" aria-label="Fullscreen">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
@@ -378,7 +392,7 @@
           </div>
         </div>
 
-        <p class="stage-caption" data-i18n="s1.hint">长按画面体验 2x / 3x 加速，长按快进 / 快退按钮体验 5x，或点击倍速切换 0.5x–3x</p>
+        <p class="stage-caption" data-i18n="s1.hint">长按画面体验 2x / 3x 加速，长按快进 / 快退按钮体验 5x，悬停或点击「倍速」自由选择 0.5x–3x</p>
       </div>
     </section>
 
@@ -388,7 +402,7 @@
         <div class="section-header reveal-up">
           <h2 class="section-title" data-i18n="s2.title">双击桌面，杂乱隐去。</h2>
           <p class="section-desc" data-i18n="s2.desc">
-            独立 Rust Win32 原生引擎，220ms 细腻渐隐桌面图标与多屏任务栏。
+            独立 Rust Win32 原生引擎，220ms 细腻渐隐桌面图标与多屏任务栏，并支持一键去除快捷方式角标。
           </p>
         </div>
 
@@ -523,7 +537,7 @@
         <div class="section-header reveal-up">
           <h2 class="section-title" data-i18n="s3.title">六套主题，如水波漾开。</h2>
           <p class="section-desc" data-i18n="s3.desc">
-            下方即软件真实的「预设」面板，点击任意配色、外观或材质实时预览。
+            原生 Windows 11 云母 / 亚克力窗口材质，搭配独立可调的「关闭 / 玻璃 / 模糊」应用内材质，点击下方实时预览。
           </p>
         </div>
 
@@ -580,16 +594,28 @@
               </div>
             </div>
 
-            <!-- 3. Material Card (关闭 / 透明 / 模糊 + Collapsible 低 / 中 / 高) -->
+            <!-- 3. Dual Material Card (窗口材质：关闭 / 云母 / 亚克力 + 应用内材质：关闭 / 玻璃 / 模糊 + 强度) -->
             <div class="app-theme-card app-theme-card--collapsible real-surface-card">
               <div class="app-setting-row">
                 <span class="app-row-label">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+                  <span data-i18n="app.windowMaterial">窗口材质</span>
+                </span>
+                <div class="app-capsule-tabs app-capsule-tabs--compact" id="win-material-mode-tabs">
+                  <button type="button" class="app-capsule-btn" data-win-mat="off" data-i18n="app.matOff">关闭</button>
+                  <button type="button" class="app-capsule-btn" data-win-mat="mica" data-i18n="app.matMica">云母</button>
+                  <button type="button" class="app-capsule-btn active app-capsule-btn--solid" data-win-mat="acrylic" data-i18n="app.matAcrylic">亚克力</button>
+                </div>
+              </div>
+
+              <div class="app-setting-row app-setting-row--sep">
+                <span class="app-row-label">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                  <span data-i18n="app.material">材质</span>
+                  <span data-i18n="app.uiMaterial">应用内材质</span>
                 </span>
                 <div class="app-capsule-tabs app-capsule-tabs--compact" id="material-mode-tabs">
                   <button type="button" class="app-capsule-btn" data-mat-mode="off" data-i18n="app.matOff">关闭</button>
-                  <button type="button" class="app-capsule-btn" data-mat-mode="transparent" data-i18n="app.matClear">透明</button>
+                  <button type="button" class="app-capsule-btn" data-mat-mode="transparent" data-i18n="app.matGlass">玻璃</button>
                   <button type="button" class="app-capsule-btn active app-capsule-btn--solid" data-mat-mode="blur" data-i18n="app.matBlur">模糊</button>
                 </div>
               </div>
@@ -620,7 +646,7 @@
       <div class="container">
         <div class="section-header reveal-up">
           <h2 class="section-title" data-i18n="dl.title">立即下载 Wallpaper++</h2>
-          <p class="section-desc" id="dl-desc" data-i18n="dl.desc">当前最新版 v1.2.5 · 开源免费，支持 Windows 10 / 11（64 位）。</p>
+          <p class="section-desc" id="dl-desc" data-i18n="dl.desc">当前最新版 v1.2.6 · 开源免费，支持 Windows 10 / 11（64 位）。</p>
         </div>
 
         <div class="download-grid reveal-up">
@@ -630,10 +656,10 @@
               <span class="dl-tag" data-i18n="dl.recommended">推荐</span>
             </div>
             <p class="dl-desc" data-i18n="dl.setupDesc">支持自定义路径与快捷方式，日常启动更快。</p>
-            <div class="dl-meta" id="dl-setup-meta"><code>Wallpaper++-1.2.5-Setup.exe</code> · 79.28 MB</div>
+            <div class="dl-meta" id="dl-setup-meta"><code>Wallpaper++-1.2.6-Setup.exe</code> · 79.26 MB</div>
             <a
               id="dl-setup-link"
-              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.5/Wallpaper++-1.2.5-Setup.exe"
+              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.6/Wallpaper++-1.2.6-Setup.exe"
               class="btn-primary btn-block"
             >
               <span data-i18n="dl.btnSetup">下载安装版</span>
@@ -646,10 +672,10 @@
               <span class="dl-tag dl-tag-subtle" data-i18n="dl.portableBadge">免安装</span>
             </div>
             <p class="dl-desc" data-i18n="dl.portableDesc">单文件绿色版本，下载即可直接运行。</p>
-            <div class="dl-meta" id="dl-portable-meta"><code>Wallpaper++-1.2.5-Portable.exe</code> · 78.76 MB</div>
+            <div class="dl-meta" id="dl-portable-meta"><code>Wallpaper++-1.2.6-Portable.exe</code> · 78.74 MB</div>
             <a
               id="dl-portable-link"
-              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.5/Wallpaper++-1.2.5-Portable.exe"
+              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.6/Wallpaper++-1.2.6-Portable.exe"
               class="btn-glass btn-block"
             >
               <span data-i18n="dl.btnPortable">下载便携版</span>
@@ -679,20 +705,20 @@
         <!-- Compact 4-Pillar Highlights Integrated Cleanly Inside Page 5 -->
         <div class="pillars-row reveal-up">
           <div class="pillar-item">
-            <strong data-i18n="pil.p1t">托盘休眠</strong>
-            <p data-i18n="pil.p1d">关闭主窗即释放渲染进程，极低内存常驻后台。</p>
+            <strong data-i18n="pil.p1t">原生窗口与休眠</strong>
+            <p data-i18n="pil.p1d">原生支持 Win11 贴靠布局与分屏；关闭主窗即释放渲染进程，极低内存常驻。</p>
           </div>
           <div class="pillar-item">
             <strong data-i18n="pil.p2t">批量管理</strong>
-            <p data-i18n="pil.p2d">长按多选、框选导出，右键直看元数据或跳转创意工坊。</p>
+            <p data-i18n="pil.p2d">触碰即选拉框多选、批量隐藏与导出，右键直看元数据或一键应用到壁纸引擎。</p>
           </div>
           <div class="pillar-item">
             <strong data-i18n="pil.p3t">隐私与自启</strong>
-            <p data-i18n="pil.p3d">支持数字/图形锁、常规与成人分级筛选及静默开机自启。</p>
+            <p data-i18n="pil.p3d">支持数字/图形锁、隐藏项恢复、分级筛选、双击 ESC 退出与静默计划任务自启。</p>
           </div>
           <div class="pillar-item">
             <strong data-i18n="pil.p4t">纯粹本地</strong>
-            <p data-i18n="pil.p4d">不解包专有 .pkg，无联网追踪与遥测，MIT 完全开源。</p>
+            <p data-i18n="pil.p4d">不解包专有 .pkg，无联网追踪与遥测，支持官方双线自动更新，MIT 完全开源。</p>
           </div>
         </div>
       </div>
@@ -718,15 +744,15 @@
               </div>
 
               <div class="fb-selects">
-                <!-- Custom Apple Liquid Glass Dropdown: Version -->
-                <div class="glass-dd" id="dd-version" data-value="v1.2.5 (安装版 Setup)">
+                <!-- Custom Liquid Glass Dropdown: Version -->
+                <div class="glass-dd" id="dd-version" data-value="v1.2.6 (安装版 Setup)">
                   <button type="button" class="glass-dd-trigger" aria-haspopup="listbox" aria-expanded="false">
-                    <span class="glass-dd-text">v1.2.5 安装版</span>
+                    <span class="glass-dd-text">v1.2.6 安装版</span>
                     <svg class="glass-dd-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
                   </button>
                   <div class="glass-dd-menu" role="listbox">
-                    <button type="button" class="glass-dd-item is-selected" data-opt-value="v1.2.5 (安装版 Setup)"><span>v1.2.5 安装版</span><span class="dd-check">✓</span></button>
-                    <button type="button" class="glass-dd-item" data-opt-value="v1.2.5 (便携版 Portable)"><span>v1.2.5 便携版</span><span class="dd-check">✓</span></button>
+                    <button type="button" class="glass-dd-item is-selected" data-opt-value="v1.2.6 (安装版 Setup)"><span>v1.2.6 安装版</span><span class="dd-check">✓</span></button>
+                    <button type="button" class="glass-dd-item" data-opt-value="v1.2.6 (便携版 Portable)"><span>v1.2.6 便携版</span><span class="dd-check">✓</span></button>
                     <button type="button" class="glass-dd-item" data-opt-value="源码自行编译"><span>源码编译</span><span class="dd-check">✓</span></button>
                   </div>
                 </div>
