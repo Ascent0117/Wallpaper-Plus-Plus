@@ -116,7 +116,7 @@ export const App: React.FC = () => {
   });
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
-    currentVersion: '1.3.0',
+    currentVersion: '1.3.1',
     latestVersion: null,
     releaseNotes: null,
     progress: 0,
@@ -177,6 +177,8 @@ export const App: React.FC = () => {
     currentTitle: '',
     currentPct: 0,
   });
+  const [subtitleCacheClearNonce, setSubtitleCacheClearNonce] = useState(0);
+  const bgSubtitleAbortRef = useRef<AbortController | null>(null);
   const lastUserActivityRef = useRef<number>(Date.now());
 
   const [scanResult, setScanResult] = useState<ScanResult>({
@@ -429,10 +431,26 @@ export const App: React.FC = () => {
 
   const handleClearSubtitleCache = useCallback(async () => {
     if (!window.wpp) return;
+    // Immediately abort any running idle background subtitle worker so it cannot race and re-write cache
+    bgSubtitleAbortRef.current?.abort();
+    bgSubtitleAbortRef.current = null;
     await window.wpp.clearSubtitleCache();
     setSubtitleCacheStats({ count: 0, totalBytes: 0 });
+    const videoTotal = scanResult.videos.filter((v) => Boolean(v.filePath)).length;
+    setBgSubtitleStatus(
+      settingsRef.current.backgroundSubtitleGen
+        ? {
+            state: videoTotal > 0 ? 'waiting' : 'done',
+            done: 0,
+            total: videoTotal,
+            currentTitle: '',
+            currentPct: 0,
+          }
+        : { state: 'off', done: 0, total: 0, currentTitle: '', currentPct: 0 }
+    );
+    setSubtitleCacheClearNonce((n) => n + 1);
     showToast(messages.subtitleCacheCleared);
-  }, [messages.subtitleCacheCleared, showToast]);
+  }, [messages.subtitleCacheCleared, scanResult.videos, showToast]);
 
   const handleDownloadQualityModels = useCallback(async () => {
     if (!window.wpp) return;
@@ -496,6 +514,7 @@ export const App: React.FC = () => {
     }
 
     const abortCtrl = new AbortController();
+    bgSubtitleAbortRef.current = abortCtrl;
     let disposed = false;
 
     const sleep = (ms: number) =>
@@ -637,6 +656,9 @@ export const App: React.FC = () => {
     return () => {
       disposed = true;
       abortCtrl.abort();
+      if (bgSubtitleAbortRef.current === abortCtrl) {
+        bgSubtitleAbortRef.current = null;
+      }
     };
   }, [
     bootReady,
@@ -648,6 +670,7 @@ export const App: React.FC = () => {
     isLocked,
     route,
     scanResult.videos,
+    subtitleCacheClearNonce,
   ]);
 
   const isDark = useMemo(() => {

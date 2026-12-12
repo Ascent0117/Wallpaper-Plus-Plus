@@ -669,6 +669,15 @@ export class LocalSubtitleEngine {
       }
     });
 
+    if (exitCode === 6 || exitCode === 10) {
+      // Exit 6 = container has no audio stream; Exit 10 = audio stream yielded 0 samples (silent/ultra-short).
+      // Both are valid audio-less videos, NOT a missing model or decoder failure.
+      try {
+        if (fs.existsSync(pcmPath)) fs.unlinkSync(pcmPath);
+      } catch {}
+      return { ok: true, sessionId, windows: [] };
+    }
+
     if (exitCode !== 0 || !fs.existsSync(pcmPath)) {
       try {
         if (fs.existsSync(pcmPath)) fs.unlinkSync(pcmPath);
@@ -680,7 +689,7 @@ export class LocalSubtitleEngine {
       const stat = fs.statSync(pcmPath);
       const totalSamples = Math.floor(stat.size / 2);
       const SR = 16000;
-      if (totalSamples < SR * 0.4) {
+      if (totalSamples < SR * 0.15) {
         fs.unlinkSync(pcmPath);
         return { ok: true, sessionId, windows: [] };
       }
@@ -753,7 +762,7 @@ export class LocalSubtitleEngine {
         const startSample = startFrame * frameSamples;
         const endSample = Math.min(totalSamples, endFrame * frameSamples);
         cursor = endFrame;
-        if (endSample - startSample < SR * 0.4) continue;
+        if (endSample - startSample < SR * 0.15 && windows.length > 0) continue;
         windows.push({
           startSec: startSample / SR,
           endSec: endSample / SR,
@@ -791,10 +800,13 @@ export class LocalSubtitleEngine {
     const win = sess.windows[windowIndex];
     if (!win || !fs.existsSync(sess.pcmPath)) return null;
     const sampleCount = Math.max(0, win.endSample - win.startSample);
-    const dataSize = sampleCount * 2;
-    if (dataSize === 0) return null;
+    if (sampleCount === 0) return null;
+    // Pad very short clips (< 1.05s) with trailing silence so Whisper & Silero VAD always accept them cleanly
+    const paddedSamples = Math.max(sampleCount, 16800);
+    const readBytes = sampleCount * 2;
+    const dataSize = paddedSamples * 2;
 
-    const wav = Buffer.allocUnsafe(44 + dataSize);
+    const wav = Buffer.alloc(44 + dataSize);
     wav.write('RIFF', 0);
     wav.writeUInt32LE(36 + dataSize, 4);
     wav.write('WAVEfmt ', 8);
@@ -810,7 +822,7 @@ export class LocalSubtitleEngine {
 
     const fd = fs.openSync(sess.pcmPath, 'r');
     try {
-      fs.readSync(fd, wav, 44, dataSize, win.startSample * 2);
+      fs.readSync(fd, wav, 44, readBytes, win.startSample * 2);
     } finally {
       fs.closeSync(fd);
     }

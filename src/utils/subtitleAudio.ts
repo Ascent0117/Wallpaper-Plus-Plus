@@ -50,7 +50,9 @@ function downsampleTo16k(input: Float32Array, inputRate: number): Float32Array {
 
 function encodeWav16kMono(samples: Float32Array): Uint8Array {
   const numSamples = samples.length;
-  const dataSize = numSamples * 2;
+  // Pad very short clips (< 1.05s) with trailing silence so Whisper & Silero VAD always accept them cleanly
+  const paddedSamples = Math.max(numSamples, Math.ceil(TARGET_SAMPLE_RATE * 1.05));
+  const dataSize = paddedSamples * 2;
   const buf = new ArrayBuffer(44 + dataSize);
   const view = new DataView(buf);
 
@@ -122,6 +124,9 @@ export async function extractPreloadSpeechWindows(
     let decoded: AudioBuffer;
     try {
       decoded = await ctx.decodeAudioData(arrayBuf);
+    } catch {
+      // Video has no audio track or an empty/unplayable audio stream -> treat as silent (0 windows), NOT oversized/unavailable
+      return [];
     } finally {
       void ctx.close().catch(() => {});
     }
@@ -142,7 +147,7 @@ export async function extractPreloadSpeechWindows(
 
     const pcm16k = downsampleTo16k(mono, decoded.sampleRate);
     const totalSec = pcm16k.length / TARGET_SAMPLE_RATE;
-    if (totalSec < 0.4) return [];
+    if (totalSec < 0.15) return [];
 
     // 50ms RMS envelope only to pick clean quiet cut points near each 30s boundary (±3s)
     const frameSamples = Math.floor(TARGET_SAMPLE_RATE * 0.05);
@@ -187,7 +192,7 @@ export async function extractPreloadSpeechWindows(
       const startSample = startFrame * frameSamples;
       const endSample = Math.min(pcm16k.length, endFrame * frameSamples);
       cursor = endFrame;
-      if (endSample - startSample < TARGET_SAMPLE_RATE * 0.4) continue;
+      if (endSample - startSample < TARGET_SAMPLE_RATE * 0.15 && chunks.length > 0) continue;
 
       chunks.push({
         startSec: startSample / TARGET_SAMPLE_RATE,

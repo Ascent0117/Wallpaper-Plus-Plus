@@ -955,7 +955,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         onProgress: (p) => {
           if (isStale()) return;
           if (p.stage === 'oversized') {
-            setSubtitleUiState('unavailable');
+            setSubtitleUiState('ready');
+            setSubtitleAsrPct(100);
+            setSubtitleTranslatePct(needTranslate ? 100 : 0);
             return;
           }
           setSubtitleUiState(p.stage);
@@ -979,7 +981,12 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         setSubtitleUiState('ready');
         setSubtitleAsrPct(100);
         setSubtitleTranslatePct(res.transComplete ? 100 : 0);
-      } else if (res.status === 'oversized' || res.status === 'unavailable') {
+      } else if (res.status === 'oversized') {
+        setSubtitleCues([]);
+        setSubtitleUiState('ready');
+        setSubtitleAsrPct(100);
+        setSubtitleTranslatePct(needTranslate ? 100 : 0);
+      } else if (res.status === 'unavailable') {
         setSubtitleUiState('unavailable');
       }
     };

@@ -323,6 +323,7 @@ export async function generateSubtitlesOneShot(opts: {
   }
 
   const persistProgress = (asrDoneAll: boolean, transDoneAll: boolean) => {
+    if (signal.aborted) return;
     void window.wpp?.saveSubtitleCache({
       filePath,
       sourceLang,

@@ -1,13 +1,13 @@
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "releaseDate": "2026-12-12",
-  "releaseNotes": "纯离线开源字幕与 7 语种全球化重磅上线：内置纯开源 Whisper + Silero VAD + Qwen2.5 离线字幕识别与翻译引擎（默认内置轻量档，检测到独显 ≥4GB 自动推荐并支持国内魔搭 ModelScope / HuggingFace 双通道 6 线程一键下载高精度档无缝热切），支持原生 Windows Media Foundation 流式音轨提取（数小时大体积视频 <15MB 内存全量识别）、整片双进度条显示、设置页「后台闲时自动生成字幕」（闲时静默预处理全库视频，播放立刻让出算力）、0ms 缓存秒开与原片删除自动清理；完整适配简体中文、繁体中文、English、日本語、한국어、Русский、Español 7 种界面与翻译语言，首次引导新增语言与后台字幕步骤；播放器进度条与高能波形 60fps 逐像素同步，底部控制栏、播放列表与字幕全屏自适应放大，修复小窗空白区长按倍速、窗口置顶失焦变灰与退出播放还原置顶等问题。",
-  "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.3.0/Wallpaper++-1.3.0-Setup.exe",
-  "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.3.0/Wallpaper++-1.3.0-Portable.exe",
-  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.3.0",
+  "releaseNotes": "修复极短或无音轨视频误报「未检测到本地识别模型」的问题（区分静音/无音轨视频，支持 0.15s+ 超短语音片段自动静音补齐识别）；修复清除字幕与翻译缓存后「后台闲时自动生成字幕」状态未同步清空的问题（点击清除立即中止进行中的后台任务并将计数重置为 0/总数）；官网播放器交互展示同步升级支持实时 CC 双语字幕体验与 7 语种新功能介绍。",
+  "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.3.1/Wallpaper++-1.3.1-Setup.exe",
+  "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.3.1/Wallpaper++-1.3.1-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.3.1",
   "sha256": {
-    "setup": "f3ae66bf64ca80da1f75d24aa974b24bdee641dd33f9c05c590c06ceb589c553",
-    "portable": "2a2939a6449ffe450a95bf37ac5e8411ae4943b07a04ec777ccec04c49ff9c7b"
+    "setup": "44ff91e3a14214452f5ba17cc8c7f78f299d84ef2e0c3a6c4016b66e1c9bfd34",
+    "portable": "e8bc69d56d341bf61c71737d9485f5e10f54ddb5ab913fc5315864f07314e0ba"
   },
   "mirrorPrefixes": []
 }

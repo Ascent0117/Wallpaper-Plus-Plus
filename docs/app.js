@@ -136,7 +136,7 @@
   }
 
   let currentLang = resolveInitialLang();
-  let latestReleaseVer = '1.3.0';
+  let latestReleaseVer = '1.3.1';
 
   function getUiStr(key) {
     const pack = WPP_I18N.ui?.[currentLang] || WPP_I18N.ui?.['zh-CN'] || {};
@@ -944,11 +944,81 @@
     const statusPill = document.getElementById('player-status-pill');
     const boostChevrons = document.getElementById('player-boost-chevrons');
     const statusText = document.getElementById('player-status-text');
+    const ccWrap = document.getElementById('player-cc-wrap');
+    const ccBtn = document.getElementById('player-cc-btn');
+    const ccOpts = Array.from(document.querySelectorAll('.real-cc-opt'));
+    const subOverlay = document.getElementById('player-subtitle-overlay');
+    const subPrimaryEl = document.getElementById('player-sub-primary');
+    const subSecondaryEl = document.getElementById('player-sub-secondary');
+
+    const DEMO_CUES = [
+      {
+        start: 0,
+        end: 11,
+        orig: '真夜中の地平線を、静かなオーロラが流れていく。',
+        trans: {
+          'zh-CN': '午夜的地平线上，极光正悄然流淌。',
+          'zh-TW': '午夜的地平線上，極光正悄然流淌。',
+          en: 'Across the midnight horizon, the aurora quietly flows.',
+          ja: 'Across the midnight horizon, the aurora quietly flows.',
+          ko: '한밤중 지평선 위로 오로라가 고요히 흐릅니다.',
+          ru: 'Над полуночным горизонтом тихо струится сияние.',
+          es: 'Sobre el horizonte de medianoche, la aurora fluye en silencio.',
+        },
+      },
+      {
+        start: 11,
+        end: 21,
+        orig: 'Whisper と Qwen2.5 が、すべてオフラインで字幕を生成。',
+        trans: {
+          'zh-CN': 'Whisper 与 Qwen2.5 纯离线本地识别并翻译双语字幕。',
+          'zh-TW': 'Whisper 與 Qwen2.5 純離線本地辨識並翻譯雙語字幕。',
+          en: 'Whisper & Qwen2.5 recognize and translate subtitles 100% offline.',
+          ja: 'Whisper & Qwen2.5 recognize and translate subtitles 100% offline.',
+          ko: 'Whisper와 Qwen2.5가 100% 오프라인으로 자막을 인식하고 번역합니다.',
+          ru: 'Whisper и Qwen2.5 распознают и переводят субтитры полностью офлайн.',
+          es: 'Whisper y Qwen2.5 reconocen y traducen subtítulos 100% sin conexión.',
+        },
+      },
+      {
+        start: 21,
+        end: 32,
+        orig: '高精細モデルと軽量モデルを GPU に合わせて自動切替。',
+        trans: {
+          'zh-CN': '高精度与轻量双档模型按显卡自适应切换，闲时后台自动生成。',
+          'zh-TW': '高精度與輕量雙檔模型依顯卡自適應切換，閒時背景自動產生。',
+          en: 'Auto-switches Quality & Fast models to your GPU, plus idle batch gen.',
+          ja: 'Auto-switches Quality & Fast models to your GPU, plus idle batch gen.',
+          ko: 'GPU에 맞춰 고정밀·경량 모델을 자동 전환하고 유휴 시 일괄 생성합니다.',
+          ru: 'Автовыбор точной или лёгкой модели под GPU и фоновая генерация в простое.',
+          es: 'Cambia entre modelo preciso y ligero según tu GPU y genera en reposo.',
+        },
+      },
+      {
+        start: 32,
+        end: 43,
+        orig: 'キャッシュは秒で読み込み、元の動画が消えたら自動整理。',
+        trans: {
+          'zh-CN': '整片结果缓存秒开复用，视频删除时临时字幕也会自动清理。',
+          'zh-TW': '整片結果快取秒開複用，影片刪除時暫存字幕也會自動清理。',
+          en: 'Instant cached reuse — and auto-cleans if the source video is deleted.',
+          ja: 'Instant cached reuse — and auto-cleans if the source video is deleted.',
+          ko: '캐시로 즉시 재사용하며 원본 영상이 삭제되면 자동으로 정리됩니다.',
+          ru: 'Мгновенная загрузка из кеша и автоочистка при удалении исходного видео.',
+          es: 'Reutilización instantánea en caché y limpieza automática al borrar el video.',
+        },
+      },
+    ];
 
     const RATES = [3, 2, 1.5, 1.25, 1, 0.75, 0.5];
     let currentRate = 1;
     let ratePinned = false;
     let rateSuppressed = false;
+    let subMode = 'bilingual';
+    let lastActiveSubMode = 'bilingual';
+    let ccPinned = false;
+    let ccSuppressed = false;
+    let lastCueRenderKey = '';
     let playing = true;
     let isPinned = false;
     let canvasHoldSpeed = 0; // 0 | 2 | 3 (long-press video area -> shows ▶▶ 倍速中)
@@ -1078,7 +1148,82 @@
         ratePinned = false;
         syncRatePopoverUI();
       }
+      if (ccPinned && ccWrap && !ccWrap.contains(e.target)) {
+        ccPinned = false;
+        syncCcPopoverUI();
+      }
     });
+
+    function syncCcPopoverUI() {
+      ccWrap?.classList.toggle('is-open', ccPinned);
+      ccWrap?.classList.toggle('is-suppressed', ccSuppressed);
+      ccBtn?.classList.toggle('real-cap-accent', subMode !== 'off');
+      ccBtn?.setAttribute('aria-pressed', String(subMode !== 'off'));
+      ccOpts.forEach((opt) => {
+        opt.classList.toggle('is-active', opt.dataset.subMode === subMode);
+      });
+      lastCueRenderKey = '';
+    }
+
+    function updateSubtitleOverlay(sec) {
+      if (!subOverlay || !subPrimaryEl || !subSecondaryEl) return;
+      if (subMode === 'off') {
+        subOverlay.classList.add('is-hidden');
+        return;
+      }
+      const cue = DEMO_CUES.find((c) => sec >= c.start && sec < c.end) || DEMO_CUES[0];
+      const key = `${subMode}|${currentLang}|${cue.start}`;
+      if (key === lastCueRenderKey) return;
+      lastCueRenderKey = key;
+      const transText = cue.trans[currentLang] || cue.trans.en;
+      subOverlay.classList.remove('is-hidden');
+      if (subMode === 'original') {
+        subPrimaryEl.textContent = cue.orig;
+        subSecondaryEl.textContent = '';
+        subSecondaryEl.style.display = 'none';
+      } else if (subMode === 'translated') {
+        subPrimaryEl.textContent = transText;
+        subSecondaryEl.textContent = '';
+        subSecondaryEl.style.display = 'none';
+      } else {
+        subPrimaryEl.textContent = transText;
+        subSecondaryEl.textContent = cue.orig;
+        subSecondaryEl.style.display = 'block';
+      }
+    }
+
+    ccWrap?.addEventListener('mouseleave', () => {
+      ccSuppressed = false;
+      syncCcPopoverUI();
+    });
+
+    ccBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (subMode !== 'off') {
+        lastActiveSubMode = subMode;
+        subMode = 'off';
+      } else {
+        subMode = lastActiveSubMode || 'bilingual';
+      }
+      ccPinned = false;
+      syncCcPopoverUI();
+      updateSubtitleOverlay(progress * 42);
+    });
+
+    ccOpts.forEach((opt) => {
+      opt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const mode = opt.dataset.subMode || 'bilingual';
+        if (mode !== 'off') lastActiveSubMode = mode;
+        subMode = mode;
+        ccPinned = false;
+        ccSuppressed = true;
+        syncCcPopoverUI();
+        updateSubtitleOverlay(progress * 42);
+      });
+    });
+
+    syncCcPopoverUI();
 
     playBtn?.addEventListener('click', togglePlay);
 
@@ -1106,6 +1251,7 @@
         const secs = Math.floor(progress * 42);
         curTimeEl.textContent = `00:${String(secs).padStart(2, '0')}`;
       }
+      updateSubtitleOverlay(progress * 42);
 
       const w = canvas.width;
       const h = canvas.height;
@@ -1528,7 +1674,7 @@
       const meta = map[selectedType] || map.bug;
       const rawTitle = (titleInput?.value || '').trim();
       const rawBody = (bodyInput?.value || '').trim();
-      const ver = ddVersion?.dataset.value || 'v1.3.0 (安装版 Setup)';
+      const ver = ddVersion?.dataset.value || 'v1.3.1 (安装版 Setup)';
       const os = ddOs?.dataset.value || 'Windows 11 (x64)';
 
       return {
@@ -1948,10 +2094,10 @@
 
     let officialSetupUrl =
       setupLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.0/Wallpaper++-1.3.0-Setup.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.1/Wallpaper++-1.3.1-Setup.exe`;
     let officialPortableUrl =
       portableLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.0/Wallpaper++-1.3.0-Portable.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.1/Wallpaper++-1.3.1-Portable.exe`;
     let autoUseOfficial = null; // null = pending, false = GitHub direct, true = Official CF CDN
     let autoProbePromise = null;
 
