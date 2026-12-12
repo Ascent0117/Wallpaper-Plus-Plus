@@ -1037,10 +1037,15 @@ export const App: React.FC = () => {
   }, [alwaysOnTop]);
 
   useEffect(() => {
-    if (miniMode && (route !== 'player' || isLocked || showOnboarding)) {
-      void handleSetMiniMode(false);
+    if (route !== 'player' || isLocked || showOnboarding) {
+      if (miniMode) {
+        void handleSetMiniMode(false);
+      } else if (alwaysOnTop) {
+        setAlwaysOnTop(false);
+        void window.wpp?.setAlwaysOnTop(false);
+      }
     }
-  }, [handleSetMiniMode, isLocked, miniMode, route, showOnboarding]);
+  }, [alwaysOnTop, handleSetMiniMode, isLocked, miniMode, route, showOnboarding]);
 
   const isPlayerMiniActive =
     miniMode && route === 'player' && !isLocked && !showOnboarding;

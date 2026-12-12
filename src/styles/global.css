@@ -99,7 +99,7 @@ button {
   transition: background-color 200ms var(--ease-apple);
 }
 
-:root.is-window-blurred:not([data-always-on-top='true']) .app-shell {
+:root.is-window-blurred .app-shell {
   background: var(--bg-window-blurred);
 }
 
