@@ -92,6 +92,19 @@ export interface Messages {
   loopSingle: string;
   loopList: string;
   playbackRate: string;
+  speedingUp: string;
+  pinWindow: string;
+  unpinWindow: string;
+  miniPlayer: string;
+  exitMiniPlayer: string;
+  autoHideOnLeave: string;
+  closeWindow: string;
+  previousItem: string;
+  nextItem: string;
+  play: string;
+  pause: string;
+  mute: string;
+  unmute: string;
   fullscreen: string;
   contentFilter: string;
   filterAll: string;
@@ -282,6 +295,19 @@ const ZH: Messages = {
   loopSingle: '单集循环',
   loopList: '列表循环',
   playbackRate: '倍速',
+  speedingUp: '倍速中',
+  pinWindow: '窗口置顶',
+  unpinWindow: '取消置顶',
+  miniPlayer: '小窗播放',
+  exitMiniPlayer: '返回大窗',
+  autoHideOnLeave: '移开隐藏',
+  closeWindow: '关闭窗口',
+  previousItem: '上一个',
+  nextItem: '下一个',
+  play: '播放',
+  pause: '暂停',
+  mute: '静音',
+  unmute: '取消静音',
   fullscreen: '全屏',
   contentFilter: '分级',
   filterAll: '全部',
@@ -508,6 +534,19 @@ const EN: Messages = {
   loopSingle: 'Repeat One',
   loopList: 'Repeat All',
   playbackRate: 'Speed',
+  speedingUp: 'Speeding',
+  pinWindow: 'Always on Top',
+  unpinWindow: 'Unpin Window',
+  miniPlayer: 'Mini Player',
+  exitMiniPlayer: 'Exit Mini Player',
+  autoHideOnLeave: 'Hide on Leave',
+  closeWindow: 'Close Window',
+  previousItem: 'Previous',
+  nextItem: 'Next',
+  play: 'Play',
+  pause: 'Pause',
+  mute: 'Mute',
+  unmute: 'Unmute',
   fullscreen: 'Fullscreen',
   contentFilter: 'Rating',
   filterAll: 'All',

@@ -137,6 +137,7 @@ export interface WppApi {
     folderPath: string;
     workshopId?: string;
   }) => Promise<MediaDetails>;
+  getMediaEnergyProfile: (filePath: string) => Promise<number[] | null>;
   saveMediaAs: (payload: {
     filePath: string;
     defaultName?: string;
@@ -194,6 +195,13 @@ export interface WppApi {
   minimize: () => Promise<void>;
   toggleMaximize: () => Promise<boolean>;
   isMaximized: () => Promise<boolean>;
+  setAlwaysOnTop: (flag: boolean) => Promise<boolean>;
+  getAlwaysOnTop: () => Promise<boolean>;
+  setMiniMode: (enabled: boolean) => Promise<{ enabled: boolean; alwaysOnTop: boolean }>;
+  setMiniAutoHide: (enabled: boolean) => Promise<boolean>;
+  setMiniInteracting: (busy: boolean) => Promise<void>;
+  onMiniAutoHideChanged: (cb: (enabled: boolean) => void) => () => void;
+  onMiniAutoHiddenChanged: (cb: (hidden: boolean) => void) => () => void;
   close: () => Promise<void>;
   onMaximizeChanged: (cb: (isMaximized: boolean) => void) => () => void;
   onFocusChanged: (cb: (isFocused: boolean) => void) => () => void;

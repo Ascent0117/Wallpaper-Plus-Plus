@@ -1,18 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
-  FastForward,
+  Eye,
+  EyeOff,
   Film,
   Image as ImageIcon,
   ListVideo,
   Maximize,
   Minimize,
   Pause,
+  PictureInPicture2,
+  Pin,
   Play,
   Repeat,
   Repeat1,
-  Rewind,
   Volume1,
   Volume2,
   VolumeX,
@@ -20,6 +22,7 @@ import {
 } from 'lucide-react';
 import { Messages } from '../i18n/strings';
 import { LoopMode, MediaItem } from '../types';
+import { buildSmoothWaveformPath, extractAudioWaveform } from '../utils/audioWaveform';
 
 interface PlayerPageProps {
   items: MediaItem[];
@@ -34,17 +37,20 @@ interface PlayerPageProps {
   muted: boolean;
   onVolumeChange: (volume: number, muted: boolean) => void;
   externalPaused?: boolean;
+  miniMode?: boolean;
+  alwaysOnTop?: boolean;
+  onToggleAlwaysOnTop?: () => void;
+  onExitMiniMode?: () => void;
   messages: Messages;
 }
 
-const SEEK_STEP_SECONDS = 5;
-const HOLD_BUTTON_SEEK_RATE = 5;
-const HOLD_KEY_SEEK_RATE = 2;
+const SEEK_STEP_SECONDS = 3;
+const REWIND_HOLD_RATE = 4;
 const LONG_PRESS_MS = 240;
 const SCRUB_DRAG_THRESHOLD = 10;
 const CAPSULE_HIDE_DELAY_MS = 360;
 const STAGE_IDLE_HIDE_MS = 1000;
-const BOTTOM_PROXIMITY_PX = 76;
+const BOTTOM_PROXIMITY_PX = 96;
 const EDGE_HOTZONE_WIDTH_RATIO = 0.1;
 const EDGE_HOTZONE_MAX_WIDTH_PX = 108;
 const EDGE_HOTZONE_HALF_HEIGHT_RATIO = 0.18;
@@ -82,10 +88,15 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   muted,
   onVolumeChange,
   externalPaused = false,
+  miniMode = false,
+  alwaysOnTop = false,
+  onToggleAlwaysOnTop,
+  onExitMiniMode,
   messages,
 }) => {
   const item = items[currentIndex];
   const hasMultiple = items.length > 1;
+  const waveGradId = useId();
 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -145,9 +156,18 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const [isTimelineDragging, setIsTimelineDragging] = useState(false);
   const timelineDraggingRef = useRef(false);
 
-  // Top floating pill (rate / loop / zoom)
+  // Top floating pill (rate / loop / zoom + animated speed-up HUD)
   const [topHudText, setTopHudText] = useState<string | null>(null);
   const topHudTimerRef = useRef<number | null>(null);
+  const [speedBoostHudVisible, setSpeedBoostHudVisible] = useState(false);
+
+  // High-energy audio loudness waveform peaks for current video
+  const [waveformPeaks, setWaveformPeaks] = useState<number[] | null>(null);
+
+  // Mini-window hover & "Hide on Leave" toggle state
+  const [miniHovered, setMiniHovered] = useState(true);
+  const [miniAutoHideWindow, setMiniAutoHideWindow] = useState(false);
+  const [miniAutoHidden, setMiniAutoHidden] = useState(false);
 
   // Centered Volume HUD (shown in middle of stage on wheel or vertical slider)
   const [volumeHudPct, setVolumeHudPct] = useState<number | null>(null);
@@ -470,7 +490,62 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
 
     speedHoldActiveRef.current = false;
+    setSpeedBoostHudVisible(false);
   }, [runFallbackLoop, stopSeekFallback]);
+
+  // Decode video audio loudness asynchronously for the High-Energy Progress Bar
+  useEffect(() => {
+    if (!item || item.kind !== 'video') {
+      setWaveformPeaks(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    setWaveformPeaks(null);
+    void extractAudioWaveform(item.id, item.mediaUrl, item.filePath, ctrl.signal).then((peaks) => {
+      if (!ctrl.signal.aborted) {
+        setWaveformPeaks(peaks);
+      }
+    });
+    return () => ctrl.abort();
+  }, [item?.id, item?.kind, item?.mediaUrl, item?.filePath]);
+
+  // Sync Mini-Window auto-hide (full hide + skip taskbar + auto-pause) cleanly with Electron main process
+  useEffect(() => {
+    if (!miniMode) {
+      setMiniHovered(true);
+      setMiniAutoHideWindow(false);
+      setMiniAutoHidden(false);
+      void window.wpp?.setMiniAutoHide(false);
+      return;
+    }
+    setPlaylistOpen(false);
+    setRatePopoverOpen(false);
+    setVolumePopoverOpen(false);
+    const cleanupAutoHide = window.wpp?.onMiniAutoHideChanged?.((enabled) => {
+      setMiniAutoHideWindow(enabled);
+    });
+    const cleanupHidden = window.wpp?.onMiniAutoHiddenChanged?.((hidden) => {
+      setMiniAutoHidden(hidden);
+      if (!hidden) {
+        setMiniHovered(true);
+      }
+    });
+    return () => {
+      cleanupAutoHide?.();
+      cleanupHidden?.();
+    };
+  }, [miniMode]);
+
+  useEffect(() => {
+    if (!miniMode) return;
+    void window.wpp?.setMiniInteracting(isTimelineDragging);
+  }, [isTimelineDragging, miniMode]);
+
+  useEffect(() => {
+    return () => {
+      void window.wpp?.setMiniAutoHide(false);
+    };
+  }, []);
 
   // Reset states ONLY when actually switching media item (never on playbackRate change!)
   useEffect(() => {
@@ -509,13 +584,14 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     v.playbackRate = playbackRate;
   }, [playbackRate, item?.id, stopSeekFallback]);
 
-  // Auto-pause video when Details modal (or any external overlay) opens, and resume on close
+  // Auto-pause video when Details modal opens OR when Mini-Window hides on mouse leave, and resume on restore
+  const effectiveExternalPaused = externalPaused || miniAutoHidden;
   useEffect(() => {
     if (item?.kind !== 'video') return;
     const v = videoRef.current;
     if (!v) return;
 
-    if (externalPaused) {
+    if (effectiveExternalPaused) {
       const currentlyPlaying = fallbackActiveRef.current ? !fallbackPausedRef.current : !v.paused;
       wasPlayingBeforeExternalPauseRef.current = currentlyPlaying;
       if (currentlyPlaying) {
@@ -538,7 +614,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         setIsPlaying(true);
       }
     }
-  }, [externalPaused, item?.kind, runFallbackLoop, stopFallbackRaf]);
+  }, [effectiveExternalPaused, item?.kind, runFallbackLoop, stopFallbackRaf]);
 
   // Watchdog: detect Chromium D3D11 hardware-decoder deadlock at high playbackRate (e.g. silent 4K60 @ 3x)
   // while the media is already buffered locally, and seamlessly hand off to seek-paced playback.
@@ -797,7 +873,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     const onSingleEsc = (e: Event) => {
       if (e.defaultPrevented) return;
       e.preventDefault();
-      if (playlistOpenRef.current) {
+      if (miniMode) {
+        onExitMiniMode?.();
+      } else if (playlistOpenRef.current) {
         setPlaylistOpen(false);
         resetStageIdleTimer();
         scheduleHideControls();
@@ -844,10 +922,11 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
               if (fallbackActiveRef.current) stopSeekFallback(true);
               if (v.paused) v.play().catch(() => {});
               speedHoldActiveRef.current = true;
-              v.playbackRate = HOLD_KEY_SEEK_RATE;
+              v.playbackRate = getLongPressTargetRate(playbackRateRef.current);
+              setSpeedBoostHudVisible(true);
             }
           } else {
-            startSeekHoldLoop(-1, HOLD_KEY_SEEK_RATE);
+            startSeekHoldLoop(-1, REWIND_HOLD_RATE);
           }
         }, LONG_PRESS_MS);
         return;
@@ -890,7 +969,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     goNext,
     goPrev,
     item?.kind,
+    miniMode,
     onBack,
+    onExitMiniMode,
     seekBy,
     startSeekHoldLoop,
     stopSeekFallback,
@@ -938,44 +1019,6 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
   };
 
-  const startButtonHoldSeek = (e: React.PointerEvent, direction: 1 | -1) => {
-    if (e.button !== 0 || item?.kind !== 'video') return;
-    cancelHideTimer();
-    longPressTriggeredRef.current = false;
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current);
-    }
-    longPressTimerRef.current = window.setTimeout(() => {
-      longPressTriggeredRef.current = true;
-      startSeekHoldLoop(direction, HOLD_BUTTON_SEEK_RATE);
-    }, LONG_PRESS_MS);
-  };
-
-  const startFastForwardHold = (e: React.PointerEvent) => startButtonHoldSeek(e, 1);
-  const startFastRewindHold = (e: React.PointerEvent) => startButtonHoldSeek(e, -1);
-
-  const handleFastForwardPointerUp = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    const wasLong = longPressTriggeredRef.current;
-    endLongPressSpeed();
-    if (!wasLong) {
-      seekBy(SEEK_STEP_SECONDS);
-    }
-    scheduleHideControls();
-  };
-
-  const handleFastRewindPointerUp = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    const wasLong = longPressTriggeredRef.current;
-    endLongPressSpeed();
-    if (!wasLong) {
-      seekBy(-SEEK_STEP_SECONDS);
-    }
-    scheduleHideControls();
-  };
-
-  // Unified Video Surface Gesture:
-  // Tap -> Play/Pause | Hold Still -> 2x/3x Speed | Horizontal Drag -> Scrub Progress (no centered digits)
   // Auto-scroll active item into view when playlist drawer opens
   useEffect(() => {
     if (!playlistOpen) return;
@@ -989,6 +1032,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     return () => window.cancelAnimationFrame(id);
   }, [playlistOpen, currentIndex, cancelHideTimer, cancelStageIdleTimer]);
 
+  // Unified Video Surface Gesture:
+  // Tap -> Play/Pause | Hold Still -> 2x/3x Speed (shows animated HUD) | Horizontal Drag -> Scrub Progress
   const handleVideoSurfacePointerDown = (e: React.PointerEvent<HTMLVideoElement>) => {
     if (e.button !== 0 || item?.kind !== 'video') return;
     if (playlistOpenRef.current) {
@@ -1029,6 +1074,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         if (v.paused) v.play().catch(() => {});
         speedHoldActiveRef.current = true;
         v.playbackRate = targetRate;
+        setSpeedBoostHudVisible(true);
       }
     }, LONG_PRESS_MS);
   };
@@ -1260,27 +1306,51 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
   };
 
+  const wavePath = useMemo(
+    () => (waveformPeaks ? buildSmoothWaveformPath(waveformPeaks, 480, 22) : ''),
+    [waveformPeaks]
+  );
+
   if (!item) return null;
 
   const effectiveVolume = muted ? 0 : volume;
   const progressPct = duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
+  const topStatusVisible = speedBoostHudVisible || Boolean(topHudText);
 
   return (
-    <div className="player-page">
+    <div className={`player-page${miniMode ? ' is-mini-mode' : ''}`}>
       <div
         ref={stageRef}
-        className={`player-stage${cursorHidden ? ' is-cursor-hidden' : ''}`}
+        className={`player-stage${cursorHidden && !miniMode ? ' is-cursor-hidden' : ''}`}
         onMouseEnter={() => {
           stageHoverRef.current = true;
-          resetStageIdleTimer();
+          if (miniMode) {
+            setMiniHovered(true);
+          } else {
+            resetStageIdleTimer();
+          }
         }}
-        onMouseMove={handleStageMouseMove}
+        onMouseMove={(e) => {
+          if (miniMode) {
+            if (!miniHovered) setMiniHovered(true);
+            return;
+          }
+          handleStageMouseMove(e);
+        }}
         onPointerDown={() => {
           stageHoverRef.current = true;
-          resetStageIdleTimer();
+          if (miniMode) {
+            setMiniHovered(true);
+          } else {
+            resetStageIdleTimer();
+          }
         }}
         onMouseLeave={() => {
           stageHoverRef.current = false;
+          if (miniMode) {
+            setMiniHovered(false);
+            return;
+          }
           setEdgeSide(null);
           edgeArrowHoverRef.current = false;
           nearBottomRef.current = false;
@@ -1361,11 +1431,21 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
           </div>
         )}
 
-        {/* Top Floating Status Pill (Rate Control, Loop Mode, Image Zoom) */}
+        {/* Top Floating Status Pill (Speed-Up Animated HUD / Rate / Loop / Image Zoom) */}
         <div
-          className={`player-status-pill glass-floating${topHudText ? ' is-visible' : ''}`}
+          className={`player-status-pill glass-floating${topStatusVisible ? ' is-visible' : ''}`}
         >
-          <span>{topHudText ?? ''}</span>
+          {speedBoostHudVisible ? (
+            <>
+              <span className="speed-arrows" aria-hidden="true">
+                <span className="speed-arrow speed-arrow--1" />
+                <span className="speed-arrow speed-arrow--2" />
+              </span>
+              <span>{messages.speedingUp}</span>
+            </>
+          ) : (
+            <span>{topHudText ?? ''}</span>
+          )}
         </div>
 
         {/* Centered Volume Percentage HUD */}
@@ -1384,8 +1464,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
           <span>{volumeHudPct !== null ? `${volumeHudPct}%` : ''}</span>
         </div>
 
-        {/* Left & Right Edge Navigation Arrows */}
-        {hasMultiple && (
+        {/* Left & Right Edge Navigation Arrows (hidden in Mini-Window mode) */}
+        {!miniMode && hasMultiple && (
           <>
             <button
               type="button"
@@ -1435,8 +1515,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
           </>
         )}
 
-        {/* Bottom Floating Capsule Control Bar (auto-hides smoothly after idle delay) */}
-        {item.kind === 'video' && (
+        {/* Bottom Floating Capsule Control Bar (normal mode) */}
+        {!miniMode && item.kind === 'video' && (
           <div
             className={`player-capsule glass-floating${controlsVisible ? ' is-visible' : ''}`}
             onMouseEnter={() => {
@@ -1455,89 +1535,30 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
             onPointerUp={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="player-capsule-transport">
-              <button
-                type="button"
-                className="capsule-icon-btn"
-                onPointerDown={startFastRewindHold}
-                onPointerUp={handleFastRewindPointerUp}
-                onPointerLeave={() => {
-                  if (longPressTimerRef.current !== null || holdSeekActiveRef.current) {
-                    endLongPressSpeed();
-                    scheduleHideControls();
-                  }
-                }}
-                onPointerCancel={() => {
-                  endLongPressSpeed();
-                  scheduleHideControls();
-                }}
-                aria-label="Rewind"
-              >
-                <Rewind size={17} strokeWidth={2} />
-              </button>
+            <div className="player-capsule-top">
+              <div className="player-capsule-left">
+                <button
+                  type="button"
+                  className="capsule-icon-btn"
+                  onClick={togglePlay}
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                >
+                  {isPlaying ? (
+                    <Pause size={17} fill="currentColor" strokeWidth={1.8} />
+                  ) : (
+                    <Play size={17} fill="currentColor" strokeWidth={1.8} style={{ marginLeft: 1.5 }} />
+                  )}
+                </button>
 
-              <button
-                type="button"
-                className="capsule-play-btn"
-                onClick={togglePlay}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-              >
-                {isPlaying ? (
-                  <Pause size={18} fill="currentColor" strokeWidth={2} />
-                ) : (
-                  <Play size={18} fill="currentColor" strokeWidth={2} style={{ marginLeft: 2 }} />
-                )}
-              </button>
-
-              <button
-                type="button"
-                className="capsule-icon-btn"
-                onPointerDown={startFastForwardHold}
-                onPointerUp={handleFastForwardPointerUp}
-                onPointerLeave={() => {
-                  if (longPressTimerRef.current !== null || longPressTriggeredRef.current) {
-                    longPressTriggeredRef.current = false;
-                    endLongPressSpeed();
-                    scheduleHideControls();
-                  }
-                }}
-                onPointerCancel={() => {
-                  endLongPressSpeed();
-                  scheduleHideControls();
-                }}
-                aria-label="Fast Forward"
-              >
-                <FastForward size={17} strokeWidth={2} />
-              </button>
-            </div>
-
-            {/* Precision Timeline Slider with Accent-Colored Played Track */}
-            <div className="player-timeline">
-              <span className="player-time">{formatTime(currentTime)}</span>
-              <div
-                ref={timelineTrackRef}
-                className={`timeline-track-wrap${isTimelineDragging ? ' is-dragging' : ''}`}
-                onPointerDown={handleTimelinePointerDown}
-                onPointerMove={handleTimelinePointerMove}
-                onPointerUp={handleTimelinePointerUp}
-                onPointerCancel={handleTimelinePointerUp}
-              >
-                <div className="timeline-track">
-                  <div
-                    className="timeline-track-fill"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-                <div
-                  className="timeline-track-thumb"
-                  style={{ left: `${progressPct}%` }}
-                />
+                <span className="player-time-pair">
+                  <span>{formatTime(currentTime)}</span>
+                  <span className="player-time-sep">/</span>
+                  <span>{formatTime(duration)}</span>
+                </span>
               </div>
-              <span className="player-time">{formatTime(duration)}</span>
-            </div>
 
-            <div className="capsule-actions">
-              {/* Playback Rate Hover/Click Popover */}
+              <div className="capsule-actions">
+                {/* Playback Rate Hover/Click Popover */}
               <div
                 ref={rateControlRef}
                 className={`player-rate${ratePopoverOpen ? ' is-open' : ''}${
@@ -1662,27 +1683,231 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                 </button>
               )}
 
-              {/* Fullscreen Toggle Button */}
-              <button
-                type="button"
-                className="capsule-icon-btn"
-                onClick={toggleFullscreen}
-                data-tooltip={messages.fullscreen}
-                data-tooltip-pos="top"
-                aria-label={messages.fullscreen}
+                {/* Fullscreen Toggle Button */}
+                <button
+                  type="button"
+                  className="capsule-icon-btn"
+                  onClick={toggleFullscreen}
+                  data-tooltip={messages.fullscreen}
+                  data-tooltip-pos="top"
+                  aria-label={messages.fullscreen}
+                >
+                  {isFullscreen ? (
+                    <Minimize size={16} strokeWidth={2} />
+                  ) : (
+                    <Maximize size={16} strokeWidth={2} />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Bottom High-Energy Audio Waveform + Flush Progress Bar */}
+            <div
+              ref={timelineTrackRef}
+              className={`player-wave-timeline${isTimelineDragging ? ' is-dragging' : ''}${
+                wavePath ? ' has-wave' : ''
+              }`}
+              onPointerDown={handleTimelinePointerDown}
+              onPointerMove={handleTimelinePointerMove}
+              onPointerUp={handleTimelinePointerUp}
+              onPointerCancel={handleTimelinePointerUp}
+            >
+              {wavePath && (
+                <svg
+                  className="player-waveform-svg"
+                  viewBox="0 0 480 22"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id={waveGradId} x1="0" y1="0" x2="1" y2="0">
+                      <stop offset={`${progressPct}%`} stopColor="var(--wave-played)" />
+                      <stop offset={`${progressPct}%`} stopColor="var(--wave-unplayed)" />
+                    </linearGradient>
+                  </defs>
+                  <path d={wavePath} fill={`url(#${waveGradId})`} stroke="none" />
+                </svg>
+              )}
+              <div className="player-bottom-track">
+                <div
+                  className="player-bottom-track-fill"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <div
+                className="player-bottom-thumb"
+                style={{ left: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Dedicated Ultra-Minimal Mini-Window Controls (all hidden when mouse leaves) */}
+        {miniMode && item.kind === 'video' && (
+          <div
+            className={`mini-overlay${miniHovered || isTimelineDragging ? ' is-visible' : ''}`}
+          >
+            <div
+              className="mini-topbar"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="mini-title">{item.title}</span>
+              <div className="mini-actions no-drag">
+                <button
+                  type="button"
+                  className={`mini-icon-btn${miniAutoHideWindow ? ' is-active' : ''}`}
+                  onClick={() => {
+                    const next = !miniAutoHideWindow;
+                    setMiniAutoHideWindow(next);
+                    void window.wpp?.setMiniAutoHide(next);
+                  }}
+                  data-tooltip={messages.autoHideOnLeave}
+                  data-tooltip-align="right"
+                  aria-label={messages.autoHideOnLeave}
+                  aria-pressed={miniAutoHideWindow}
+                >
+                  {miniAutoHideWindow ? (
+                    <EyeOff size={17} strokeWidth={2} />
+                  ) : (
+                    <Eye size={17} strokeWidth={2} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className={`mini-icon-btn${alwaysOnTop ? ' is-active' : ''}`}
+                  onClick={() => onToggleAlwaysOnTop?.()}
+                  data-tooltip={alwaysOnTop ? messages.unpinWindow : messages.pinWindow}
+                  data-tooltip-align="right"
+                  aria-label={alwaysOnTop ? messages.unpinWindow : messages.pinWindow}
+                  aria-pressed={alwaysOnTop}
+                >
+                  <Pin size={17} strokeWidth={2} />
+                </button>
+                <button
+                  type="button"
+                  className="mini-icon-btn"
+                  onClick={() => onExitMiniMode?.()}
+                  data-tooltip={messages.exitMiniPlayer}
+                  data-tooltip-align="right"
+                  aria-label={messages.exitMiniPlayer}
+                >
+                  <PictureInPicture2 size={17.5} strokeWidth={2} />
+                </button>
+                <button
+                  type="button"
+                  className="mini-icon-btn mini-icon-btn--close"
+                  onClick={() => void window.wpp?.close()}
+                  data-tooltip={messages.closeWindow}
+                  data-tooltip-align="right"
+                  aria-label={messages.closeWindow}
+                >
+                  <X size={18} strokeWidth={2.2} />
+                </button>
+              </div>
+            </div>
+
+            {hasMultiple && (
+              <>
+                <button
+                  type="button"
+                  className="mini-icon-btn mini-edge-arrow mini-edge-arrow--left no-drag"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goPrev();
+                  }}
+                  data-tooltip={messages.previousItem}
+                  data-tooltip-align="left"
+                  aria-label={messages.previousItem}
+                >
+                  <ChevronLeft size={24} strokeWidth={2.3} />
+                </button>
+                <button
+                  type="button"
+                  className="mini-icon-btn mini-edge-arrow mini-edge-arrow--right no-drag"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goNext();
+                  }}
+                  data-tooltip={messages.nextItem}
+                  data-tooltip-align="right"
+                  aria-label={messages.nextItem}
+                >
+                  <ChevronRight size={24} strokeWidth={2.3} />
+                </button>
+              </>
+            )}
+
+            <div
+              className="mini-bottombar no-drag"
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mini-bottom-row">
+                <button
+                  type="button"
+                  className="mini-icon-btn"
+                  onClick={togglePlay}
+                  data-tooltip={isPlaying ? messages.pause : messages.play}
+                  data-tooltip-pos="top"
+                  data-tooltip-align="left"
+                  aria-label={isPlaying ? messages.pause : messages.play}
+                >
+                  {isPlaying ? (
+                    <Pause size={19} fill="currentColor" strokeWidth={1.8} />
+                  ) : (
+                    <Play size={19} fill="currentColor" strokeWidth={1.8} />
+                  )}
+                </button>
+                <span className="mini-time">
+                  {formatTime(currentTime)} / {formatTime(duration)}
+                </span>
+                <button
+                  type="button"
+                  className="mini-icon-btn"
+                  onClick={() => {
+                    if (muted && volume === 0) {
+                      onVolumeChange(0.5, false);
+                    } else {
+                      onVolumeChange(volume, !muted);
+                    }
+                  }}
+                  data-tooltip={effectiveVolume === 0 ? messages.unmute : messages.mute}
+                  data-tooltip-pos="top"
+                  data-tooltip-align="right"
+                  aria-label={effectiveVolume === 0 ? messages.unmute : messages.mute}
+                >
+                  {effectiveVolume === 0 ? (
+                    <VolumeX size={18} strokeWidth={2} />
+                  ) : effectiveVolume < 0.5 ? (
+                    <Volume1 size={18} strokeWidth={2} />
+                  ) : (
+                    <Volume2 size={18} strokeWidth={2} />
+                  )}
+                </button>
+              </div>
+
+              <div
+                ref={timelineTrackRef}
+                className={`mini-timeline${isTimelineDragging ? ' is-dragging' : ''}`}
+                onPointerDown={handleTimelinePointerDown}
+                onPointerMove={handleTimelinePointerMove}
+                onPointerUp={handleTimelinePointerUp}
+                onPointerCancel={handleTimelinePointerUp}
               >
-                {isFullscreen ? (
-                  <Minimize size={16} strokeWidth={2} />
-                ) : (
-                  <Maximize size={16} strokeWidth={2} />
-                )}
-              </button>
+                <div className="mini-track">
+                  <div className="mini-track-fill" style={{ width: `${progressPct}%` }} />
+                </div>
+              </div>
             </div>
           </div>
         )}
 
         {/* Right-Side Slide-Out Liquid-Glass Playlist Drawer */}
-        {item.kind === 'video' && hasMultiple && (
+        {!miniMode && item.kind === 'video' && hasMultiple && (
           <aside
             className={`player-playlist-drawer glass-floating${playlistOpen ? ' is-open' : ''}`}
             onPointerDown={(e) => e.stopPropagation()}

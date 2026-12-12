@@ -11,6 +11,7 @@ files:
   - build/icon.png
   - build/blank.ico
   - build/wpp-desktop-helper.exe
+  - build/wpp-edge-dwell.dll
   - package.json
 asar: true
 asarUnpack:

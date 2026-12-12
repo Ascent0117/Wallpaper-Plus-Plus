@@ -108,7 +108,7 @@
         <div class="hero-cta-group" id="hero-cta-sentinel">
           <a
             id="hero-dl-btn"
-            href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.6/Wallpaper++-1.2.6-Setup.exe"
+            href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.7/Wallpaper++-1.2.7-Setup.exe"
             class="btn-primary btn-lg hero-dl-btn"
           >
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -298,12 +298,12 @@
         <div class="section-header reveal-up">
           <h2 class="section-title" data-i18n="s1.title">沉浸播放，丝滑无阻。</h2>
           <p class="section-desc" data-i18n="s1.desc">
-            底部浮空胶囊随动显隐，支持弹出式 7 档倍速（0.5x–3x）、右侧播放列表抽屉、长按画面 2x / 3x 加速与 5x 快进快退。
+            底部高能波形进度条随音频音量平滑起伏，支持长按画面倍速动画、7 档弹出式倍速、窗口置顶与小窗画中画（支持移开自动隐藏与暂停）。
           </p>
         </div>
 
-        <div class="app-window app-window--player reveal-up">
-          <!-- Exact Player TitleBar: Back | Media Title | Win Controls -->
+        <div class="app-window app-window--player reveal-up" id="demo-player-window">
+          <!-- Exact v1.2.7 Player TitleBar: Back | Media Title | Flat Details / Mini / Pin | Win Controls -->
           <div class="app-titlebar">
             <div class="app-tb-left">
               <span class="app-pill-btn">
@@ -313,10 +313,15 @@
             </div>
             <div class="app-player-title">Aurora Horizon</div>
             <div class="app-tb-right">
-              <span class="app-pill-btn">
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                <span data-i18n="app.details">详情</span>
-              </span>
+              <button type="button" class="app-icon-btn" id="player-details-btn" aria-label="详情" title="详情">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              </button>
+              <button type="button" class="app-icon-btn" id="player-mini-btn" aria-label="小窗播放" title="小窗播放">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/></svg>
+              </button>
+              <button type="button" class="app-icon-btn" id="player-pin-btn" aria-label="窗口置顶" title="窗口置顶">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+              </button>
               <span class="app-win-divider" aria-hidden="true"></span>
               <div class="app-win-btns" aria-hidden="true">
                 <span class="win-ctl"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
@@ -326,73 +331,80 @@
             </div>
           </div>
 
-          <!-- Exact Player Viewport + Bottom Floating Capsule -->
+          <!-- Exact v1.2.7 Player Viewport + Bottom Floating Capsule with High-Energy Waveform -->
           <div class="player-stage">
             <canvas id="player-wave-canvas" width="960" height="500"></canvas>
 
-            <!-- Exact Top Floating Status Pill (dot only shown during hold-seek) -->
+            <!-- Exact Top Floating Boost / Status Pill (alternating double chevrons on long-press boost) -->
             <div class="real-status-pill" id="player-status-pill">
-              <span class="real-status-dot" id="player-status-dot" style="display:none"></span>
+              <span class="real-boost-chevrons" id="player-boost-chevrons" style="display:none" aria-hidden="true">
+                <svg class="real-boost-tri real-boost-tri-1" viewBox="0 0 10 12" width="8" height="10" fill="currentColor"><polygon points="1,1 9,6 1,11"/></svg>
+                <svg class="real-boost-tri real-boost-tri-2" viewBox="0 0 10 12" width="8" height="10" fill="currentColor"><polygon points="1,1 9,6 1,11"/></svg>
+              </span>
               <span id="player-status-text">1x</span>
             </div>
 
-            <!-- Exact Bottom Floating Capsule Bar (Rewind / Play / FastForward / Timeline / Rate / Volume / Loop / Fullscreen) -->
+            <!-- Exact v1.2.7 Bottom Floating Capsule Bar (Top Controls + Flush High-Energy Waveform + Bottom Progress Bar) -->
             <div class="real-player-capsule">
-              <div class="real-capsule-transport">
-                <button type="button" class="real-cap-icon" id="player-rw-btn" title="长按 5x 快退" aria-label="Rewind">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 19 2 12 11 5 11 19"/><polygon points="22 19 13 12 22 5 22 19"/></svg>
-                </button>
-                <button type="button" class="real-cap-play" id="player-play-btn" aria-label="播放或暂停">
-                  <svg id="play-icon-pause" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
-                  <svg id="play-icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="display:none;margin-left:2px"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                </button>
-                <button type="button" class="real-cap-icon" id="player-ff-btn" title="长按 5x 快进" aria-label="Fast Forward">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
-                </button>
+              <div class="real-capsule-row">
+                <div class="real-capsule-left">
+                  <button type="button" class="real-cap-play" id="player-play-btn" aria-label="播放或暂停">
+                    <svg id="play-icon-pause" viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                    <svg id="play-icon-play" viewBox="0 0 24 24" width="17" height="17" fill="currentColor" style="display:none;margin-left:2px"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  </button>
+                  <span class="real-time-readout"><span id="player-time-cur">00:12</span><span class="real-time-sep">/</span><span>00:42</span></span>
+                </div>
+
+                <div class="real-capsule-actions">
+                  <div class="real-player-rate" id="player-rate-wrap">
+                    <div class="real-rate-popover" id="player-rate-popover" role="menu">
+                      <button type="button" class="real-rate-opt" data-rate="3">3x</button>
+                      <button type="button" class="real-rate-opt" data-rate="2">2x</button>
+                      <button type="button" class="real-rate-opt" data-rate="1.5">1.5x</button>
+                      <button type="button" class="real-rate-opt" data-rate="1.25">1.25x</button>
+                      <button type="button" class="real-rate-opt is-active" data-rate="1">1x</button>
+                      <button type="button" class="real-rate-opt" data-rate="0.75">0.75x</button>
+                      <button type="button" class="real-rate-opt" data-rate="0.5">0.5x</button>
+                    </div>
+                    <button type="button" class="real-cap-text" id="player-rate-btn" data-i18n="app.playbackRate">倍速</button>
+                  </div>
+                  <button type="button" class="real-cap-icon" aria-label="Volume">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  </button>
+                  <button type="button" class="real-cap-icon" id="player-loop-btn" title="单集循环 / 列表循环" aria-label="Loop">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                  </button>
+                  <button type="button" class="real-cap-icon" aria-label="Playlist">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg>
+                  </button>
+                  <button type="button" class="real-cap-icon" aria-label="Fullscreen">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                  </button>
+                </div>
               </div>
 
-              <div class="real-timeline">
-                <span class="real-time" id="player-time-cur">00:12</span>
-                <div class="real-track-wrap" id="player-track">
+              <div class="real-timeline-bottom" id="player-track">
+                <svg class="real-energy-wave" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+                  <defs>
+                    <clipPath id="demo-wave-played-clip">
+                      <rect id="demo-wave-clip-rect" x="0" y="0" width="280" height="100" />
+                    </clipPath>
+                  </defs>
+                  <path class="real-energy-unplayed" d="M 0 100 L 0 76 C 35 72, 60 54, 95 50 C 130 46, 155 62, 195 40 C 235 18, 270 22, 310 38 C 350 54, 385 68, 430 56 C 475 44, 515 10, 560 14 C 605 18, 635 50, 680 46 C 725 42, 760 24, 805 32 C 850 40, 890 66, 940 58 C 968 54, 985 64, 1000 72 L 1000 100 Z" />
+                  <path class="real-energy-played" clip-path="url(#demo-wave-played-clip)" d="M 0 100 L 0 76 C 35 72, 60 54, 95 50 C 130 46, 155 62, 195 40 C 235 18, 270 22, 310 38 C 350 54, 385 68, 430 56 C 475 44, 515 10, 560 14 C 605 18, 635 50, 680 46 C 725 42, 760 24, 805 32 C 850 40, 890 66, 940 58 C 968 54, 985 64, 1000 72 L 1000 100 Z" />
+                </svg>
+                <div class="real-track-wrap">
                   <div class="real-track">
                     <div class="real-track-fill" id="player-progress-fill"></div>
                   </div>
                   <div class="real-track-thumb" id="player-progress-thumb"></div>
                 </div>
-                <span class="real-time">00:42</span>
-              </div>
-
-              <div class="real-capsule-actions">
-                <div class="real-player-rate" id="player-rate-wrap">
-                  <div class="real-rate-popover" id="player-rate-popover" role="menu">
-                    <button type="button" class="real-rate-opt" data-rate="3">3x</button>
-                    <button type="button" class="real-rate-opt" data-rate="2">2x</button>
-                    <button type="button" class="real-rate-opt" data-rate="1.5">1.5x</button>
-                    <button type="button" class="real-rate-opt" data-rate="1.25">1.25x</button>
-                    <button type="button" class="real-rate-opt is-active" data-rate="1">1x</button>
-                    <button type="button" class="real-rate-opt" data-rate="0.75">0.75x</button>
-                    <button type="button" class="real-rate-opt" data-rate="0.5">0.5x</button>
-                  </div>
-                  <button type="button" class="real-cap-text" id="player-rate-btn" data-i18n="app.playbackRate">倍速</button>
-                </div>
-                <button type="button" class="real-cap-icon" aria-label="Volume">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-                </button>
-                <button type="button" class="real-cap-icon" id="player-loop-btn" title="单集循环 / 列表循环" aria-label="Loop">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-                </button>
-                <button type="button" class="real-cap-icon" aria-label="Playlist">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg>
-                </button>
-                <button type="button" class="real-cap-icon" aria-label="Fullscreen">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-                </button>
               </div>
             </div>
           </div>
         </div>
 
-        <p class="stage-caption" data-i18n="s1.hint">长按画面体验 2x / 3x 加速，长按快进 / 快退按钮体验 5x，悬停或点击「倍速」自由选择 0.5x–3x</p>
+        <p class="stage-caption" data-i18n="s1.hint">长按画面体验 ▶▶ 倍速中动画，点击底部高能波形进度条定位，悬停或点击「倍速」自由选择 0.5x–3x</p>
       </div>
     </section>
 
@@ -646,7 +658,7 @@
       <div class="container">
         <div class="section-header reveal-up">
           <h2 class="section-title" data-i18n="dl.title">立即下载 Wallpaper++</h2>
-          <p class="section-desc" id="dl-desc" data-i18n="dl.desc">当前最新版 v1.2.6 · 开源免费，支持 Windows 10 / 11（64 位）。</p>
+          <p class="section-desc" id="dl-desc" data-i18n="dl.desc">当前最新版 v1.2.7 · 开源免费，支持 Windows 10 / 11（64 位）。</p>
         </div>
 
         <div class="download-grid reveal-up">
@@ -656,10 +668,10 @@
               <span class="dl-tag" data-i18n="dl.recommended">推荐</span>
             </div>
             <p class="dl-desc" data-i18n="dl.setupDesc">支持自定义路径与快捷方式，日常启动更快。</p>
-            <div class="dl-meta" id="dl-setup-meta"><code>Wallpaper++-1.2.6-Setup.exe</code> · 79.28 MB</div>
+            <div class="dl-meta" id="dl-setup-meta"><code>Wallpaper++-1.2.7-Setup.exe</code> · 79.29 MB</div>
             <a
               id="dl-setup-link"
-              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.6/Wallpaper++-1.2.6-Setup.exe"
+              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.7/Wallpaper++-1.2.7-Setup.exe"
               class="btn-primary btn-block"
             >
               <span data-i18n="dl.btnSetup">下载安装版</span>
@@ -672,10 +684,10 @@
               <span class="dl-tag dl-tag-subtle" data-i18n="dl.portableBadge">免安装</span>
             </div>
             <p class="dl-desc" data-i18n="dl.portableDesc">单文件绿色版本，下载即可直接运行。</p>
-            <div class="dl-meta" id="dl-portable-meta"><code>Wallpaper++-1.2.6-Portable.exe</code> · 78.75 MB</div>
+            <div class="dl-meta" id="dl-portable-meta"><code>Wallpaper++-1.2.7-Portable.exe</code> · 78.77 MB</div>
             <a
               id="dl-portable-link"
-              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.6/Wallpaper++-1.2.6-Portable.exe"
+              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.7/Wallpaper++-1.2.7-Portable.exe"
               class="btn-glass btn-block"
             >
               <span data-i18n="dl.btnPortable">下载便携版</span>
@@ -705,20 +717,20 @@
         <!-- Compact 4-Pillar Highlights Integrated Cleanly Inside Page 5 -->
         <div class="pillars-row reveal-up">
           <div class="pillar-item">
-            <strong data-i18n="pil.p1t">原生窗口与休眠</strong>
-            <p data-i18n="pil.p1d">原生支持 Win11 贴靠布局与分屏；关闭主窗即释放渲染进程，极低内存常驻。</p>
+            <strong data-i18n="pil.p1t">原生窗口与小窗</strong>
+            <p data-i18n="pil.p1d">支持 Win11 原生贴靠与边缘防误触缩放、窗口置顶、小窗画中画移开自动隐藏与暂停，关窗即低内存休眠。</p>
           </div>
           <div class="pillar-item">
-            <strong data-i18n="pil.p2t">批量管理</strong>
-            <p data-i18n="pil.p2d">触碰即选拉框多选、批量隐藏与导出，右键直看元数据或一键应用到壁纸引擎。</p>
+            <strong data-i18n="pil.p2t">丝滑重排与管理</strong>
+            <p data-i18n="pil.p2d">主页卡片自适应步进曲线重排、触碰即选框选、批量隐藏导出，右键直看元数据或一键应用到壁纸引擎。</p>
           </div>
           <div class="pillar-item">
             <strong data-i18n="pil.p3t">隐私与自启</strong>
-            <p data-i18n="pil.p3d">支持数字/图形锁、隐藏项恢复、分级筛选、双击 ESC 退出与静默计划任务自启。</p>
+            <p data-i18n="pil.p3d">支持数字/图形隐私锁、隐藏项管理、分级筛选、全屏单按与双击 ESC 防误触退出及静默计划任务自启。</p>
           </div>
           <div class="pillar-item">
             <strong data-i18n="pil.p4t">纯粹本地</strong>
-            <p data-i18n="pil.p4d">不解包专有 .pkg，无联网追踪与遥测，支持官方双线自动更新，MIT 完全开源。</p>
+            <p data-i18n="pil.p4d">不解包专有 .pkg，无联网追踪与遥测，支持官方双线自动测速切换更新与校验，MIT 完全开源。</p>
           </div>
         </div>
       </div>
@@ -745,19 +757,19 @@
 
               <div class="fb-selects">
                 <!-- Custom Liquid Glass Dropdown: Version -->
-                <div class="glass-dd" id="dd-version" data-value="v1.2.6 (安装版 Setup)">
+                <div class="glass-dd" id="dd-version" data-value="v1.2.7 (安装版 Setup)">
                   <button type="button" class="glass-dd-trigger" aria-haspopup="listbox" aria-expanded="false">
-                    <span class="glass-dd-text">v1.2.6 安装版</span>
+                    <span class="glass-dd-text">v1.2.7 安装版</span>
                     <svg class="glass-dd-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
                   </button>
                   <div class="glass-dd-menu" role="listbox">
-                    <button type="button" class="glass-dd-item is-selected" data-opt-value="v1.2.6 (安装版 Setup)"><span>v1.2.6 安装版</span><span class="dd-check">✓</span></button>
-                    <button type="button" class="glass-dd-item" data-opt-value="v1.2.6 (便携版 Portable)"><span>v1.2.6 便携版</span><span class="dd-check">✓</span></button>
+                    <button type="button" class="glass-dd-item is-selected" data-opt-value="v1.2.7 (安装版 Setup)"><span>v1.2.7 安装版</span><span class="dd-check">✓</span></button>
+                    <button type="button" class="glass-dd-item" data-opt-value="v1.2.7 (便携版 Portable)"><span>v1.2.7 便携版</span><span class="dd-check">✓</span></button>
                     <button type="button" class="glass-dd-item" data-opt-value="源码自行编译"><span>源码编译</span><span class="dd-check">✓</span></button>
                   </div>
                 </div>
 
-                <!-- Custom Apple Liquid Glass Dropdown: OS -->
+                <!-- Custom Liquid Glass Dropdown: OS -->
                 <div class="glass-dd" id="dd-os" data-value="Windows 11 (x64)">
                   <button type="button" class="glass-dd-trigger" aria-haspopup="listbox" aria-expanded="false">
                     <span class="glass-dd-text">Windows 11</span>

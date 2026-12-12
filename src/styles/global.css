@@ -99,7 +99,7 @@ button {
   transition: background-color 200ms var(--ease-apple);
 }
 
-:root.is-window-blurred .app-shell {
+:root.is-window-blurred:not([data-always-on-top='true']) .app-shell {
   background: var(--bg-window-blurred);
 }
 
@@ -225,7 +225,7 @@ button {
   height: var(--titlebar-height);
   padding: var(--space-8) var(--page-rail) 0;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(120px, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: var(--space-16);
   -webkit-app-region: drag;
@@ -291,6 +291,7 @@ button {
   display: flex;
   align-items: center;
   gap: var(--space-8);
+  min-width: 0;
 }
 
 .titlebar-left {
@@ -303,6 +304,10 @@ button {
 
 .titlebar-right {
   justify-content: flex-end;
+}
+
+.titlebar-right > .icon-btn {
+  flex-shrink: 0;
 }
 
 .no-drag {
@@ -352,6 +357,15 @@ button {
 .icon-btn:active {
   transform: scale(0.92);
   background: var(--scrim-active);
+}
+
+.icon-btn.is-pinned {
+  color: var(--accent);
+}
+
+.icon-btn.is-pinned:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .icon-btn--close:hover {
@@ -463,8 +477,37 @@ button {
   transform: translateX(-50%) translateY(4px) scale(0.96);
 }
 
+[data-tooltip][data-tooltip-align='right']::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-4px) scale(0.96);
+}
+
+[data-tooltip][data-tooltip-pos='top'][data-tooltip-align='right']::after {
+  left: auto;
+  right: 0;
+  transform: translateY(4px) scale(0.96);
+}
+
+[data-tooltip][data-tooltip-align='left']::after {
+  left: 0;
+  transform: translateY(-4px) scale(0.96);
+}
+
+[data-tooltip][data-tooltip-pos='top'][data-tooltip-align='left']::after {
+  left: 0;
+  transform: translateY(4px) scale(0.96);
+}
+
 [data-tooltip]:hover::after {
   opacity: 1;
   transform: translateX(-50%) translateY(0) scale(1);
+  transition-delay: 260ms;
+}
+
+[data-tooltip][data-tooltip-align='right']:hover::after,
+[data-tooltip][data-tooltip-align='left']:hover::after {
+  opacity: 1;
+  transform: translateY(0) scale(1);
   transition-delay: 260ms;
 }

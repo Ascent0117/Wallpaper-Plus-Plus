@@ -1,13 +1,13 @@
 {
-  "version": "1.2.6",
+  "version": "1.2.7",
   "releaseDate": "2026-12-12",
-  "releaseNotes": "全面切换 Windows 11 原生窗口框架与官方云母/亚克力材质（完整支持原生贴靠布局、Win+方向键分屏、双击标题栏、最大化拖离还原与原生圆角无弧边残留）；将材质拆分为「窗口材质（关闭/云母/亚克力，Win10 自动隐藏）」与「应用内材质（关闭/玻璃/模糊）」两类独立调节并全量同步所有控件与引导页；标题栏升级渐隐模糊过渡；主页网格改为视口比例防缩放变小、框选改为触碰即选；播放器新增悬停/点击弹出式 7 档倍速菜单、修复播放列表滚轮与底部控制栏弹出闪透明；详情弹窗底部按钮排成单行。",
-  "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.6/Wallpaper++-1.2.6-Setup.exe",
-  "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.6/Wallpaper++-1.2.6-Portable.exe",
-  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.6",
+  "releaseNotes": "播放器重磅焕新：新增紧贴进度条的高能音频音量起伏波形（自动按视频平均音量推断高能段并兼容大体积/静音视频）、去掉冗余快进快退键、去掉播放键蓝底并将进度条移至胶囊底部、长按画面或右键显示交错双箭头「倍速中」动画、方向键单按±3s/长按4x快退；新增播放器右上角极简扁平按钮（详情图标、窗口置顶、小窗画中画），小窗模式默认置顶、全画面自适应铺满、支持「移开隐藏」（自动隐藏任务栏图标、完全透明穿透且自动暂停、移回原地满尺寸无缩放瞬时恢复播放）；新增原生 Rust 边缘停留缩放 DLL（停留 240ms 才激活缩放光标，同步在 WM_WINDOWPOSCHANGED 中 0ms 零延迟保住 Win11 玻璃边距，彻底消除最大化/窗口化黑闪与掉模糊）；全局统一正常箭头光标、修复全屏单按 ESC 与双击 ESC 退出冲突；主页卡片升级步进列数与贝塞尔曲线变速重排动画。",
+  "setupUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.7/Wallpaper++-1.2.7-Setup.exe",
+  "portableUrl": "https://wallpaper-plus-plus.pages.dev/dl/v1.2.7/Wallpaper++-1.2.7-Portable.exe",
+  "releasePageUrl": "https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/tag/v1.2.7",
   "sha256": {
-    "setup": "d77ac487248b38e65e2c454c94c8cf79461dd17597ebce89c433fb30de9b8da4",
-    "portable": "ee11bf0fc12ece99c9e083a68de8c356a7e6a770092253827ea90f4af0457226"
+    "setup": "b9e9ecf015c88927953846c7e20ffe339aac991c5279024da782545bdb6e0c13",
+    "portable": "2d1c6d8f21a4c5d3ace74b923ed26a9e8c4ecb069d21f8b35b4a1af85620c288"
   },
   "mirrorPrefixes": []
 }

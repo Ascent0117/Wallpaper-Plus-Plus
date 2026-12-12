@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -50,6 +50,23 @@ interface HomePageProps {
 
 const LONG_PRESS_SELECT_MS = 420;
 const DRAG_MOVE_CANCEL_PX = 8;
+
+/** Harmonious discrete column steps across min window (2 cols) -> half-screen (3) -> default (4) -> fullscreen (5-6) */
+function computeGridColumns(gridWidth: number): number {
+  if (gridWidth < 860) return 2;
+  if (gridWidth < 1100) return 3;
+  if (gridWidth < 1540) return 4;
+  if (gridWidth < 2040) return 5;
+  if (gridWidth < 2680) return 6;
+  return 7;
+}
+
+interface CardSnapshot {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 /** Lazy-mounts <video preload="metadata"> only when card scrolls near viewport (saves RAM/CPU on low-end PCs) */
 const LazyVideoThumb: React.FC<{ src: string }> = React.memo(({ src }) => {
@@ -275,8 +292,168 @@ export const HomePage: React.FC<HomePageProps> = ({
   messages,
 }) => {
   const pageRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [gridCols, setGridCols] = useState<number>(() =>
+    computeGridColumns(Math.max(760, window.innerWidth - 56))
+  );
+  const gridColsRef = useRef<number>(gridCols);
+  gridColsRef.current = gridCols;
+  const pendingFlipRef = useRef<Map<string, CardSnapshot> | null>(null);
+  const activeFlipAnimsRef = useRef<Map<string, Animation>>(new Map());
   const anchorIndexRef = useRef<number | null>(null);
   const suppressNextClickRef = useRef(false);
+
+  // Step-based responsive columns + curved variable-speed FLIP reflow animation
+  useEffect(() => {
+    const gridEl = gridRef.current;
+    if (!gridEl || typeof ResizeObserver === 'undefined') return;
+
+    const handleGridWidth = (width: number) => {
+      if (width <= 0) return;
+      const nextCols = computeGridColumns(width);
+      if (nextCols === gridColsRef.current) return;
+
+      // Snapshot every visible card's current visual rect BEFORE switching columns
+      const snap = new Map<string, CardSnapshot>();
+      const vh = window.innerHeight;
+      const cards = gridEl.querySelectorAll<HTMLElement>('[data-card-id]');
+      cards.forEach((el) => {
+        const id = el.dataset.cardId;
+        if (!id) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) return;
+        if (r.bottom < -260 || r.top > vh + 360) return;
+        snap.set(id, { left: r.left, top: r.top, width: r.width, height: r.height });
+      });
+
+      // Cancel any prior in-flight FLIP animations cleanly after capturing mid-flight rects
+      activeFlipAnimsRef.current.forEach((anim) => {
+        try {
+          anim.cancel();
+        } catch {
+          // Ignore
+        }
+      });
+      activeFlipAnimsRef.current.clear();
+
+      pendingFlipRef.current = snap;
+      gridColsRef.current = nextCols;
+      setGridCols(nextCols);
+    };
+
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        handleGridWidth(entry.contentRect.width);
+      }
+    });
+    ro.observe(gridEl);
+    handleGridWidth(gridEl.clientWidth);
+
+    return () => {
+      ro.disconnect();
+    };
+  }, [activeTab, items.length > 0]);
+
+  useLayoutEffect(() => {
+    const beforeMap = pendingFlipRef.current;
+    pendingFlipRef.current = null;
+    const gridEl = gridRef.current;
+    if (!beforeMap || beforeMap.size === 0 || !gridEl) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const cards = gridEl.querySelectorAll<HTMLElement>('[data-card-id]');
+    let rowFlyIdx = 0;
+
+    cards.forEach((el) => {
+      const id = el.dataset.cardId;
+      if (!id) return;
+      const before = beforeMap.get(id);
+      if (!before) return;
+
+      const after = el.getBoundingClientRect();
+      if (after.width < 1 || after.height < 1) return;
+
+      const dx = before.left - after.left;
+      const dy = before.top - after.top;
+      const sx = before.width / after.width;
+      const sy = before.height / after.height;
+
+      if (
+        Math.abs(dx) < 1 &&
+        Math.abs(dy) < 1 &&
+        Math.abs(sx - 1) < 0.01 &&
+        Math.abs(sy - 1) < 0.01
+      ) {
+        return;
+      }
+
+      const crossedRow = Math.abs(dy) > 24;
+      el.style.transformOrigin = 'top left';
+      if (crossedRow) {
+        el.style.zIndex = '6';
+      }
+
+      let keyframes: Keyframe[];
+      let duration: number;
+      let delay = 0;
+
+      if (crossedRow) {
+        // Smooth quadratic-Bezier curved arc so cards swoop gracefully between rows
+        const dist = Math.hypot(dx, dy);
+        const arcLift = Math.min(92, Math.max(28, dist * 0.22));
+        const cx = dx * 0.5 + (dy > 0 ? Math.abs(dx) * 0.14 : -Math.abs(dx) * 0.14);
+        const cy = dy * 0.5 - arcLift;
+        const steps = 8;
+        keyframes = [];
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const u = 1 - t;
+          const x = u * u * dx + 2 * u * t * cx;
+          const y = u * u * dy + 2 * u * t * cy;
+          const curSx = sx + (1 - sx) * t;
+          const curSy = sy + (1 - sy) * t;
+          keyframes.push({
+            transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${curSx.toFixed(
+              4
+            )}, ${curSy.toFixed(4)})`,
+          });
+        }
+        duration = 500;
+        delay = Math.min(rowFlyIdx * 18, 150);
+        rowFlyIdx += 1;
+      } else {
+        keyframes = [
+          {
+            transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(
+              4
+            )}, ${sy.toFixed(4)})`,
+          },
+          { transform: 'translate3d(0, 0, 0) scale(1, 1)' },
+        ];
+        duration = 380;
+      }
+
+      const anim = el.animate(keyframes, {
+        duration,
+        delay,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'backwards',
+      });
+
+      activeFlipAnimsRef.current.set(id, anim);
+      const cleanup = () => {
+        if (activeFlipAnimsRef.current.get(id) === anim) {
+          activeFlipAnimsRef.current.delete(id);
+        }
+        el.style.transformOrigin = '';
+        if (crossedRow) {
+          el.style.zIndex = '';
+        }
+      };
+      anim.onfinish = cleanup;
+      anim.oncancel = cleanup;
+    });
+  }, [gridCols]);
 
   // Right-click context menu state
   const [contextMenu, setContextMenu] = useState<{
@@ -750,7 +927,12 @@ export const HomePage: React.FC<HomePageProps> = ({
       className={`home-page${selectionMode ? ' is-selection-mode' : ''}`}
       onPointerDown={handleHomePointerDown}
     >
-      <div className="media-grid" key={activeTab}>
+      <div
+        ref={gridRef}
+        className="media-grid"
+        key={activeTab}
+        style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}
+      >
         {items.map((item, idx) => (
           <MediaCardItem
             key={item.id}

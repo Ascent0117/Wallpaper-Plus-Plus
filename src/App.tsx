@@ -102,7 +102,7 @@ export const App: React.FC = () => {
   });
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
-    currentVersion: '1.2.6',
+    currentVersion: '1.2.7',
     latestVersion: null,
     releaseNotes: null,
     progress: 0,
@@ -112,6 +112,8 @@ export const App: React.FC = () => {
   const toastTimerRef = useRef<number | null>(null);
   const lastReadyToastKeyRef = useRef<string>('');
   const escLastTsRef = useRef<number>(0);
+  const lastEscKeyDownTsRef = useRef<number>(0);
+  const lastFullscreenExitTsRef = useRef<number>(0);
   const singleEscTimerRef = useRef<number | null>(null);
   const wasFullscreenRef = useRef<boolean>(false);
 
@@ -145,6 +147,8 @@ export const App: React.FC = () => {
   } | null>(null);
   const [isMaximized, setIsMaximized] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [miniMode, setMiniMode] = useState(false);
 
   const [scanResult, setScanResult] = useState<ScanResult>({
     videos: [],
@@ -200,6 +204,14 @@ export const App: React.FC = () => {
       e.stopImmediatePropagation();
 
       const now = performance.now();
+      // If Chromium natively exited fullscreen just milliseconds ago on this same physical Escape key,
+      // swallow the trailing keydown so a single Escape never double-fires as Double-ESC or navigates back!
+      if (now - lastFullscreenExitTsRef.current < 80) {
+        lastEscKeyDownTsRef.current = now;
+        return;
+      }
+      lastEscKeyDownTsRef.current = now;
+
       if (escLastTsRef.current > 0 && now - escLastTsRef.current <= DOUBLE_ESC_MS) {
         triggerDoubleEscClose();
         return;
@@ -208,7 +220,16 @@ export const App: React.FC = () => {
       escLastTsRef.current = now;
       if (singleEscTimerRef.current !== null) {
         window.clearTimeout(singleEscTimerRef.current);
+        singleEscTimerRef.current = null;
       }
+
+      // In fullscreen, a single Escape ONLY exits fullscreen (never queues wpp:single-escape -> onBack)
+      if (document.fullscreenElement) {
+        lastFullscreenExitTsRef.current = now;
+        document.exitFullscreen().catch(() => {});
+        return;
+      }
+
       singleEscTimerRef.current = window.setTimeout(() => {
         singleEscTimerRef.current = null;
         window.dispatchEvent(new CustomEvent('wpp:single-escape', { cancelable: true }));
@@ -218,8 +239,17 @@ export const App: React.FC = () => {
     const onFullscreenChange = () => {
       const nowFs = Boolean(document.fullscreenElement);
       if (wasFullscreenRef.current && !nowFs) {
-        // If Chromium natively consumed the 1st Escape to exit fullscreen, allow a 2nd Escape within 420ms to close window
-        escLastTsRef.current = performance.now();
+        const now = performance.now();
+        lastFullscreenExitTsRef.current = now;
+        // Cancel any pending single-ESC timer so exiting fullscreen never also navigates back to Home
+        if (singleEscTimerRef.current !== null) {
+          window.clearTimeout(singleEscTimerRef.current);
+          singleEscTimerRef.current = null;
+        }
+        // Only arm the 1st Escape timestamp if Chromium consumed the keydown before JS saw it
+        if (now - lastEscKeyDownTsRef.current > 80) {
+          escLastTsRef.current = now;
+        }
       }
       wasFullscreenRef.current = nowFs;
     };
@@ -983,6 +1013,37 @@ export const App: React.FC = () => {
 
   const homeDisplayItems = tourDemoItems.length > 0 ? tourDemoItems : activeItems;
 
+  const handleToggleAlwaysOnTop = useCallback(async () => {
+    const next = !alwaysOnTop;
+    setAlwaysOnTop(next);
+    const applied = await window.wpp?.setAlwaysOnTop(next);
+    if (typeof applied === 'boolean') {
+      setAlwaysOnTop(applied);
+    }
+  }, [alwaysOnTop]);
+
+  const handleSetMiniMode = useCallback(async (enabled: boolean) => {
+    setMiniMode(enabled);
+    const res = await window.wpp?.setMiniMode(enabled);
+    if (res) {
+      setMiniMode(res.enabled);
+      setAlwaysOnTop(res.alwaysOnTop);
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.alwaysOnTop = alwaysOnTop ? 'true' : 'false';
+  }, [alwaysOnTop]);
+
+  useEffect(() => {
+    if (miniMode && (route !== 'player' || isLocked || showOnboarding)) {
+      void handleSetMiniMode(false);
+    }
+  }, [handleSetMiniMode, isLocked, miniMode, route, showOnboarding]);
+
+  const isPlayerMiniActive =
+    miniMode && route === 'player' && !isLocked && !showOnboarding;
+
   const hasFloatingTitlebar =
     bootReady && !isLocked && !showOnboarding && (route === 'home' || route === 'theme');
 
@@ -990,9 +1051,9 @@ export const App: React.FC = () => {
     <div
       className={`app-shell${isMaximized ? ' is-maximized' : ''}${
         route === 'player' && !isLocked && !showOnboarding ? ' is-player-route' : ''
-      }${hasFloatingTitlebar ? ' has-floating-titlebar' : ''}${
-        hasFloatingTitlebar && isScrolled ? ' is-scrolled' : ''
-      }`}
+      }${isPlayerMiniActive ? ' is-mini-mode' : ''}${
+        hasFloatingTitlebar ? ' has-floating-titlebar' : ''
+      }${hasFloatingTitlebar && isScrolled ? ' is-scrolled' : ''}`}
     >
       {/* Hidden SVG alpha-curve filter: prevents Chromium backdrop-filter from leaking unblurred
        * card/text edges over semi-transparent Windows 11 Acrylic/Mica backgrounds! */}
@@ -1011,50 +1072,57 @@ export const App: React.FC = () => {
         </defs>
       </svg>
 
-      <div className="app-ambient" aria-hidden="true" />
+      {!isPlayerMiniActive && <div className="app-ambient" aria-hidden="true" />}
 
-      <TitleBar
-        route={route}
-        isLocked={isLocked}
-        isOnboarding={showOnboarding}
-        activeTab={activeTab}
-        onTabChange={(tab) => {
-          setActiveTab(tab);
-          setPlayerQueue([]);
-        }}
-        settingsTab={settingsTab}
-        onSettingsTabChange={setSettingsTab}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        sortBy={settings.sortBy}
-        sortOrder={settings.sortOrder}
-        onSortByChange={(sortBy: SortBy) => updateSettings({ sortBy })}
-        onSortOrderChange={(sortOrder: SortOrder) => updateSettings({ sortOrder })}
-        contentFilter={settings.contentFilter}
-        onContentFilterChange={(contentFilter: ContentFilter) => {
-          setPlayerIndex(0);
-          setPlayerQueue([]);
-          updateSettings({ contentFilter });
-        }}
-        showHidden={showHidden}
-        onShowHiddenChange={setShowHidden}
-        selectionMode={selectionMode}
-        allSelected={allSelected}
-        onToggleSelectAll={handleToggleSelectAll}
-        onOpenTheme={() => setRoute('theme')}
-        onOpenPlayerDetails={
-          currentPlayerItem ? () => handleOpenDetails(currentPlayerItem) : undefined
-        }
-        onBack={() => {
-          setRoute('home');
-          setPlayerQueue([]);
-        }}
-        onRefresh={scanMedia}
-        isScanning={isScanning}
-        playerTitle={currentPlayerItem?.title}
-        isMaximized={isMaximized}
-        messages={messages}
-      />
+      {!isPlayerMiniActive && (
+        <TitleBar
+          route={route}
+          isLocked={isLocked}
+          isOnboarding={showOnboarding}
+          activeTab={activeTab}
+          onTabChange={(tab) => {
+            setActiveTab(tab);
+            setPlayerQueue([]);
+          }}
+          settingsTab={settingsTab}
+          onSettingsTabChange={setSettingsTab}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          sortBy={settings.sortBy}
+          sortOrder={settings.sortOrder}
+          onSortByChange={(sortBy: SortBy) => updateSettings({ sortBy })}
+          onSortOrderChange={(sortOrder: SortOrder) => updateSettings({ sortOrder })}
+          contentFilter={settings.contentFilter}
+          onContentFilterChange={(contentFilter: ContentFilter) => {
+            setPlayerIndex(0);
+            setPlayerQueue([]);
+            updateSettings({ contentFilter });
+          }}
+          showHidden={showHidden}
+          onShowHiddenChange={setShowHidden}
+          selectionMode={selectionMode}
+          allSelected={allSelected}
+          onToggleSelectAll={handleToggleSelectAll}
+          onOpenTheme={() => setRoute('theme')}
+          onOpenPlayerDetails={
+            currentPlayerItem ? () => handleOpenDetails(currentPlayerItem) : undefined
+          }
+          onEnterMiniPlayer={
+            currentPlayerItem?.kind === 'video' ? () => void handleSetMiniMode(true) : undefined
+          }
+          alwaysOnTop={alwaysOnTop}
+          onToggleAlwaysOnTop={() => void handleToggleAlwaysOnTop()}
+          onBack={() => {
+            setRoute('home');
+            setPlayerQueue([]);
+          }}
+          onRefresh={scanMedia}
+          isScanning={isScanning}
+          playerTitle={currentPlayerItem?.title}
+          isMaximized={isMaximized}
+          messages={messages}
+        />
+      )}
 
       {!bootReady ? null : isLocked ? (
         <LockScreen
@@ -1114,6 +1182,10 @@ export const App: React.FC = () => {
           muted={settings.muted}
           onVolumeChange={(volume, muted) => updateSettings({ volume, muted })}
           externalPaused={Boolean(detailsItem)}
+          miniMode={isPlayerMiniActive}
+          alwaysOnTop={alwaysOnTop}
+          onToggleAlwaysOnTop={() => void handleToggleAlwaysOnTop()}
+          onExitMiniMode={() => void handleSetMiniMode(false)}
           messages={messages}
         />
       ) : (

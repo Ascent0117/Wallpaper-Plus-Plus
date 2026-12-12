@@ -15,6 +15,8 @@ import {
   Minimize2,
   Minus,
   Palette,
+  PictureInPicture2,
+  Pin,
   RefreshCw,
   Search,
   Settings,
@@ -55,6 +57,9 @@ interface TitleBarProps {
   onToggleSelectAll: () => void;
   onOpenTheme: () => void;
   onOpenPlayerDetails?: () => void;
+  onEnterMiniPlayer?: () => void;
+  alwaysOnTop: boolean;
+  onToggleAlwaysOnTop: () => void;
   onBack: () => void;
   onRefresh: () => void;
   isScanning: boolean;
@@ -86,6 +91,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onToggleSelectAll,
   onOpenTheme,
   onOpenPlayerDetails,
+  onEnterMiniPlayer,
+  alwaysOnTop,
+  onToggleAlwaysOnTop,
   onBack,
   onRefresh,
   isScanning,
@@ -506,18 +514,39 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </>
         )}
 
-        {!hideChromeControls && route === 'player' && onOpenPlayerDetails && (
+        {!hideChromeControls && route === 'player' && (
           <>
+            {onOpenPlayerDetails && (
+              <button
+                type="button"
+                className="icon-btn no-drag"
+                onClick={onOpenPlayerDetails}
+                data-tooltip={messages.details}
+                aria-label={messages.details}
+              >
+                <Info size={16} strokeWidth={2} />
+              </button>
+            )}
+            {onEnterMiniPlayer && (
+              <button
+                type="button"
+                className="icon-btn no-drag"
+                onClick={onEnterMiniPlayer}
+                data-tooltip={messages.miniPlayer}
+                aria-label={messages.miniPlayer}
+              >
+                <PictureInPicture2 size={16} strokeWidth={2} />
+              </button>
+            )}
             <button
               type="button"
-              className="pill-btn no-drag"
-              onClick={onOpenPlayerDetails}
-              aria-label={messages.details}
+              className={`icon-btn no-drag${alwaysOnTop ? ' is-pinned' : ''}`}
+              onClick={onToggleAlwaysOnTop}
+              data-tooltip={alwaysOnTop ? messages.unpinWindow : messages.pinWindow}
+              aria-label={alwaysOnTop ? messages.unpinWindow : messages.pinWindow}
+              aria-pressed={alwaysOnTop}
             >
-              <span className="inline-label-icon">
-                <Info size={15} strokeWidth={2} />
-              </span>
-              <span>{messages.details}</span>
+              <Pin size={15} strokeWidth={2} />
             </button>
             <div className="win-divider" />
           </>

@@ -24,6 +24,8 @@ const api = {
     folderPath: string;
     workshopId?: string;
   }): Promise<MediaDetails> => ipcRenderer.invoke('media:getDetails', payload),
+  getMediaEnergyProfile: (filePath: string): Promise<number[] | null> =>
+    ipcRenderer.invoke('media:getEnergyProfile', filePath),
   saveMediaAs: (payload: {
     filePath: string;
     defaultName?: string;
@@ -120,6 +122,25 @@ const api = {
   minimize: (): Promise<void> => ipcRenderer.invoke('window:minimize'),
   toggleMaximize: (): Promise<boolean> => ipcRenderer.invoke('window:toggleMaximize'),
   isMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:isMaximized'),
+  setAlwaysOnTop: (flag: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('window:setAlwaysOnTop', flag),
+  getAlwaysOnTop: (): Promise<boolean> => ipcRenderer.invoke('window:getAlwaysOnTop'),
+  setMiniMode: (enabled: boolean): Promise<{ enabled: boolean; alwaysOnTop: boolean }> =>
+    ipcRenderer.invoke('window:setMiniMode', enabled),
+  setMiniAutoHide: (enabled: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('window:setMiniAutoHide', enabled),
+  setMiniInteracting: (busy: boolean): Promise<void> =>
+    ipcRenderer.invoke('window:setMiniInteracting', busy),
+  onMiniAutoHideChanged: (cb: (enabled: boolean) => void): (() => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, val: boolean) => cb(val);
+    ipcRenderer.on('window:miniAutoHideChanged', listener);
+    return () => ipcRenderer.removeListener('window:miniAutoHideChanged', listener);
+  },
+  onMiniAutoHiddenChanged: (cb: (hidden: boolean) => void): (() => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, val: boolean) => cb(val);
+    ipcRenderer.on('window:miniAutoHiddenChanged', listener);
+    return () => ipcRenderer.removeListener('window:miniAutoHiddenChanged', listener);
+  },
   close: (): Promise<void> => ipcRenderer.invoke('window:close'),
   onMaximizeChanged: (cb: (isMaximized: boolean) => void): (() => void) => {
     const listener = (_evt: Electron.IpcRendererEvent, val: boolean) => cb(val);

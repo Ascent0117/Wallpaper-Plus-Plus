@@ -898,14 +898,16 @@
     const rateWrap = document.getElementById('player-rate-wrap');
     const rateBtn = document.getElementById('player-rate-btn');
     const rateOpts = Array.from(document.querySelectorAll('.real-rate-opt'));
-    const rwBtn = document.getElementById('player-rw-btn');
-    const ffBtn = document.getElementById('player-ff-btn');
+    const pinBtn = document.getElementById('player-pin-btn');
+    const miniBtn = document.getElementById('player-mini-btn');
+    const detailsBtn = document.getElementById('player-details-btn');
     const track = document.getElementById('player-track');
     const fill = document.getElementById('player-progress-fill');
     const thumb = document.getElementById('player-progress-thumb');
+    const waveClipRect = document.getElementById('demo-wave-clip-rect');
     const curTimeEl = document.getElementById('player-time-cur');
     const statusPill = document.getElementById('player-status-pill');
-    const statusDot = document.getElementById('player-status-dot');
+    const boostChevrons = document.getElementById('player-boost-chevrons');
     const statusText = document.getElementById('player-status-text');
 
     const RATES = [3, 2, 1.5, 1.25, 1, 0.75, 0.5];
@@ -913,8 +915,8 @@
     let ratePinned = false;
     let rateSuppressed = false;
     let playing = true;
-    let canvasHoldSpeed = 0; // 0 | 2 | 3 (long-press video area -> shows top capsule + dot)
-    let transportHoldSpeed = 0; // 0 | 5 | -5 (hold FF/RW buttons -> NO top capsule)
+    let isPinned = false;
+    let canvasHoldSpeed = 0; // 0 | 2 | 3 (long-press video area -> shows ▶▶ 倍速中)
     let phase = 0;
     let progress = 0.28;
     let hudTimer = null;
@@ -926,13 +928,21 @@
       return currentRate === 2 ? 3 : 2;
     }
 
-    function showStatus(text) {
+    function showStatus(text, isBoost = false) {
       if (!statusPill || !statusText) return;
       clearTimeout(hudTimer);
       statusText.textContent = text;
-      if (statusDot) statusDot.style.display = 'none';
+      if (boostChevrons) boostChevrons.style.display = isBoost ? 'inline-flex' : 'none';
       statusPill.classList.add('is-visible');
-      hudTimer = setTimeout(() => statusPill.classList.remove('is-visible'), 1100);
+      if (!isBoost) {
+        hudTimer = setTimeout(() => statusPill.classList.remove('is-visible'), 1100);
+      }
+    }
+
+    function hideBoostStatus() {
+      if (!statusPill) return;
+      if (boostChevrons) boostChevrons.style.display = 'none';
+      statusPill.classList.remove('is-visible');
     }
 
     function togglePlay() {
@@ -941,7 +951,7 @@
       if (iconPlay) iconPlay.style.display = playing ? 'none' : 'block';
     }
 
-    // Long-press on video canvas itself -> 2x/3x without top status capsule; quick click -> play/pause
+    // Long-press on video canvas itself -> 2x/3x with ▶▶ 倍速中 HUD; quick click -> play/pause
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       canvasHoldTriggered = false;
@@ -949,6 +959,7 @@
       canvasPressTimer = setTimeout(() => {
         canvasHoldTriggered = true;
         canvasHoldSpeed = getCanvasHoldSpeed();
+        showStatus(currentLang === 'en' ? 'Boosting' : '倍速中', true);
       }, 180);
     });
 
@@ -957,6 +968,7 @@
       if (canvasHoldTriggered) {
         canvasHoldTriggered = false;
         canvasHoldSpeed = 0;
+        hideBoostStatus();
       } else if (isClickRelease) {
         togglePlay();
       }
@@ -967,6 +979,24 @@
     canvas.addEventListener('pointercancel', () => endCanvasHold(false));
     window.addEventListener('pointerup', () => {
       if (canvasHoldTriggered) endCanvasHold(false);
+    });
+
+    pinBtn?.addEventListener('click', () => {
+      isPinned = !isPinned;
+      pinBtn.classList.toggle('is-pinned', isPinned);
+      showStatus(
+        isPinned
+          ? (currentLang === 'en' ? 'Pinned on Top' : '已置顶窗口')
+          : (currentLang === 'en' ? 'Unpinned' : '已取消置顶')
+      );
+    });
+
+    miniBtn?.addEventListener('click', () => {
+      showStatus(currentLang === 'en' ? 'Mini-Window · Auto-Hide on Leave' : '小窗画中画 · 支持移开自动隐藏');
+    });
+
+    detailsBtn?.addEventListener('click', () => {
+      showStatus(currentLang === 'en' ? '4K 60fps · Workshop Metadata' : '4K 60fps · 创意工坊完整元数据');
     });
 
     function syncRatePopoverUI() {
@@ -1015,26 +1045,6 @@
       }
     });
 
-    // Hold FF / RW buttons -> 5x / -5x WITHOUT showing top status capsule
-    function bindTransportHold(btn, speedVal) {
-      if (!btn) return;
-      const onDown = () => {
-        transportHoldSpeed = speedVal;
-      };
-      const onUp = () => {
-        if (transportHoldSpeed === speedVal) {
-          transportHoldSpeed = 0;
-        }
-      };
-      btn.addEventListener('pointerdown', onDown);
-      window.addEventListener('pointerup', onUp);
-      btn.addEventListener('pointerleave', onUp);
-      btn.addEventListener('pointercancel', onUp);
-    }
-
-    bindTransportHold(ffBtn, 5);
-    bindTransportHold(rwBtn, -5);
-
     playBtn?.addEventListener('click', togglePlay);
 
     track?.addEventListener('click', (e) => {
@@ -1047,9 +1057,7 @@
       const dt = Math.min(0.05, (now - last) * 0.001);
       last = now;
 
-      const eff = transportHoldSpeed !== 0
-        ? transportHoldSpeed
-        : (canvasHoldSpeed !== 0 ? canvasHoldSpeed : (playing ? currentRate : 0));
+      const eff = canvasHoldSpeed !== 0 ? canvasHoldSpeed : (playing ? currentRate : 0);
       if (eff !== 0) {
         phase += dt * eff * 1.4;
         progress = (progress + dt * eff * 0.024 + 1) % 1;
@@ -1058,6 +1066,7 @@
       const pct = (progress * 100).toFixed(2);
       if (fill) fill.style.width = `${pct}%`;
       if (thumb) thumb.style.left = `${pct}%`;
+      if (waveClipRect) waveClipRect.setAttribute('width', String((progress * 1000).toFixed(1)));
       if (curTimeEl) {
         const secs = Math.floor(progress * 42);
         curTimeEl.textContent = `00:${String(secs).padStart(2, '0')}`;
@@ -1484,7 +1493,7 @@
       const meta = map[selectedType] || map.bug;
       const rawTitle = (titleInput?.value || '').trim();
       const rawBody = (bodyInput?.value || '').trim();
-      const ver = ddVersion?.dataset.value || 'v1.2.6 (安装版 Setup)';
+      const ver = ddVersion?.dataset.value || 'v1.2.7 (安装版 Setup)';
       const os = ddOs?.dataset.value || 'Windows 11 (x64)';
 
       return {
@@ -1864,8 +1873,8 @@
     'app.medium': 'Mid',
     'app.high': 'High',
     's1.title': 'Effortless playback.',
-    's1.desc': 'Floating bottom capsule with pop-up 7-step speed menu (0.5x–3x), playlist drawer, long-press 2x/3x boost, and 5x fast seek.',
-    's1.hint': 'Press & hold the video for 2x / 3x boost, hold Rewind / Fast Forward for 5x, or hover/click Speed for 0.5x–3x',
+    's1.desc': 'High-energy audio waveform progress bar synced to video loudness, alternating-chevron boost HUD, pop-up 7-step speed menu, Always-on-Top, and Mini-Window PiP with auto-hide & pause on leave.',
+    's1.hint': 'Press & hold the video for ▶▶ Boost animation, click the high-energy waveform bar to seek, or hover/click Speed (0.5x–3x)',
     's2.title': 'Double-click to clear the desktop.',
     's2.desc': 'Native Rust Win32 engine fades desktop icons and multi-monitor taskbars in 220ms, plus one-click shortcut arrow hiding.',
     's2.layer1': 'Wallpaper',
@@ -1875,16 +1884,16 @@
     's2.explodeBtn': 'Flat / 3D Layers',
     's3.title': 'Six themes. One fluid wave.',
     's3.desc': 'Native Windows 11 Mica / Acrylic window backdrop paired with independent Off / Glass / Blur in-app material — preview live below.',
-    'pil.p1t': 'Native Window & Tray',
-    'pil.p1d': 'Full Win11 Snap Layouts & split-screen; closing to tray releases renderer memory for low-RAM idling.',
-    'pil.p2t': 'Batch Management',
-    'pil.p2d': 'Instant-touch marquee selection, batch hide & export, full metadata details, and one-click Wallpaper Engine apply.',
+    'pil.p1t': 'Native Window & Mini-Mode',
+    'pil.p1d': 'Native Win11 Snap, dwell-guarded edge resize, Always-on-Top, Mini-Window auto-hide & pause on leave, and low-RAM tray hibernation.',
+    'pil.p2t': 'Fluid Grid & Management',
+    'pil.p2d': 'Curved step-grid card reflow, instant-touch marquee selection, batch hide & export, full metadata, and one-click Wallpaper Engine apply.',
     'pil.p3t': 'Privacy & Startup',
-    'pil.p3d': 'PIN/pattern lock, hidden items manager, rating filters, double-ESC close, and silent scheduled startup.',
+    'pil.p3d': 'PIN/pattern lock, hidden items manager, rating filters, conflict-free fullscreen & double-ESC exit, and silent scheduled startup.',
     'pil.p4t': 'Purely Local',
-    'pil.p4d': 'No .pkg unpacking, zero telemetry, dual-route auto-updates, MIT open source.',
+    'pil.p4d': 'No .pkg unpacking, zero telemetry, dual-route auto-switching updates with SHA-256 verification, MIT open source.',
     'dl.title': 'Download Wallpaper++',
-    'dl.desc': 'Latest v1.2.6 · Free & open source for Windows 10 / 11 (64-bit).',
+    'dl.desc': 'Latest v1.2.7 · Free & open source for Windows 10 / 11 (64-bit).',
     'dl.setupTitle': 'Installer',
     'dl.recommended': 'Recommended',
     'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',
@@ -1962,10 +1971,10 @@
 
     let officialSetupUrl =
       setupLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.6/Wallpaper++-1.2.6-Setup.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.7/Wallpaper++-1.2.7-Setup.exe`;
     let officialPortableUrl =
       portableLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.6/Wallpaper++-1.2.6-Portable.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.7/Wallpaper++-1.2.7-Portable.exe`;
     let autoUseOfficial = null; // null = pending, false = GitHub direct, true = Official CF CDN
     let autoProbePromise = null;
 

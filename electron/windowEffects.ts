@@ -1,5 +1,7 @@
+import fs from 'node:fs';
 import os from 'node:os';
-import { BrowserWindow } from 'electron';
+import path from 'node:path';
+import { app, BrowserWindow } from 'electron';
 import { MaterialLevel, MaterialMode } from './types';
 
 function getWindowsBuild(): number {
@@ -31,12 +33,23 @@ const WM_SYSCOMMAND = 0x0112;
 const SC_MAXIMIZE = 0xf030;
 const SC_RESTORE = 0xf120;
 
+const GWL_EXSTYLE = -20;
+const WS_EX_TRANSPARENT = 0x00000020;
+const WS_EX_LAYERED = 0x00080000;
+
+const SWP_NOSIZE = 0x0001;
+const SWP_NOMOVE = 0x0002;
+const SWP_NOZORDER = 0x0004;
+const SWP_NOACTIVATE = 0x0010;
+const SWP_FRAMECHANGED = 0x0020;
+
 const DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 const DWMWA_WINDOW_CORNER_PREFERENCE = 33;
 const DWMWA_SYSTEMBACKDROP_TYPE = 38;
 
 const DWMWCP_ROUND = 2;
 const DWMSBT_NONE = 1;
+const DWMSBT_MAINWINDOW = 2; // Mica
 const DWMSBT_TRANSIENTWINDOW = 3; // Acrylic
 
 export function getOpaqueFallbackBg(isDark: boolean): string {
@@ -53,6 +66,7 @@ interface Win32Apis {
   dwmExtendFrameFull: (hwnd: number | bigint) => number;
   isZoomed: (hwnd: number | bigint) => boolean;
   postSysCommand: (hwnd: number | bigint, cmd: number) => void;
+  clearLayeredStyle: (hwnd: number | bigint) => boolean;
 }
 
 let cachedApis: Win32Apis | null | undefined = undefined;
@@ -61,6 +75,7 @@ interface AppliedMaterialState {
   material: 'acrylic' | 'mica' | 'none';
   isDark: boolean;
   refreshTimer: NodeJS.Timeout | null;
+  settleTimer: NodeJS.Timeout | null;
 }
 
 const windowStateMap = new WeakMap<BrowserWindow, AppliedMaterialState>();
@@ -96,6 +111,15 @@ function loadWin32Apis(): Win32Apis | null {
     const rawPostMessageW = user32.func(
       'int __stdcall PostMessageW(uintptr_t hwnd, uint32 Msg, uintptr_t wParam, int64 lParam)'
     );
+    const rawGetWindowLongPtrW = user32.func(
+      'int64 __stdcall GetWindowLongPtrW(uintptr_t hwnd, int nIndex)'
+    );
+    const rawSetWindowLongPtrW = user32.func(
+      'int64 __stdcall SetWindowLongPtrW(uintptr_t hwnd, int nIndex, int64 dwNewLong)'
+    );
+    const rawSetWindowPos = user32.func(
+      'int __stdcall SetWindowPos(uintptr_t hwnd, uintptr_t hWndInsertAfter, int X, int Y, int cx, int cy, uint32 uFlags)'
+    );
 
     const FULL_MARGINS = {
       cxLeftWidth: -1,
@@ -114,6 +138,23 @@ function loadWin32Apis(): Win32Apis | null {
       isZoomed: (hwnd) => Boolean(rawIsZoomed(hwnd)),
       postSysCommand: (hwnd, cmd) => {
         rawPostMessageW(hwnd, WM_SYSCOMMAND, cmd, 0);
+      },
+      clearLayeredStyle: (hwnd) => {
+        const cur = BigInt(rawGetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+        const stripMask = BigInt(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+        if ((cur & stripMask) === 0n) return false;
+        const next = cur & ~stripMask;
+        rawSetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+        rawSetWindowPos(
+          hwnd,
+          0,
+          0,
+          0,
+          0,
+          0,
+          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+        );
+        return true;
       },
     };
   } catch (err) {
@@ -209,6 +250,74 @@ export function nativeRestoreWindow(win: BrowserWindow): void {
   }
 }
 
+let edgeDwellInstallFn: ((hwnd: number | bigint, dwellMs: number) => number) | null | undefined =
+  undefined;
+let edgeDwellKeepGlassFn: ((enabled: number) => void) | null = null;
+
+function resolveEdgeDwellDllPath(): string | null {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'app.asar.unpacked', 'build', 'wpp-edge-dwell.dll'),
+    path.join(app.getAppPath(), '..', 'app.asar.unpacked', 'build', 'wpp-edge-dwell.dll'),
+    path.join(app.getAppPath(), 'build', 'wpp-edge-dwell.dll'),
+    path.join(__dirname, '..', 'build', 'wpp-edge-dwell.dll'),
+  ];
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+function ensureEdgeDwellLoaded(): void {
+  if (edgeDwellInstallFn !== undefined) return;
+  try {
+    const dllPath = resolveEdgeDwellDllPath();
+    if (!dllPath) {
+      edgeDwellInstallFn = null;
+      edgeDwellKeepGlassFn = null;
+      return;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const koffi = require('koffi');
+    const lib = koffi.load(dllPath);
+    edgeDwellInstallFn = lib.func('int __cdecl install_edge_dwell(uintptr_t hwnd, uint32 dwellMs)');
+    edgeDwellKeepGlassFn = lib.func('void __cdecl set_keep_glass_frame(int enabled)');
+  } catch (err) {
+    console.warn('[WindowEffects] Edge dwell helper unavailable:', err);
+    edgeDwellInstallFn = null;
+    edgeDwellKeepGlassFn = null;
+  }
+}
+
+function setEdgeDwellKeepGlass(enabled: boolean): void {
+  if (process.platform !== 'win32') return;
+  ensureEdgeDwellLoaded();
+  try {
+    edgeDwellKeepGlassFn?.(enabled ? 1 : 0);
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Installs a lock-free native Win32 SUBCLASSPROC that:
+ * 1. Requires hovering on window borders for dwellMs before activating resize cursors/hit-testing,
+ *    preventing accidental resize-cursor flashes when sweeping across the top edge.
+ * 2. On Windows 11 with Acrylic/Mica active, synchronously preserves DwmExtendFrameIntoClientArea(-1)
+ *    right inside WM_WINDOWPOSCHANGED so Chromium's frame reset never causes a black flash on
+ *    maximize/restore/snap and never interrupts Win11's native Win+Arrow Snap animation.
+ */
+export function installEdgeResizeDwell(win: BrowserWindow, dwellMs = 240): void {
+  if (process.platform !== 'win32' || win.isDestroyed()) return;
+  ensureEdgeDwellLoaded();
+  try {
+    if (edgeDwellInstallFn) {
+      edgeDwellInstallFn(getHwnd(win), dwellMs);
+    }
+  } catch (err) {
+    console.warn('[WindowEffects] Edge dwell install failed:', err);
+  }
+}
+
 export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
   const apis = loadWin32Apis();
   if (!apis || win.isDestroyed()) return;
@@ -223,6 +332,7 @@ export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
     // On Windows 10, keep 100% native DWM framing (never call GDI SetWindowRgn or DWMNCRP_DISABLED,
     // which causes re-entrant WM_SIZE / DirectComposition deadlocks & crashes during Aero Snap!).
     setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, isDark ? 1 : 0);
+    installEdgeResizeDwell(win, 240);
   } catch {
     // Non-fatal
   }
@@ -254,6 +364,7 @@ export function applyWindowMaterial(
     }
 
     if (supportsNativeBackgroundMaterial()) {
+      setEdgeDwellKeepGlass(target !== 'none');
       const materialChanged = !prev || prev.material !== target;
       if (materialChanged) {
         // When switching directly between Mica <-> Acrylic, transition cleanly through 'none'
@@ -273,6 +384,7 @@ export function applyWindowMaterial(
         setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
       }
     } else {
+      setEdgeDwellKeepGlass(false);
       // Windows 10: keep opaque theme-matched native background color for flicker-free Aero Snap & resize
       win.setBackgroundColor(getOpaqueFallbackBg(isDark));
     }
@@ -281,41 +393,118 @@ export function applyWindowMaterial(
       material: target,
       isDark,
       refreshTimer: prev?.refreshTimer ?? null,
+      settleTimer: prev?.settleTimer ?? null,
     });
   } catch (err) {
     console.warn('[WindowEffects] Failed to apply official backgroundMaterial:', err);
   }
 }
 
+function assertBackdropNonDestructive(
+  apis: Win32Apis,
+  hwnd: bigint,
+  state: AppliedMaterialState
+): void {
+  setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, state.isDark ? 1 : 0);
+  apis.dwmExtendFrameFull(hwnd);
+  if (state.material === 'acrylic') {
+    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
+  } else if (state.material === 'mica') {
+    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW);
+  }
+}
+
+function reattachBackdropAtomic(
+  apis: Win32Apis,
+  hwnd: bigint,
+  state: AppliedMaterialState
+): void {
+  setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, state.isDark ? 1 : 0);
+  apis.dwmExtendFrameFull(hwnd);
+  if (state.material === 'acrylic') {
+    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
+  } else if (state.material === 'mica') {
+    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW);
+  }
+}
+
 /**
- * Recovers Windows 11 DWM Acrylic backdrop after maximize / unmaximize / restore / snap,
- * because Windows 11 DWM drops DWMSBT_TRANSIENTWINDOW to solid #000000 (or stale half-blur)
- * when a frameless Electron window transitions into/out of WS_MAXIMIZE.
- * Uses a single-frame (16ms) debounced re-attach so recovery is virtually instant with zero blackout.
+ * Strips WS_EX_LAYERED / WS_EX_TRANSPARENT left behind by Electron's setOpacity(0)
+ * / setIgnoreMouseEvents(true) after exiting Mini-Window "Hide on Leave", because
+ * WS_EX_LAYERED interferes with Windows 11 DWM Acrylic blur during maximize/restore.
  */
-export function refreshNativeBackdropAfterStateChange(win: BrowserWindow): void {
+export function clearLayeredWindowStyle(win: BrowserWindow): void {
+  if (process.platform !== 'win32' || win.isDestroyed()) return;
+  const apis = loadWin32Apis();
+  if (!apis) return;
+  try {
+    const hwnd = getHwnd(win);
+    const cleared = apis.clearLayeredStyle(hwnd);
+    if (cleared) {
+      const state = windowStateMap.get(win);
+      if (state && state.material !== 'none') {
+        reattachBackdropAtomic(apis, hwnd, state);
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Keeps Windows 11 DWM Acrylic/Mica backdrop intact across maximize / unmaximize / restore / snap
+ * WITHOUT tearing down DWMSBT_NONE (no transparent flash) and WITHOUT calling DWM mid-animation
+ * during Win+Left/Right Aero Snap transitions (which interrupts DWM's snap clone animation and
+ * causes a momentary double-window ghost!).
+ * - `immediate: true` (ONLY for maximize entry): non-destructively asserts full margins at t=0ms
+ *   to prevent WS_MAXIMIZE blackout, then settles quietly at t=280ms.
+ * - `immediate: false` (unmaximize / restore / snap / resize): makes ZERO DWM calls during the
+ *   ~220ms native Win11 snap/restore animation, settling quietly once at t=280ms (debounced).
+ */
+export function refreshNativeBackdropAfterStateChange(
+  win: BrowserWindow,
+  options?: { immediate?: boolean }
+): void {
   if (win.isDestroyed() || !supportsNativeBackgroundMaterial()) return;
   const state = windowStateMap.get(win);
   if (!state || state.material === 'none') return;
 
+  // When our native WM_WINDOWPOSCHANGED subclass is active, it already preserves
+  // DwmExtendFrameIntoClientArea(-1) synchronously inside the Win32 message with 0ms lag —
+  // skip redundant JS-side DWM attribute pokes so native Win+Arrow Snap animations stay seamless!
+  if (edgeDwellKeepGlassFn) {
+    return;
+  }
+
   if (state.refreshTimer) {
     clearTimeout(state.refreshTimer);
-  }
-  state.refreshTimer = setTimeout(() => {
     state.refreshTimer = null;
+  }
+  if (state.settleTimer) {
+    clearTimeout(state.settleTimer);
+    state.settleTimer = null;
+  }
+
+  const syncNow = () => {
     if (win.isDestroyed()) return;
+    const latest = windowStateMap.get(win);
+    if (!latest || latest.material === 'none') return;
     const apis = loadWin32Apis();
     if (!apis) return;
     try {
-      const hwnd = getHwnd(win);
-      setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, state.isDark ? 1 : 0);
-      apis.dwmExtendFrameFull(hwnd);
-      if (state.material === 'acrylic') {
-        setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
-        setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
-      }
+      assertBackdropNonDestructive(apis, getHwnd(win), latest);
     } catch {
       // Non-fatal
     }
-  }, 16);
+  };
+
+  if (options?.immediate) {
+    syncNow();
+  }
+
+  state.settleTimer = setTimeout(() => {
+    state.settleTimer = null;
+    syncNow();
+  }, 280);
 }

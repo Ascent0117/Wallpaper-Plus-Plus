@@ -9,11 +9,11 @@
 **Wallpaper++** 是一款采用极简液态玻璃设计风格的 Windows 桌面媒体浏览与播放工具，专为 Steam Wallpaper Engine 创意工坊（AppID `431960`）视频壁纸、预览图及本地媒体文件夹打造，同时内置原生桌面图标与任务栏平滑隐匿工具。
 
 ### 核心特性
-- **创意工坊与本地媒体管理**：自动发现 Steam 创意工坊（`431960`）中的标准视频壁纸与预览图（不解包专有 `.pkg` 文件），支持添加任意本地文件夹、实时名称搜索、分级筛选（常规 / 成人）与多维排序（最近观看 / 文件名称 / 文件日期）。
-- **丝滑播放与互动控制**：支持 0.5x–3x 播放倍速（含 4K60 硬解死锁自动平滑兜底）、长按 5x 快进/快退、画面拖拽定位、全屏自动隐藏光标与底部热区智能显隐控制栏。
+- **创意工坊与本地媒体管理**：自动发现 Steam 创意工坊（`431960`）中的标准视频壁纸与预览图（不解包专有 `.pkg` 文件），支持添加任意本地文件夹、实时名称搜索、分级筛选（常规 / 成人）、多维排序（最近观看 / 文件名称 / 文件日期），以及步进自适应列数与贝塞尔曲线变速重排动画。
+- **高能波形播放、小窗画中画与置顶**：底部胶囊集成紧贴进度条的**高能音频波形**（按视频平均音量智能推算高能起伏，兼容大体积与静音视频）、7 档弹出式倍速（0.5x–3x，含 4K60 硬解防卡顿兜底）、长按画面或右键交错双箭头「倍速中」动画、方向键 ±3s 精准定位与 4x 快退；右上角提供极简扁平详情、**窗口置顶**与**小窗播放（画中画）**，小窗默认置顶并支持「移开隐藏」（隐藏任务栏图标、完全隐匿鼠标穿透并自动暂停，移回原地满尺寸无缩放瞬时续播）。
 - **卡片右键、隐藏与批量导出**：右键查看 `project.json` 与 MP4 / EXIF 媒体元信息（无空字段）、另存为、直接应用到 Wallpaper Engine、跳转 Steam 创意工坊、隐藏项目或打开所在文件夹；长按或空白处拖拽进入多选模式，支持触碰即选框选、`Ctrl+A`、`Ctrl/Shift` 点选、批量隐藏与批量导出。
-- **原生桌面隐匿与角标清理**：由独立静态编译的 Rust Win32 辅助程序驱动，支持 220ms 无闪烁渐隐隐藏/恢复桌面图标与多屏任务栏，支持双击桌面空白处、双击 `Ctrl` 与自定义全局快捷键；内置一键隐藏/恢复 Windows 桌面快捷方式小箭头（重启防黑块）。
-- **双材质体系、隐私锁与自动更新**：内置 6 套配色主题、可打断径向扩散换色动效、浅/深色自适应、独立调节**窗口材质**（Windows 11 原生关闭 / 云母 / 亚克力）与**应用内材质**（关闭 / 玻璃 / 模糊）、6 位数字 / 9 点图形隐私锁、官方双线自动切换更新，以及托盘极低内存驻留与首次启动互动引导。
+- **原生窗口体验、桌面隐匿与角标清理**：由独立静态编译的 Rust Win32 引擎与原生边缘停留缩放 DLL（`wpp-edge-dwell.dll`）驱动，兼顾 Win10/11 原生贴靠分屏、240ms 边缘停留防误触缩放与 0 延迟 Win11 玻璃边距保持；支持 220ms 无闪烁渐隐隐藏/恢复桌面图标与多屏任务栏（双击桌面空白、双击 `Ctrl` 或自定义快捷键），并内置重启防黑块的桌面快捷方式角标清理。
+- **双材质体系、隐私锁与自动更新**：内置 6 套配色主题、可打断径向扩散换色动效、浅/深色自适应、独立调节**窗口材质**（Windows 11 原生关闭 / 云母 / 亚克力）与**应用内材质**（关闭 / 玻璃 / 模糊）、6 位数字 / 9 点图形隐私锁、全屏单按与双击 ESC 防误触退出、官方双线自动切换更新，以及托盘极低内存驻留与首次启动互动引导。
 
 ### 安装步骤
 
@@ -63,21 +63,23 @@ Wallpaper++/
 │   ├── preload.ts            # 安全的 contextBridge IPC 暴露层
 │   ├── steamScanner.ts       # Steam 创意工坊 (431960) 与本地媒体目录扫描
 │   ├── mediaMetadata.ts      # 零依赖 MP4 / EXIF / project.json 元数据解析器
-│   ├── windowEffects.ts      # Win11 原生云母/亚克力材质、原生最大化/还原与 Win10 圆角兼容
+│   ├── mediaEnergy.ts        # MP4 音频/帧能量快速解析器（高能波形兜底引擎）
+│   ├── windowEffects.ts      # Win11 原生云母/亚克力材质、原生最大化/还原与边缘停留 DLL 桥接
 │   ├── desktopBridge.ts      # 与 Rust 原生辅助程序的 JSON 行协议桥接
 │   ├── shortcutArrow.ts      # Windows 桌面快捷方式角标隐藏/恢复与图标缓存重建
 │   ├── startupManager.ts     # 开机启动管理（注册表普通启动 / 计划任务开机启动）
 │   ├── updater.ts            # 应用内自动更新引擎（官方双线测速自动切换与 SHA-256 校验）
 │   └── settingsStore.ts      # 本地持久化配置与密码哈希存储
-├── native-helper/            # Rust 编写的轻量级 Win32 桌面隐匿与低级钩子辅助程序
+├── native-helper/            # Rust 原生 Win32 桌面隐匿辅助程序 + 边缘停留缩放 / 玻璃边距保活 DLL
 │   ├── Cargo.toml
-│   └── src/                  # main.rs / desktop.rs / hooks.rs
+│   └── src/                  # main.rs / desktop.rs / hooks.rs / edge_dwell.rs
 ├── scripts/
 │   └── afterPack.cjs         # 打包后通过 rcedit 嵌入统一图标与 PE 版本元数据
 ├── src/                      # React + TypeScript 渲染层前端
 │   ├── App.tsx               # 应用状态管理与路由切换
 │   ├── components/           # TitleBar / Card3D / CapsuleTabs / JellyToggle / OnboardingView 等
 │   ├── pages/                # HomePage / PlayerPage / ThemePage
+│   ├── utils/                # audioWaveform.ts（高能音频音量波形分析）
 │   ├── theme/                # 主题预设与径向扩散换色实现
 │   ├── i18n/                 # 中英文语言包
 │   └── styles/               # tokens / global / controls / pages / lock 样式表
@@ -104,11 +106,11 @@ Wallpaper++/
 **Wallpaper++** is a minimal, glassmorphic Windows desktop video & preview-image viewer built for Steam Wallpaper Engine Workshop (`431960`) items and local media folders, paired with a native low-overhead desktop icon & taskbar fade-hide utility.
 
 ### Highlights
-- **Workshop & Local Media Browser**: Automatically discovers standard videos and preview images from Steam Workshop (`431960`) without unpacking proprietary `.pkg` archives, plus custom folders, live search, content rating filters (Safe / Mature), and multi-mode sorting (Recent / Name / Date).
-- **Smooth Video & Image Player**: 0.5x–3x playback speed (with automatic smooth fallback if D3D11 hardware decoding stalls on silent 4K60 streams), 5x hold-to-seek, drag scrubbing, fullscreen idle cursor auto-hide, and bottom-proximity control capsule.
+- **Workshop & Local Media Browser**: Automatically discovers standard videos and preview images from Steam Workshop (`431960`) without unpacking proprietary `.pkg` archives, plus custom folders, live search, content rating filters (Safe / Mature), multi-mode sorting (Recent / Name / Date), and step-responsive grid with curved Bezier FLIP reflow animations.
+- **High-Energy Waveform Player, Mini-Window & Pin**: Bottom capsule with a flush **High-Energy Audio Waveform** scaled relative to each video's average loudness (with instant MP4 frame-energy fallback for huge/silent files), pop-up 7-step speed menu (0.5x–3x, plus silent 4K60 D3D11 stall fallback), alternating-chevron hold-to-boost HUD, ±3s tap / 4x hold rewind, flat top-right Details / **Always-on-Top** / **Mini-Window (PiP)** controls, and Mini-Window **Hide on Leave** (hides taskbar icon, full click-through invisibility + auto-pause, instant zero-zoom resume on hover).
 - **Context Menu, Hide & Batch Export**: Right-click for rich `project.json` + MP4/EXIF details (hiding empty fields), Save As, Apply in Wallpaper Engine, Open in Steam Workshop, Hide/Restore items, or Show in Explorer; drag or long-press for multi-select with touch-to-select marquee box, `Ctrl+A`, `Ctrl/Shift` selection, batch hide, and batch export.
-- **Native Desktop Hide & Shortcut Arrow Removal**: Powered by a statically linked Rust Win32 helper for 220ms flicker-free fade-hide of desktop icons and multi-monitor taskbars via double-click empty desktop, double-tap `Ctrl`, or custom global hotkey, plus reboot-proof Windows shortcut arrow hiding.
-- **Dual Materials, Privacy & Auto Updates**: 6 theme presets with interruptible radial wave transitions, Light/Dark/System appearance, independent **Window Material** (Windows 11 native Off / Mica / Acrylic) & **In-App Material** (Off / Glass / Blur), 6-digit PIN & 9-dot Pattern lock, dual-channel auto-switching updates, interactive onboarding, and zero-renderer tray hibernation.
+- **Native Window Feel, Desktop Hide & Shortcut Arrow Removal**: Powered by statically compiled Rust Win32 helpers (`wpp-desktop-helper.exe` + `wpp-edge-dwell.dll`) for native Win10/11 Snap, 240ms edge-dwell resize guard, zero-lag Win11 glass-margin preservation, 220ms flicker-free fade-hide of desktop icons and multi-monitor taskbars, and reboot-proof Windows shortcut arrow hiding.
+- **Dual Materials, Privacy & Auto Updates**: 6 theme presets with interruptible radial wave transitions, Light/Dark/System appearance, independent **Window Material** (Windows 11 native Off / Mica / Acrylic) & **In-App Material** (Off / Glass / Blur), 6-digit PIN & 9-dot Pattern lock, conflict-free fullscreen & double-ESC exit, dual-channel auto-switching updates, interactive onboarding, and zero-renderer tray hibernation.
 
 ### Installation
 

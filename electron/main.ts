@@ -18,6 +18,7 @@ import {
 } from 'electron';
 import { findWallpaperEngineExe, scanAllMedia } from './steamScanner';
 import { extractMediaDetails, findProjectJsonPath } from './mediaMetadata';
+import { extractMediaEnergyProfile } from './mediaEnergy';
 import {
   clearLockSecret,
   getLockStatus,
@@ -30,6 +31,7 @@ import {
 } from './settingsStore';
 import {
   applyWindowMaterial,
+  clearLayeredWindowStyle,
   getOpaqueFallbackBg,
   initWindowChrome,
   isNativeMaximized,
@@ -96,6 +98,20 @@ let sessionUnlocked = false;
 let lastRevealedAt = 0;
 let lastNormalBounds: Electron.Rectangle | null = null;
 let saveBoundsTimer: NodeJS.Timeout | null = null;
+let isMiniMode = false;
+let preMiniState: {
+  bounds: Electron.Rectangle;
+  wasMaximized: boolean;
+  wasAlwaysOnTop: boolean;
+} | null = null;
+let lastMiniBounds: Electron.Rectangle | null = null;
+let miniAutoHideEnabled = false;
+let miniAutoHidden = false;
+let miniLayeredActive = false;
+let miniInteracting = false;
+let miniAutoHideTimer: NodeJS.Timeout | null = null;
+let miniLastMoveAt = 0;
+let needsBackdropSettleAfterMove = false;
 let wakeWatcher: fs.FSWatcher | null = null;
 const isSilentLaunch = process.argv.includes('--silent');
 const allowedRoots = new Set<string>();
@@ -244,7 +260,19 @@ function revealMainWindow(): void {
   const settings = loadSettings();
   const isDark = resolveIsDark(settings.appearanceMode);
 
+  // Clicking tray / waking app always disables mini auto-hide and restores taskbar visibility
+  stopMiniAutoHideLoop(false);
   mainWindow.setSkipTaskbar(false);
+  if (miniLayeredActive) {
+    mainWindow.setIgnoreMouseEvents(false);
+    try {
+      mainWindow.setOpacity(1);
+    } catch {
+      // Ignore
+    }
+    clearLayeredWindowStyle(mainWindow);
+    miniLayeredActive = false;
+  }
   if (mainWindow.isMinimized()) {
     mainWindow.restore();
   }
@@ -359,9 +387,9 @@ function getSafeNormalBounds(preferred?: Electron.Rectangle | null): Electron.Re
   const src = preferred || lastNormalBounds;
   if (src) {
     const wa = screen.getDisplayMatching(src).workArea;
-    const maxW = Math.max(720, wa.width - 48);
+    const maxW = Math.max(840, wa.width - 48);
     const maxH = Math.max(520, wa.height - 48);
-    const width = Math.max(720, Math.min(Math.round(src.width), maxW));
+    const width = Math.max(840, Math.min(Math.round(src.width), maxW));
     const height = Math.max(520, Math.min(Math.round(src.height), maxH));
     const minX = wa.x + 16;
     const maxX = Math.max(minX, wa.x + wa.width - width - 16);
@@ -371,7 +399,7 @@ function getSafeNormalBounds(preferred?: Electron.Rectangle | null): Electron.Re
     const y = Math.max(minY, Math.min(Math.round(src.y), maxY));
     return { x, y, width, height };
   }
-  const width = Math.max(720, Math.min(1180, fallbackRef.width - 64));
+  const width = Math.max(840, Math.min(1180, fallbackRef.width - 64));
   const height = Math.max(520, Math.min(760, fallbackRef.height - 64));
   return {
     x: Math.round(fallbackRef.x + (fallbackRef.width - width) / 2),
@@ -383,19 +411,40 @@ function getSafeNormalBounds(preferred?: Electron.Rectangle | null): Electron.Re
 
 function captureNormalBoundsIfValid(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (isMiniMode) {
+    const b = mainWindow.getBounds();
+    if (b.width >= 260 && b.height >= 150) {
+      lastMiniBounds = { ...b };
+      miniLastMoveAt = Date.now();
+    }
+    return;
+  }
   if (isNativeMaximized(mainWindow) || mainWindow.isFullScreen()) return;
   if (isWorkAreaFilled(mainWindow)) return;
   const b = mainWindow.getBounds();
   const wa = screen.getDisplayMatching(b).workArea;
   // Don't overwrite normal bounds with a Windows Aero-snapped half-height/full-height strip
   if (b.height >= wa.height - 16 && b.width <= wa.width * 0.6) return;
-  if (b.width >= 720 && b.height >= 520) {
+  if (b.width >= 840 && b.height >= 520) {
     lastNormalBounds = { ...b };
   }
 }
 
 function persistWindowBoundsNow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (isMiniMode) {
+    const restored = getSafeNormalBounds(preMiniState?.bounds || lastNormalBounds);
+    saveSettings({
+      windowBounds: {
+        x: restored.x,
+        y: restored.y,
+        width: Math.max(840, restored.width),
+        height: Math.max(520, restored.height),
+        isMaximized: Boolean(preMiniState?.wasMaximized),
+      },
+    });
+    return;
+  }
   const isMax = isNativeMaximized(mainWindow);
   const curBounds =
     isMax || isWorkAreaFilled(mainWindow)
@@ -405,11 +454,205 @@ function persistWindowBoundsNow(): void {
     windowBounds: {
       x: curBounds.x,
       y: curBounds.y,
-      width: Math.max(720, curBounds.width),
+      width: Math.max(840, curBounds.width),
       height: Math.max(520, curBounds.height),
       isMaximized: isMax,
     },
   });
+}
+
+function stopMiniAutoHideLoop(restoreVisibility = true): void {
+  if (miniAutoHideTimer) {
+    clearInterval(miniAutoHideTimer);
+    miniAutoHideTimer = null;
+  }
+  miniAutoHideEnabled = false;
+  miniAutoHidden = false;
+  miniInteracting = false;
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (restoreVisibility) {
+      mainWindow.setSkipTaskbar(false);
+      if (miniLayeredActive) {
+        mainWindow.setIgnoreMouseEvents(false);
+        try {
+          mainWindow.setOpacity(1);
+        } catch {
+          // Ignore
+        }
+        clearLayeredWindowStyle(mainWindow);
+        miniLayeredActive = false;
+      }
+      if (!mainWindow.isVisible()) {
+        mainWindow.showInactive();
+      }
+    }
+    try {
+      mainWindow.webContents.send('window:miniAutoHideChanged', false);
+      mainWindow.webContents.send('window:miniAutoHiddenChanged', false);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+function setMiniAutoHideMode(enabled: boolean): boolean {
+  if (!mainWindow || mainWindow.isDestroyed() || !isMiniMode) {
+    stopMiniAutoHideLoop(true);
+    return false;
+  }
+
+  if (!enabled) {
+    stopMiniAutoHideLoop(true);
+    return false;
+  }
+
+  miniAutoHideEnabled = true;
+  miniAutoHidden = false;
+  // Hide taskbar icon immediately when Mini-Window "Hide on Leave" is active
+  mainWindow.setSkipTaskbar(true);
+
+  if (miniAutoHideTimer) {
+    clearInterval(miniAutoHideTimer);
+  }
+
+  // Use layered opacity(0) + setIgnoreMouseEvents(true) instead of ShowWindow(SW_HIDE/SW_SHOW):
+  // 100% invisible & 100% click-through on leave, and 100% instant full-size reappear on enter
+  // with ZERO Windows DWM zoom-in animation and ZERO Chromium GPU swapchain rebuild!
+  miniAutoHideTimer = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed() || !isMiniMode || !miniAutoHideEnabled) {
+      stopMiniAutoHideLoop(false);
+      return;
+    }
+
+    const refBounds = mainWindow.getBounds();
+    const pt = screen.getCursorScreenPoint();
+    const inside =
+      pt.x >= refBounds.x &&
+      pt.x <= refBounds.x + refBounds.width &&
+      pt.y >= refBounds.y &&
+      pt.y <= refBounds.y + refBounds.height;
+
+    if (!inside && !miniAutoHidden && !miniInteracting && Date.now() - miniLastMoveAt > 260) {
+      miniAutoHidden = true;
+      miniLayeredActive = true;
+      mainWindow.setIgnoreMouseEvents(true);
+      try {
+        mainWindow.setOpacity(0);
+      } catch {
+        // Ignore
+      }
+      try {
+        mainWindow.webContents.send('window:miniAutoHiddenChanged', true);
+      } catch {
+        // Ignore
+      }
+    } else if (inside && miniAutoHidden) {
+      miniAutoHidden = false;
+      try {
+        mainWindow.setOpacity(1);
+      } catch {
+        // Ignore
+      }
+      mainWindow.setIgnoreMouseEvents(false);
+      try {
+        mainWindow.webContents.send('window:miniAutoHiddenChanged', false);
+      } catch {
+        // Ignore
+      }
+    }
+  }, 80);
+
+  return true;
+}
+
+function getSafeMiniBounds(originBounds?: Electron.Rectangle | null): Electron.Rectangle {
+  const refBounds =
+    originBounds ||
+    (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : getSafeNormalBounds());
+  const wa = screen.getDisplayMatching(refBounds).workArea;
+  const width = lastMiniBounds
+    ? Math.max(260, Math.min(Math.round(lastMiniBounds.width), wa.width - 32))
+    : Math.min(448, Math.max(320, Math.round(wa.width * 0.24)));
+  const height = lastMiniBounds
+    ? Math.max(150, Math.min(Math.round(lastMiniBounds.height), wa.height - 32))
+    : Math.round((width * 9) / 16);
+
+  // Spawn Mini-Window right where the big window currently sits (centered on originBounds)
+  const rawX = Math.round(refBounds.x + (refBounds.width - width) / 2);
+  const rawY = Math.round(refBounds.y + (refBounds.height - height) / 2);
+  const x = Math.max(wa.x + 8, Math.min(wa.x + wa.width - width - 8, rawX));
+  const y = Math.max(wa.y + 8, Math.min(wa.y + wa.height - height - 8, rawY));
+  return { x, y, width, height };
+}
+
+async function setMiniWindowMode(enabled: boolean): Promise<{ enabled: boolean; alwaysOnTop: boolean }> {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    isMiniMode = false;
+    return { enabled: false, alwaysOnTop: false };
+  }
+  if (enabled === isMiniMode) {
+    return { enabled: isMiniMode, alwaysOnTop: mainWindow.isAlwaysOnTop() };
+  }
+
+  if (enabled) {
+    if (mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false);
+    }
+    const currentBigBounds = mainWindow.getBounds();
+    const wasMax = isNativeMaximized(mainWindow) || isWorkAreaFilled(mainWindow);
+    if (!wasMax) {
+      captureNormalBoundsIfValid();
+    }
+    preMiniState = {
+      bounds: getSafeNormalBounds(lastNormalBounds),
+      wasMaximized: wasMax,
+      wasAlwaysOnTop: mainWindow.isAlwaysOnTop(),
+    };
+    isMiniMode = true;
+    if (isNativeMaximized(mainWindow)) {
+      nativeRestoreWindow(mainWindow);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      isMiniMode = false;
+      return { enabled: false, alwaysOnTop: false };
+    }
+    mainWindow.setMaximizable(false);
+    mainWindow.setMinimumSize(260, 150);
+    mainWindow.setBounds(getSafeMiniBounds(currentBigBounds));
+    mainWindow.setAlwaysOnTop(true, 'floating');
+    return { enabled: true, alwaysOnTop: true };
+  }
+
+  // Exit Mini-Window -> restore normal player bounds, taskbar icon & previous Always-on-Top state
+  stopMiniAutoHideLoop(true);
+  isMiniMode = false;
+  mainWindow.setSkipTaskbar(false);
+  if (miniLayeredActive) {
+    mainWindow.setIgnoreMouseEvents(false);
+    try {
+      mainWindow.setOpacity(1);
+    } catch {
+      // Ignore
+    }
+    clearLayeredWindowStyle(mainWindow);
+    miniLayeredActive = false;
+  }
+  mainWindow.setMaximizable(true);
+  mainWindow.setMinimumSize(840, 520);
+  const restoreTop = Boolean(preMiniState?.wasAlwaysOnTop);
+  const restoreBounds = getSafeNormalBounds(preMiniState?.bounds || lastNormalBounds);
+  const shouldMaximize = Boolean(preMiniState?.wasMaximized);
+  preMiniState = null;
+
+  mainWindow.setAlwaysOnTop(restoreTop, 'floating');
+  mainWindow.setBounds(restoreBounds);
+  if (shouldMaximize) {
+    nativeMaximizeWindow(mainWindow);
+  }
+  refreshNativeBackdropAfterStateChange(mainWindow, { immediate: shouldMaximize });
+  return { enabled: false, alwaysOnTop: restoreTop };
 }
 
 function schedulePersistBounds(): void {
@@ -464,7 +707,7 @@ function createWindow(showOnReady = true): void {
   isWindowRevealed = false;
 
   const savedBounds = settings.windowBounds;
-  const initWidth = Math.max(720, Math.round(savedBounds?.width || 1180));
+  const initWidth = Math.max(840, Math.round(savedBounds?.width || 1180));
   const initHeight = Math.max(520, Math.round(savedBounds?.height || 760));
   let initX: number | undefined;
   let initY: number | undefined;
@@ -490,7 +733,7 @@ function createWindow(showOnReady = true): void {
     height: initHeight,
     x: initX,
     y: initY,
-    minWidth: 720,
+    minWidth: 840,
     minHeight: 520,
     frame: false,
     transparent: false,
@@ -511,6 +754,7 @@ function createWindow(showOnReady = true): void {
       nodeIntegration: false,
       sandbox: false,
       webSecurity: true,
+      backgroundThrottling: false,
     },
   });
 
@@ -551,41 +795,58 @@ function createWindow(showOnReady = true): void {
   mainWindow.on('closed', () => {
     if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
     saveBoundsTimer = null;
+    if (miniAutoHideTimer) clearInterval(miniAutoHideTimer);
+    miniAutoHideTimer = null;
+    miniAutoHideEnabled = false;
+    miniAutoHidden = false;
+    miniLayeredActive = false;
+    miniInteracting = false;
+    needsBackdropSettleAfterMove = false;
+    isMiniMode = false;
+    preMiniState = null;
     mainWindow = null;
     isWindowRevealed = false;
   });
 
   mainWindow.on('maximize', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    refreshNativeBackdropAfterStateChange(mainWindow);
+    needsBackdropSettleAfterMove = false;
+    refreshNativeBackdropAfterStateChange(mainWindow, { immediate: true });
     schedulePersistBounds();
     mainWindow.webContents.send('window:maximizeChanged', true);
   });
   mainWindow.on('unmaximize', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    refreshNativeBackdropAfterStateChange(mainWindow);
+    needsBackdropSettleAfterMove = true;
+    refreshNativeBackdropAfterStateChange(mainWindow, { immediate: false });
     schedulePersistBounds();
     mainWindow.webContents.send('window:maximizeChanged', false);
   });
   mainWindow.on('restore', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    refreshNativeBackdropAfterStateChange(mainWindow);
+    needsBackdropSettleAfterMove = false;
+    refreshNativeBackdropAfterStateChange(mainWindow, { immediate: false });
     mainWindow.webContents.send('window:maximizeChanged', isNativeMaximized(mainWindow));
   });
   mainWindow.on('leave-full-screen', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    refreshNativeBackdropAfterStateChange(mainWindow);
+    refreshNativeBackdropAfterStateChange(mainWindow, { immediate: false });
   });
   mainWindow.on('moved', () => {
     if (mainWindow && isWindowRevealed && !isNativeMaximized(mainWindow)) {
+      if (needsBackdropSettleAfterMove) {
+        needsBackdropSettleAfterMove = false;
+        refreshNativeBackdropAfterStateChange(mainWindow, { immediate: false });
+      }
       captureNormalBoundsIfValid();
       schedulePersistBounds();
     }
   });
-  // On resize completion, persist bounds and flush DWM Acrylic dirty-rect cleanly (zero per-pixel resize hooks)
+  // On resize completion, persist bounds and settle DWM Acrylic cleanly after native animations finish
   mainWindow.on('resized', () => {
     if (!mainWindow || mainWindow.isDestroyed() || !isWindowRevealed) return;
-    refreshNativeBackdropAfterStateChange(mainWindow);
+    needsBackdropSettleAfterMove = false;
+    refreshNativeBackdropAfterStateChange(mainWindow, { immediate: false });
     if (!isNativeMaximized(mainWindow)) {
       captureNormalBoundsIfValid();
       schedulePersistBounds();
@@ -676,6 +937,13 @@ function registerIpcHandlers(): void {
       return extractMediaDetails(payload);
     }
   );
+
+  ipcMain.handle('media:getEnergyProfile', (_evt, filePath: string) => {
+    if (typeof filePath !== 'string' || !filePath) return null;
+    const resolved = path.resolve(filePath);
+    if (!isPathAllowed(resolved)) return null;
+    return extractMediaEnergyProfile(resolved);
+  });
 
   ipcMain.handle(
     'media:saveAs',
@@ -946,6 +1214,24 @@ function registerIpcHandlers(): void {
       ? isNativeMaximized(mainWindow) || isWorkAreaFilled(mainWindow)
       : false
   );
+  ipcMain.handle('window:setAlwaysOnTop', (_evt, flag: boolean) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    const next = Boolean(flag);
+    mainWindow.setAlwaysOnTop(next, 'floating');
+    return mainWindow.isAlwaysOnTop();
+  });
+  ipcMain.handle('window:getAlwaysOnTop', () =>
+    mainWindow && !mainWindow.isDestroyed() ? mainWindow.isAlwaysOnTop() : false
+  );
+  ipcMain.handle('window:setMiniMode', (_evt, enabled: boolean) =>
+    setMiniWindowMode(Boolean(enabled))
+  );
+  ipcMain.handle('window:setMiniAutoHide', (_evt, enabled: boolean) =>
+    setMiniAutoHideMode(Boolean(enabled))
+  );
+  ipcMain.handle('window:setMiniInteracting', (_evt, busy: boolean) => {
+    miniInteracting = Boolean(busy);
+  });
   ipcMain.handle('window:close', () => {
     if (loadSettings().closeToTray) {
       hideToTray();

@@ -1,7 +1,7 @@
 {
   "name": "wallpaper-plus-plus",
   "productName": "Wallpaper++",
-  "version": "1.2.6",
+  "version": "1.2.7",
   "description": "Minimal glassmorphic desktop video & image viewer.",
   "main": "dist-electron/main.js",
   "author": "Ascent0117",
@@ -15,7 +15,7 @@
     "dev:renderer": "vite",
     "build:renderer": "vite build",
     "build:electron": "tsc -p tsconfig.electron.json",
-    "build:helper": "cargo build --release --manifest-path native-helper/Cargo.toml && node -e \"require('fs').copyFileSync('native-helper/target/release/wpp-desktop-helper.exe','build/wpp-desktop-helper.exe')\"",
+    "build:helper": "cargo build --release --manifest-path native-helper/Cargo.toml && node -e \"const fs=require('fs');fs.copyFileSync('native-helper/target/release/wpp-desktop-helper.exe','build/wpp-desktop-helper.exe');fs.copyFileSync('native-helper/target/release/wpp_edge_dwell.dll','build/wpp-edge-dwell.dll')\"",
     "build": "npm run build:renderer && npm run build:electron",
     "start": "npm run build && electron .",
     "pack:portable": "npm run build && electron-builder --win portable",
