@@ -124,6 +124,7 @@ export interface AppSettings {
   materialLevel: MaterialLevel;
   uiMaterialMode: UiMaterialMode;
   uiMaterialLevel: MaterialLevel;
+  windowTransitions: boolean;
   customFolders: string[];
   loopMode: LoopMode;
   playbackRate: number;

@@ -389,6 +389,13 @@
     });
   });
 
+  document.getElementById('toggle-win-transitions')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const next = !btn.classList.contains('is-on');
+    btn.classList.toggle('is-on', next);
+    btn.setAttribute('aria-checked', String(next));
+  });
+
   document.querySelectorAll('[data-win-mat]').forEach((btn) => {
     btn.addEventListener('click', () => {
       winMaterialMode = btn.dataset.winMat || 'acrylic';
@@ -1864,6 +1871,7 @@
     'app.playbackRate': 'Speed',
     'app.windowMaterial': 'Window Material',
     'app.uiMaterial': 'In-App Material',
+    'app.windowTransitions': 'Window Animations',
     'app.matOff': 'Off',
     'app.matMica': 'Mica',
     'app.matAcrylic': 'Acrylic',

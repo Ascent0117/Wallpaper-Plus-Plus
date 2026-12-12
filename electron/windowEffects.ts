@@ -43,6 +43,7 @@ const SWP_NOZORDER = 0x0004;
 const SWP_NOACTIVATE = 0x0010;
 const SWP_FRAMECHANGED = 0x0020;
 
+const DWMWA_TRANSITIONS_FORCEDISABLED = 3;
 const DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 const DWMWA_WINDOW_CORNER_PREFERENCE = 33;
 const DWMWA_SYSTEMBACKDROP_TYPE = 38;
@@ -318,6 +319,17 @@ export function installEdgeResizeDwell(win: BrowserWindow, dwellMs = 240): void 
   }
 }
 
+export function applyWindowTransitions(win: BrowserWindow, enabled: boolean): void {
+  if (process.platform !== 'win32' || win.isDestroyed()) return;
+  const apis = loadWin32Apis();
+  if (!apis) return;
+  try {
+    setDwmUInt32(apis, getHwnd(win), DWMWA_TRANSITIONS_FORCEDISABLED, enabled ? 0 : 1);
+  } catch {
+    // Non-fatal
+  }
+}
+
 export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
   const apis = loadWin32Apis();
   if (!apis || win.isDestroyed()) return;
@@ -366,14 +378,23 @@ export function applyWindowMaterial(
     if (supportsNativeBackgroundMaterial()) {
       setEdgeDwellKeepGlass(target !== 'none');
       const materialChanged = !prev || prev.material !== target;
-      if (materialChanged) {
+      if (target === 'none') {
+        if (materialChanged) {
+          win.setBackgroundMaterial('none');
+        }
+        // Use true opaque theme-matched native background when Window Material is Off
+        // so Windows 11 DWM treats the window as opaque during Win+Arrow Snap animations.
+        win.setBackgroundColor(getOpaqueFallbackBg(isDark));
+      } else if (materialChanged) {
+        // Restore alpha-transparent native backing before enabling Win11 Mica / Acrylic
+        win.setBackgroundColor('#00000000');
         // When switching directly between Mica <-> Acrylic, transition cleanly through 'none'
         // so Windows 11 DWM cleanly tears down the previous backdrop brush.
-        if (prev && prev.material !== 'none' && target !== 'none') {
+        if (prev && prev.material !== 'none') {
           win.setBackgroundMaterial('none');
         }
         win.setBackgroundMaterial(target);
-        if (apis && target !== 'none') {
+        if (apis) {
           apis.dwmExtendFrameFull(getHwnd(win));
         }
       } else if (target === 'acrylic' && apis) {

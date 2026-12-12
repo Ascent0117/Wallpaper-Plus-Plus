@@ -46,6 +46,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   materialLevel: 'medium',
   uiMaterialMode: 'blur',
   uiMaterialLevel: 'medium',
+  windowTransitions: true,
   customFolders: [],
   loopMode: 'single',
   playbackRate: 1,
@@ -1252,6 +1253,9 @@ export const App: React.FC = () => {
               onMaterialLevelChange={handleMaterialLevelChange}
               onUiMaterialModeChange={handleUiMaterialModeChange}
               onUiMaterialLevelChange={handleUiMaterialLevelChange}
+              onWindowTransitionsChange={(windowTransitions) =>
+                updateSettings({ windowTransitions })
+              }
               onStartupModeChange={handleStartupModeChange}
               onSilentStartChange={handleSilentStartChange}
               onCloseToTrayChange={(closeToTray) => updateSettings({ closeToTray })}

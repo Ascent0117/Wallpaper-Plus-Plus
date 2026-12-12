@@ -31,6 +31,7 @@ import {
 } from './settingsStore';
 import {
   applyWindowMaterial,
+  applyWindowTransitions,
   clearLayeredWindowStyle,
   getOpaqueFallbackBg,
   initWindowChrome,
@@ -279,6 +280,7 @@ function revealMainWindow(): void {
   if (!isWindowRevealed) {
     isWindowRevealed = true;
     initWindowChrome(mainWindow, isDark);
+    applyWindowTransitions(mainWindow, settings.windowTransitions !== false);
     applyWindowMaterial(mainWindow, settings.materialMode, settings.materialLevel, isDark);
   }
   if (!mainWindow.isVisible()) {
@@ -727,6 +729,7 @@ function createWindow(showOnReady = true): void {
 
   const isDarkInit = resolveIsDark(settings.appearanceMode);
   const supportsBackdrop = supportsNativeBackgroundMaterial();
+  const initBgMaterial = resolveBackgroundMaterial(settings.materialMode);
 
   mainWindow = new BrowserWindow({
     width: initWidth,
@@ -740,9 +743,12 @@ function createWindow(showOnReady = true): void {
     thickFrame: true,
     roundedCorners: isWindows11OrLater(),
     autoHideMenuBar: true,
-    backgroundColor: supportsBackdrop ? '#00000000' : getOpaqueFallbackBg(isDarkInit),
-    ...(supportsBackdrop
-      ? { backgroundMaterial: resolveBackgroundMaterial(settings.materialMode) }
+    backgroundColor:
+      supportsBackdrop && initBgMaterial !== 'none'
+        ? '#00000000'
+        : getOpaqueFallbackBg(isDarkInit),
+    ...(supportsBackdrop && initBgMaterial !== 'none'
+      ? { backgroundMaterial: initBgMaterial }
       : {}),
     show: false,
     skipTaskbar: !showOnReady,
@@ -922,6 +928,13 @@ function registerIpcHandlers(): void {
     }
     if (safePartial.closeToTray) {
       ensureTray();
+    }
+    if (
+      typeof safePartial.windowTransitions === 'boolean' &&
+      mainWindow &&
+      !mainWindow.isDestroyed()
+    ) {
+      applyWindowTransitions(mainWindow, updated.windowTransitions !== false);
     }
     return getPublicSettings();
   });

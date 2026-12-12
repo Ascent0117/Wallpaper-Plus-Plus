@@ -26,6 +26,7 @@ import {
   Sliders,
   Sparkles,
   Sun,
+  Wind,
   X,
 } from 'lucide-react';
 import { CapsuleTabs } from '../components/CapsuleTabs';
@@ -73,6 +74,7 @@ interface ThemePageProps {
   onMaterialLevelChange: (level: MaterialLevel) => void;
   onUiMaterialModeChange: (mode: UiMaterialMode) => void;
   onUiMaterialLevelChange: (level: MaterialLevel) => void;
+  onWindowTransitionsChange: (enabled: boolean) => void;
   onStartupModeChange: (mode: StartupMode) => void;
   onSilentStartChange: (enabled: boolean) => void;
   onCloseToTrayChange: (enabled: boolean) => void;
@@ -117,6 +119,7 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   onMaterialLevelChange,
   onUiMaterialModeChange,
   onUiMaterialLevelChange,
+  onWindowTransitionsChange,
   onStartupModeChange,
   onSilentStartChange,
   onCloseToTrayChange,
@@ -758,6 +761,20 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                   icon: <Moon size={13} strokeWidth={2} />,
                 },
               ]}
+            />
+          </div>
+
+          <div className="setting-row setting-row--spaced">
+            <span className="setting-row-label">
+              <span className="inline-label-icon">
+                <Wind size={16} strokeWidth={2} />
+              </span>
+              <span>{messages.windowTransitions}</span>
+            </span>
+            <JellyToggle
+              checked={settings.windowTransitions !== false}
+              onChange={onWindowTransitionsChange}
+              ariaLabel={messages.windowTransitions}
             />
           </div>
         </div>

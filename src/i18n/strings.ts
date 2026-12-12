@@ -16,6 +16,7 @@ export interface Messages {
   material: string;
   windowMaterial: string;
   uiMaterial: string;
+  windowTransitions: string;
   matOff: string;
   matClear: string;
   matBlur: string;
@@ -216,6 +217,7 @@ const ZH: Messages = {
   material: '材质',
   windowMaterial: '窗口材质',
   uiMaterial: '应用内材质',
+  windowTransitions: '窗口动画',
   matOff: '关闭',
   matClear: '云母',
   matBlur: '亚克力',
@@ -451,6 +453,7 @@ const EN: Messages = {
   material: 'Material',
   windowMaterial: 'Window Material',
   uiMaterial: 'In-App Material',
+  windowTransitions: 'Window Animations',
   matOff: 'Off',
   matClear: 'Mica',
   matBlur: 'Acrylic',
