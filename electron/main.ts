@@ -11,6 +11,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   protocol,
   screen,
   shell,
@@ -19,6 +20,8 @@ import {
 import { findWallpaperEngineExe, scanAllMedia } from './steamScanner';
 import { extractMediaDetails, findProjectJsonPath } from './mediaMetadata';
 import { extractMediaEnergyProfile } from './mediaEnergy';
+import { getMainStrings, resolveEffectiveLocale } from './i18n';
+import { LocalSubtitleEngine } from './subtitleEngine';
 import {
   clearLockSecret,
   getLockStatus,
@@ -52,11 +55,15 @@ import { getShortcutArrowHidden, setShortcutArrowHidden } from './shortcutArrow'
 import { DesktopBridge } from './desktopBridge';
 import { AppUpdater } from './updater';
 import {
+  AppLocale,
   AppSettings,
   AutoStartState,
   LockMode,
   MaterialLevel,
   MaterialMode,
+  SubtitleCue,
+  SubtitleModelTier,
+  SubtitleSourceLang,
 } from './types';
 
 protocol.registerSchemesAsPrivileged([
@@ -117,6 +124,7 @@ let wakeWatcher: fs.FSWatcher | null = null;
 const isSilentLaunch = process.argv.includes('--silent');
 const allowedRoots = new Set<string>();
 const desktopBridge = new DesktopBridge();
+const subtitleEngine = new LocalSubtitleEngine();
 let appUpdater: AppUpdater | null = null;
 let activeHotkeyAccelerator = '';
 let isRecordingHotkey = false;
@@ -312,6 +320,46 @@ function hideToTray(): void {
   }
 }
 
+function rebuildTrayMenu(): void {
+  if (!tray) return;
+  const locale = resolveEffectiveLocale(loadSettings().language, app.getLocale());
+  const t = getMainStrings(locale);
+  const contextMenu = Menu.buildFromTemplate([
+    {
+      label: t.showWindow,
+      click: () => revealMainWindow(),
+    },
+    { type: 'separator' },
+    {
+      label: t.toggleHide,
+      click: () => desktopBridge.toggleLinked(),
+    },
+    {
+      label: t.desktopIcons,
+      click: () => {
+        const cur = desktopBridge.getState();
+        desktopBridge.setDesktopHidden(!cur.desktopHidden);
+      },
+    },
+    {
+      label: t.taskbar,
+      click: () => {
+        const cur = desktopBridge.getState();
+        desktopBridge.setTaskbarHidden(!cur.taskbarHidden);
+      },
+    },
+    { type: 'separator' },
+    {
+      label: t.quit,
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+  tray.setContextMenu(contextMenu);
+}
+
 function ensureTray(): void {
   if (tray) return;
   const iconPath = getIconPath();
@@ -321,43 +369,7 @@ function ensureTray(): void {
 
   tray = new Tray(icon);
   tray.setToolTip('Wallpaper++');
-
-  const isZh = app.getLocale().toLowerCase().startsWith('zh');
-  const contextMenu = Menu.buildFromTemplate([
-    {
-      label: isZh ? '显示窗口' : 'Show Window',
-      click: () => revealMainWindow(),
-    },
-    { type: 'separator' },
-    {
-      label: isZh ? '切换隐藏桌面' : 'Toggle Hide',
-      click: () => desktopBridge.toggleLinked(),
-    },
-    {
-      label: isZh ? '桌面图标' : 'Desktop Icons',
-      click: () => {
-        const cur = desktopBridge.getState();
-        desktopBridge.setDesktopHidden(!cur.desktopHidden);
-      },
-    },
-    {
-      label: isZh ? '任务栏' : 'Taskbar',
-      click: () => {
-        const cur = desktopBridge.getState();
-        desktopBridge.setTaskbarHidden(!cur.taskbarHidden);
-      },
-    },
-    { type: 'separator' },
-    {
-      label: isZh ? '退出' : 'Quit',
-      click: () => {
-        isQuitting = true;
-        app.quit();
-      },
-    },
-  ]);
-
-  tray.setContextMenu(contextMenu);
+  rebuildTrayMenu();
   tray.on('click', () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
       revealMainWindow();
@@ -881,6 +893,7 @@ function registerIpcHandlers(): void {
     const settings = loadSettings();
     const result = scanAllMedia(settings.customFolders);
     updateAllowedRoots(result.workshopPaths, result.customFolders);
+    subtitleEngine.pruneDeletedSubtitleCaches();
     return result;
   });
 
@@ -936,8 +949,183 @@ function registerIpcHandlers(): void {
     ) {
       applyWindowTransitions(mainWindow, updated.windowTransitions !== false);
     }
+    if (typeof safePartial.language === 'string') {
+      rebuildTrayMenu();
+    }
+    if (
+      safePartial.subtitleModelTier === 'auto' ||
+      safePartial.subtitleModelTier === 'quality' ||
+      safePartial.subtitleModelTier === 'fast'
+    ) {
+      subtitleEngine.setPreferredModelTier(safePartial.subtitleModelTier);
+    }
     return getPublicSettings();
   });
+
+  // Offline Whisper + Qwen2.5 Subtitle & Translation IPC
+  ipcMain.handle('subtitle:getStatus', () => subtitleEngine.getStatus());
+  ipcMain.handle('subtitle:getModelInfo', () => subtitleEngine.getModelInfo());
+  ipcMain.handle('subtitle:setModelTier', (_evt, tier: SubtitleModelTier) => {
+    const safeTier: SubtitleModelTier =
+      tier === 'quality' || tier === 'fast' ? tier : 'auto';
+    saveSettings({ subtitleModelTier: safeTier });
+    return subtitleEngine.setPreferredModelTier(safeTier);
+  });
+  ipcMain.handle('subtitle:downloadQualityModels', () => subtitleEngine.downloadQualityModels());
+  ipcMain.handle('subtitle:cancelQualityModelsDownload', () => {
+    subtitleEngine.cancelQualityDownload();
+  });
+  ipcMain.handle('subtitle:deleteQualityModels', () => subtitleEngine.deleteQualityModels());
+  ipcMain.handle('system:getIdleTime', () => {
+    try {
+      return powerMonitor.getSystemIdleTime();
+    } catch {
+      return 0;
+    }
+  });
+  ipcMain.handle('subtitle:getCacheStats', () => subtitleEngine.getCacheStats());
+  ipcMain.handle('subtitle:clearCache', () => subtitleEngine.clearAllCaches());
+  ipcMain.handle(
+    'subtitle:deleteCache',
+    (
+      _evt,
+      payload: {
+        filePath: string;
+        sourceLang: SubtitleSourceLang;
+        targetLang: AppLocale;
+      }
+    ) =>
+      subtitleEngine.deleteCachedSubtitles(
+        payload.filePath,
+        payload.sourceLang,
+        payload.targetLang
+      )
+  );
+  ipcMain.handle('subtitle:start', (_evt, needTranslate: boolean) =>
+    subtitleEngine.ensureStarted(Boolean(needTranslate))
+  );
+  ipcMain.handle('subtitle:stop', () => {
+    // Keep GPU engines warm for 10 min between videos so 8s Vulkan shader JIT never repeats!
+    subtitleEngine.scheduleIdleShutdown(10 * 60 * 1000);
+  });
+  ipcMain.handle(
+    'subtitle:loadCache',
+    (
+      _evt,
+      payload: {
+        filePath: string;
+        sourceLang: SubtitleSourceLang;
+        targetLang: AppLocale;
+      }
+    ) => {
+      if (!payload?.filePath) return null;
+      const resolved = path.resolve(payload.filePath);
+      if (!isPathAllowed(resolved)) return null;
+      return subtitleEngine.loadCachedSubtitles(resolved, payload.sourceLang, payload.targetLang);
+    }
+  );
+  ipcMain.handle(
+    'subtitle:saveCache',
+    (
+      _evt,
+      payload: {
+        filePath: string;
+        sourceLang: SubtitleSourceLang;
+        targetLang: AppLocale;
+        cues: SubtitleCue[];
+        complete: boolean;
+        translatedComplete?: boolean;
+      }
+    ) => {
+      if (!payload?.filePath) return false;
+      const resolved = path.resolve(payload.filePath);
+      if (!isPathAllowed(resolved)) return false;
+      return subtitleEngine.saveCachedSubtitles(
+        resolved,
+        payload.sourceLang,
+        payload.targetLang,
+        Array.isArray(payload.cues) ? payload.cues : [],
+        Boolean(payload.complete),
+        Boolean(payload.translatedComplete)
+      );
+    }
+  );
+  ipcMain.handle('subtitle:prepareAudio', (_evt, filePath: string) => {
+    if (typeof filePath !== 'string' || !filePath) return { ok: false, windows: [] };
+    const resolved = path.resolve(filePath);
+    if (!isPathAllowed(resolved)) return { ok: false, windows: [] };
+    return subtitleEngine.prepareAudioSession(resolved);
+  });
+  ipcMain.handle('subtitle:releaseAudio', (_evt, sessionId: string) => {
+    if (typeof sessionId === 'string' && sessionId) {
+      subtitleEngine.releaseAudioSession(sessionId);
+    }
+  });
+  ipcMain.handle(
+    'subtitle:transcribeChunk',
+    (
+      _evt,
+      payload: {
+        filePath?: string;
+        wavBytes?: Uint8Array;
+        sessionId?: string;
+        windowIndex?: number;
+        startSec: number;
+        endSec: number;
+        sourceLang: SubtitleSourceLang;
+        targetLang: AppLocale;
+        needTranslate: boolean;
+      }
+    ) => {
+      return subtitleEngine.transcribeChunk({
+        filePath: payload.filePath,
+        wavBytes: payload.wavBytes,
+        sessionId: payload.sessionId,
+        windowIndex: payload.windowIndex,
+        startSec: Number(payload.startSec) || 0,
+        endSec: Number(payload.endSec) || 0,
+        sourceLang: payload.sourceLang || 'auto',
+        targetLang: payload.targetLang || 'zh-CN',
+        needTranslate: Boolean(payload.needTranslate),
+      });
+    }
+  );
+  ipcMain.handle(
+    'subtitle:translateText',
+    (
+      _evt,
+      payload: {
+        text: string;
+        targetLang: AppLocale;
+        detectedSourceLang?: string;
+      }
+    ) => {
+      return subtitleEngine.translateText(
+        String(payload?.text || ''),
+        payload.targetLang || 'zh-CN',
+        payload?.detectedSourceLang
+      );
+    }
+  );
+  ipcMain.handle(
+    'subtitle:translateCues',
+    (
+      _evt,
+      payload: {
+        filePath?: string;
+        cues: SubtitleCue[];
+        targetLang: AppLocale;
+        detectedSourceLang?: string;
+      }
+    ) => {
+      return subtitleEngine.translateCues(
+        Array.isArray(payload?.cues) ? payload.cues : [],
+        payload?.targetLang || 'zh-CN',
+        payload?.detectedSourceLang,
+        payload?.filePath
+      );
+    }
+  );
 
   ipcMain.handle('media:recordView', (_evt, itemId: string) => {
     if (typeof itemId !== 'string' || !itemId) return loadSettings().recentViews;
@@ -1336,12 +1524,36 @@ if (!gotLock) {
     desktopBridge.onVisibilityChanged((vis) => {
       mainWindow?.webContents.send('desktop:visibilityChanged', vis);
     });
+    subtitleEngine.setPreferredModelTier(initial.subtitleModelTier || 'auto');
+    subtitleEngine.startOrphanMonitor();
+    subtitleEngine.onStatus((st) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('subtitle:statusChanged', st);
+      }
+    });
+    subtitleEngine.onProgress((pr) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('subtitle:progress', pr);
+      }
+    });
+    subtitleEngine.onModelDownload((ev) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('subtitle:modelDownload', ev);
+      }
+    });
 
     if (isSilentLaunch) {
       // Zero-renderer silent boot: only Tray + Desktop Helper + Global Hotkey run (~25MB RAM)
       ensureTray();
     } else {
       createWindow(true);
+      // Warm up Whisper + Qwen2.5 Vulkan GPU shaders in the background shortly after launch
+      // so opening the very first video translates in ~0.3s instead of waiting ~16s for cold compile
+      setTimeout(() => {
+        if (!isQuitting) {
+          subtitleEngine.prewarm();
+        }
+      }, 2500);
     }
 
     nativeTheme.on('updated', () => {
@@ -1360,6 +1572,7 @@ if (!gotLock) {
     appUpdater?.applyPendingOnQuit();
     appUpdater?.stop();
     globalShortcut.unregisterAll();
+    subtitleEngine.shutdownNow();
     desktopBridge.shutdown();
     if (tray) {
       tray.destroy();

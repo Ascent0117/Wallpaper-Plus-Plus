@@ -28,7 +28,59 @@ export interface ScanResult {
 }
 
 export type AppearanceMode = 'system' | 'light' | 'dark';
+export type AppLocale = 'zh-CN' | 'zh-TW' | 'en' | 'ja' | 'ko' | 'ru' | 'es';
+export type LanguageSetting = 'system' | AppLocale;
+export type SubtitleMode = 'off' | 'original' | 'bilingual' | 'translated';
+export type SubtitleSourceLang = 'auto' | 'zh' | 'en' | 'ja' | 'ko' | 'ru' | 'es';
+export type SubtitleModelTier = 'auto' | 'quality' | 'fast';
 export type PresetId = 'azure' | 'graphite' | 'sage' | 'apricot' | 'iris' | 'rose';
+
+export interface SubtitleModelInfo {
+  preferredTier: SubtitleModelTier;
+  activeTier: 'quality' | 'fast';
+  recommendedTier: 'quality' | 'fast';
+  qualityInstalled: boolean;
+  fastInstalled: boolean;
+  vramMb: number;
+  ramMb: number;
+  gpuName: string;
+  qualityTotalBytes: number;
+}
+
+export interface SubtitleModelDownloadEvent {
+  state: 'idle' | 'downloading' | 'done' | 'error' | 'canceled';
+  fileIndex: number;
+  fileTotal: number;
+  fileName: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  pct: number;
+  error?: string;
+}
+
+export interface SubtitleCue {
+  id: string;
+  startSec: number;
+  endSec: number;
+  text: string;
+  translated?: string;
+}
+
+export interface SubtitleStatusEvent {
+  state: 'idle' | 'starting' | 'ready' | 'error';
+  asrAvailable: boolean;
+  translatorAvailable: boolean;
+  message?: string;
+}
+
+export interface SubtitleProgressEvent {
+  filePath?: string;
+  stage: 'asr' | 'translating' | 'done';
+  asrDone: number;
+  asrTotal: number;
+  translateDone: number;
+  translateTotal: number;
+}
 export type MaterialMode = 'off' | 'transparent' | 'blur';
 export type UiMaterialMode = 'off' | 'glass' | 'blur';
 export type MaterialLevel = 'low' | 'medium' | 'high';
@@ -119,6 +171,12 @@ export interface WindowBoundsState {
 
 export interface AppSettings {
   appearanceMode: AppearanceMode;
+  language: LanguageSetting;
+  translationLanguage: LanguageSetting;
+  subtitleMode: SubtitleMode;
+  subtitleSourceLang: SubtitleSourceLang;
+  subtitleModelTier: SubtitleModelTier;
+  backgroundSubtitleGen: boolean;
   presetId: PresetId;
   materialMode: MaterialMode;
   materialLevel: MaterialLevel;

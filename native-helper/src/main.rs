@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod audio_extract;
 mod desktop;
 mod hooks;
 
@@ -67,6 +68,12 @@ fn emit(
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 4 && args[1] == "--extract-audio" {
+        let code = audio_extract::run_extract_audio(&args[2], &args[3]);
+        std::process::exit(code);
+    }
+
     let out_lock = Arc::new(Mutex::new(()));
     let link_cfg = Arc::new(Mutex::new(LinkConfig {
         link_desktop: true,

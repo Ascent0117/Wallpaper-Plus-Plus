@@ -11,9 +11,10 @@ import { HiddenItemsModal } from './components/HiddenItemsModal';
 import { FeedbackDraft, FeedbackModal } from './components/FeedbackModal';
 import { HomePage } from './pages/HomePage';
 import { PlayerPage } from './pages/PlayerPage';
-import { ThemePage } from './pages/ThemePage';
-import { getMessages, resolveLocale, Locale } from './i18n/strings';
+import { BackgroundSubtitleStatus, ThemePage } from './pages/ThemePage';
+import { getMessages, resolveEffectiveLocale, Locale } from './i18n/strings';
 import { applyThemeCssVars, runRadialThemeTransition } from './theme/applyTheme';
+import { generateSubtitlesOneShot } from './utils/subtitleGenerator';
 import {
   AppearanceMode,
   AppSettings,
@@ -21,6 +22,7 @@ import {
   ContentFilter,
   DesktopControlConfig,
   DesktopVisibilityState,
+  LanguageSetting,
   LockMode,
   LockStatus,
   LockTrigger,
@@ -35,6 +37,11 @@ import {
   SortBy,
   SortOrder,
   StartupMode,
+  SubtitleMode,
+  SubtitleModelDownloadEvent,
+  SubtitleModelInfo,
+  SubtitleModelTier,
+  SubtitleSourceLang,
   UiMaterialMode,
   UpdateState,
 } from './types';
@@ -47,6 +54,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   uiMaterialMode: 'blur',
   uiMaterialLevel: 'medium',
   windowTransitions: true,
+  language: 'system',
+  translationLanguage: 'system',
+  subtitleMode: 'off',
+  subtitleSourceLang: 'auto',
+  subtitleModelTier: 'auto',
+  backgroundSubtitleGen: false,
   customFolders: [],
   loopMode: 'single',
   playbackRate: 1,
@@ -103,7 +116,7 @@ export const App: React.FC = () => {
   });
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
-    currentVersion: '1.2.7',
+    currentVersion: '1.3.0',
     latestVersion: null,
     releaseNotes: null,
     progress: 0,
@@ -118,7 +131,7 @@ export const App: React.FC = () => {
   const singleEscTimerRef = useRef<number | null>(null);
   const wasFullscreenRef = useRef<boolean>(false);
 
-  const [locale, setLocale] = useState<Locale>(() => resolveLocale());
+  const [systemLocaleRaw, setSystemLocaleRaw] = useState<string>(() => navigator.language || 'en');
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     window.matchMedia('(prefers-color-scheme: dark)').matches
   );
@@ -150,6 +163,21 @@ export const App: React.FC = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [miniMode, setMiniMode] = useState(false);
+  const [subtitleCacheStats, setSubtitleCacheStats] = useState<{
+    count: number;
+    totalBytes: number;
+  }>({ count: 0, totalBytes: 0 });
+  const [subtitleModelInfo, setSubtitleModelInfo] = useState<SubtitleModelInfo | null>(null);
+  const [subtitleModelDownload, setSubtitleModelDownload] =
+    useState<SubtitleModelDownloadEvent | null>(null);
+  const [bgSubtitleStatus, setBgSubtitleStatus] = useState<BackgroundSubtitleStatus>({
+    state: 'off',
+    done: 0,
+    total: 0,
+    currentTitle: '',
+    currentPct: 0,
+  });
+  const lastUserActivityRef = useRef<number>(Date.now());
 
   const [scanResult, setScanResult] = useState<ScanResult>({
     videos: [],
@@ -159,6 +187,19 @@ export const App: React.FC = () => {
     scannedAt: 0,
   });
   const [isScanning, setIsScanning] = useState(false);
+
+  const locale: Locale = useMemo(
+    () => resolveEffectiveLocale(settings.language, systemLocaleRaw),
+    [settings.language, systemLocaleRaw]
+  );
+  const effectiveTranslationLang: Locale = useMemo(
+    () => resolveEffectiveLocale(settings.translationLanguage, systemLocaleRaw),
+    [settings.translationLanguage, systemLocaleRaw]
+  );
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const messages = useMemo(() => getMessages(locale), [locale]);
 
@@ -317,8 +358,14 @@ export const App: React.FC = () => {
   useEffect(() => {
     const viewing = route === 'player';
     void window.wpp?.setViewingMedia(viewing);
+    if (!viewing) {
+      void window.wpp?.stopSubtitleEngine();
+    }
     return () => {
-      if (viewing) void window.wpp?.setViewingMedia(false);
+      if (viewing) {
+        void window.wpp?.setViewingMedia(false);
+        void window.wpp?.stopSubtitleEngine();
+      }
     };
   }, [route]);
 
@@ -338,6 +385,269 @@ export const App: React.FC = () => {
     messages.updateDeferredToast,
     messages.updateReadyToast,
     showToast,
+  ]);
+
+  useEffect(() => {
+    const touch = () => {
+      lastUserActivityRef.current = Date.now();
+    };
+    window.addEventListener('pointerdown', touch, { passive: true });
+    window.addEventListener('keydown', touch, { passive: true });
+    window.addEventListener('wheel', touch, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', touch);
+      window.removeEventListener('keydown', touch);
+      window.removeEventListener('wheel', touch);
+    };
+  }, []);
+
+  useEffect(() => {
+    void window.wpp?.getSubtitleModelInfo().then((info) => {
+      if (info) setSubtitleModelInfo(info);
+    });
+    const unsub = window.wpp?.onSubtitleModelDownload((ev) => {
+      setSubtitleModelDownload(ev);
+      if (ev.state === 'done' || ev.state === 'error' || ev.state === 'canceled') {
+        void window.wpp?.getSubtitleModelInfo().then((info) => {
+          if (info) setSubtitleModelInfo(info);
+        });
+      }
+    });
+    return () => unsub?.();
+  }, []);
+
+  useEffect(() => {
+    if (route === 'theme' && settingsTab === 'general') {
+      void window.wpp?.getSubtitleCacheStats().then((st) => {
+        if (st) setSubtitleCacheStats(st);
+      });
+      void window.wpp?.getSubtitleModelInfo().then((info) => {
+        if (info) setSubtitleModelInfo(info);
+      });
+    }
+  }, [route, settingsTab]);
+
+  const handleClearSubtitleCache = useCallback(async () => {
+    if (!window.wpp) return;
+    await window.wpp.clearSubtitleCache();
+    setSubtitleCacheStats({ count: 0, totalBytes: 0 });
+    showToast(messages.subtitleCacheCleared);
+  }, [messages.subtitleCacheCleared, showToast]);
+
+  const handleDownloadQualityModels = useCallback(async () => {
+    if (!window.wpp) return;
+    const res = await window.wpp.downloadQualityModels();
+    if (res?.info) setSubtitleModelInfo(res.info);
+    if (res?.ok) {
+      showToast(messages.subtitleQualityDownloadDone, 2600);
+    } else if (res?.error && res.error !== 'Canceled') {
+      showToast(messages.subtitleQualityDownloadFailed, 2800);
+    }
+  }, [messages.subtitleQualityDownloadDone, messages.subtitleQualityDownloadFailed, showToast]);
+
+  const handleSubtitleModelTierChange = useCallback(
+    async (tier: SubtitleModelTier) => {
+      setSettings((prev) => ({ ...prev, subtitleModelTier: tier }));
+      settingsRef.current = { ...settingsRef.current, subtitleModelTier: tier };
+      const info = await window.wpp?.setSubtitleModelTier(tier);
+      if (info) {
+        setSubtitleModelInfo(info);
+        if (tier === 'quality' && !info.qualityInstalled) {
+          void handleDownloadQualityModels();
+        }
+      }
+    },
+    [handleDownloadQualityModels]
+  );
+
+  const handleCancelQualityModelsDownload = useCallback(() => {
+    void window.wpp?.cancelQualityModelsDownload();
+  }, []);
+
+  const handleDeleteQualityModels = useCallback(async () => {
+    const info = await window.wpp?.deleteQualityModels();
+    setSubtitleModelDownload(null);
+    if (info) setSubtitleModelInfo(info);
+  }, []);
+
+  // Idle Background Subtitle & Translation Worker:
+  // Silently pre-generates subtitles & translations for all library videos while idle on Home/Settings or in Tray;
+  // yields GPU/CPU IMMEDIATELY whenever the user plays a video!
+  useEffect(() => {
+    if (
+      !bootReady ||
+      !settings.onboardingCompleted ||
+      isLocked ||
+      !settings.backgroundSubtitleGen ||
+      route === 'player'
+    ) {
+      setBgSubtitleStatus((prev) =>
+        settings.backgroundSubtitleGen
+          ? { ...prev, state: 'waiting', currentTitle: '', currentPct: 0 }
+          : { state: 'off', done: 0, total: 0, currentTitle: '', currentPct: 0 }
+      );
+      return;
+    }
+
+    const videos = scanResult.videos.filter((v) => Boolean(v.filePath));
+    if (videos.length === 0) {
+      setBgSubtitleStatus({ state: 'done', done: 0, total: 0, currentTitle: '', currentPct: 0 });
+      return;
+    }
+
+    const abortCtrl = new AbortController();
+    let disposed = false;
+
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, ms);
+        abortCtrl.signal.addEventListener(
+          'abort',
+          () => {
+            window.clearTimeout(timer);
+            resolve();
+          },
+          { once: true }
+        );
+      });
+
+    const runIdleBatch = async () => {
+      if (!window.wpp) return;
+      const sourceLang = settings.subtitleSourceLang;
+      const targetLang = effectiveTranslationLang;
+
+      // 1. Quickly count already-cached videos so Settings badge is accurate immediately
+      const pending: MediaItem[] = [];
+      let doneCount = 0;
+      for (const vid of videos) {
+        if (disposed || abortCtrl.signal.aborted) return;
+        try {
+          const cached = await window.wpp.loadSubtitleCache({
+            filePath: vid.filePath,
+            sourceLang,
+            targetLang,
+          });
+          if (cached && cached.complete && cached.translatedComplete) {
+            doneCount++;
+            continue;
+          }
+        } catch {
+          // Treat unreadable cache as pending
+        }
+        pending.push(vid);
+      }
+
+      if (disposed || abortCtrl.signal.aborted) return;
+      if (pending.length === 0) {
+        setBgSubtitleStatus({
+          state: 'done',
+          done: doneCount,
+          total: videos.length,
+          currentTitle: '',
+          currentPct: 100,
+        });
+        return;
+      }
+
+      setBgSubtitleStatus({
+        state: 'waiting',
+        done: doneCount,
+        total: videos.length,
+        currentTitle: '',
+        currentPct: 0,
+      });
+
+      // 2. Wait for true idle (>= 15s system + renderer idle, or hidden in tray with >= 10s system idle)
+      while (!disposed && !abortCtrl.signal.aborted) {
+        const sysIdleSec = (await window.wpp.getSystemIdleTime()) ?? 0;
+        const rendererIdleSec = (Date.now() - lastUserActivityRef.current) / 1000;
+        const isIdle = document.hidden
+          ? sysIdleSec >= 10
+          : sysIdleSec >= 15 && rendererIdleSec >= 15;
+        if (isIdle) break;
+        await sleep(4000);
+      }
+
+      if (disposed || abortCtrl.signal.aborted) return;
+
+      // 3. Process pending videos sequentially in the background
+      for (const vid of pending) {
+        if (disposed || abortCtrl.signal.aborted) return;
+        setBgSubtitleStatus({
+          state: 'running',
+          done: doneCount,
+          total: videos.length,
+          currentTitle: vid.title,
+          currentPct: 0,
+        });
+
+        const res = await generateSubtitlesOneShot({
+          filePath: vid.filePath,
+          mediaUrl: vid.mediaUrl,
+          sizeBytes: vid.sizeBytes,
+          sourceLang,
+          targetLang,
+          needTranslate: true,
+          signal: abortCtrl.signal,
+          onProgress: (p) => {
+            if (disposed || abortCtrl.signal.aborted) return;
+            const combined = Math.round(p.asrPct * 0.55 + p.transPct * 0.45);
+            setBgSubtitleStatus({
+              state: 'running',
+              done: doneCount,
+              total: videos.length,
+              currentTitle: vid.title,
+              currentPct: combined,
+            });
+          },
+        });
+
+        if (disposed || abortCtrl.signal.aborted) return;
+        if (res.status === 'unavailable') {
+          setBgSubtitleStatus({
+            state: 'waiting',
+            done: doneCount,
+            total: videos.length,
+            currentTitle: '',
+            currentPct: 0,
+          });
+          return;
+        }
+        if (res.status === 'ready') {
+          doneCount++;
+          void window.wpp.getSubtitleCacheStats().then((st) => {
+            if (st) setSubtitleCacheStats(st);
+          });
+        }
+      }
+
+      if (!disposed && !abortCtrl.signal.aborted) {
+        setBgSubtitleStatus({
+          state: 'done',
+          done: doneCount,
+          total: videos.length,
+          currentTitle: '',
+          currentPct: 100,
+        });
+      }
+    };
+
+    void runIdleBatch();
+
+    return () => {
+      disposed = true;
+      abortCtrl.abort();
+    };
+  }, [
+    bootReady,
+    settings.onboardingCompleted,
+    settings.backgroundSubtitleGen,
+    settings.subtitleSourceLang,
+    settings.subtitleModelTier,
+    effectiveTranslationLang,
+    isLocked,
+    route,
+    scanResult.videos,
   ]);
 
   const isDark = useMemo(() => {
@@ -453,7 +763,7 @@ export const App: React.FC = () => {
       supportsNativeMaterialRef.current = nativeMat;
       setSupportsNativeMaterial(nativeMat);
       document.documentElement.dataset.win11 = sysTheme.isWindows11 ? 'true' : 'false';
-      setLocale(resolveLocale(rawLocale));
+      setSystemLocaleRaw(rawLocale || navigator.language || 'en');
       setSystemDark(sysTheme.isDark);
       setSettings(mergedSettings);
       setAutoStartState(savedAutoStart);
@@ -831,7 +1141,7 @@ export const App: React.FC = () => {
     });
 
     const isAsc = settings.sortOrder === 'asc';
-    const collatorLocale = locale === 'zh' ? 'zh-CN' : 'en';
+    const collatorLocale = locale;
     const rv = settings.recentViews || {};
     const cmpNameAsc = (a: MediaItem, b: MediaItem) =>
       a.title.localeCompare(b.title, collatorLocale, {
@@ -1146,6 +1456,11 @@ export const App: React.FC = () => {
           lockStatus={lockStatus}
           workshopCount={workshopCount}
           messages={messages}
+          onLanguageChange={(language: LanguageSetting) => updateSettings({ language })}
+          onTranslationLanguageChange={(translationLanguage: LanguageSetting) =>
+            updateSettings({ translationLanguage })
+          }
+          onEnableBackgroundSubtitleGen={() => updateSettings({ backgroundSubtitleGen: true })}
           onAppearanceChange={handleAppearanceChange}
           onPresetChange={handlePresetChange}
           onMaterialModeChange={handleMaterialModeChange}
@@ -1192,6 +1507,13 @@ export const App: React.FC = () => {
           alwaysOnTop={alwaysOnTop}
           onToggleAlwaysOnTop={() => void handleToggleAlwaysOnTop()}
           onExitMiniMode={() => void handleSetMiniMode(false)}
+          subtitleMode={settings.subtitleMode}
+          subtitleSourceLang={settings.subtitleSourceLang}
+          translationLanguage={effectiveTranslationLang}
+          onSubtitleModeChange={(subtitleMode: SubtitleMode) => updateSettings({ subtitleMode })}
+          onSubtitleSourceLangChange={(subtitleSourceLang: SubtitleSourceLang) =>
+            updateSettings({ subtitleSourceLang })
+          }
           messages={messages}
         />
       ) : (
@@ -1249,9 +1571,21 @@ export const App: React.FC = () => {
               shortcutArrowHidden={shortcutArrowHidden}
               workshopCount={workshopCount}
               hiddenCount={hiddenItems.length}
+              subtitleCacheStats={subtitleCacheStats}
+              subtitleModelInfo={subtitleModelInfo}
+              subtitleModelDownload={subtitleModelDownload}
+              bgSubtitleStatus={bgSubtitleStatus}
               updateState={updateState}
               messages={messages}
               onOpenHiddenManager={() => setHiddenModalOpen(true)}
+              onClearSubtitleCache={() => void handleClearSubtitleCache()}
+              onSubtitleModelTierChange={(tier) => void handleSubtitleModelTierChange(tier)}
+              onDownloadQualityModels={() => void handleDownloadQualityModels()}
+              onCancelQualityModelsDownload={handleCancelQualityModelsDownload}
+              onDeleteQualityModels={() => void handleDeleteQualityModels()}
+              onBackgroundSubtitleGenChange={(backgroundSubtitleGen) =>
+                updateSettings({ backgroundSubtitleGen })
+              }
               onAppearanceChange={handleAppearanceChange}
               onPresetChange={handlePresetChange}
               onMaterialModeChange={handleMaterialModeChange}
@@ -1260,6 +1594,10 @@ export const App: React.FC = () => {
               onUiMaterialLevelChange={handleUiMaterialLevelChange}
               onWindowTransitionsChange={(windowTransitions) =>
                 updateSettings({ windowTransitions })
+              }
+              onLanguageChange={(language: LanguageSetting) => updateSettings({ language })}
+              onTranslationLanguageChange={(translationLanguage: LanguageSetting) =>
+                updateSettings({ translationLanguage })
               }
               onStartupModeChange={handleStartupModeChange}
               onSilentStartChange={handleSilentStartChange}

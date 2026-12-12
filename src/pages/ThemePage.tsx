@@ -1,13 +1,17 @@
 import React from 'react';
 import {
   BellOff,
+  Captions,
   Check,
   Command,
+  Cpu,
   Download,
   EyeOff,
   FolderOpen,
   FolderPlus,
+  Globe,
   Keyboard,
+  Languages,
   Layers,
   LayoutGrid,
   Link2,
@@ -26,14 +30,16 @@ import {
   Sliders,
   Sparkles,
   Sun,
+  Trash2,
   Wind,
   X,
 } from 'lucide-react';
 import { CapsuleTabs } from '../components/CapsuleTabs';
 import { Card3D } from '../components/Card3D';
+import { GlassSelect } from '../components/GlassSelect';
 import { HotkeyRecorder } from '../components/HotkeyRecorder';
 import { JellyToggle } from '../components/JellyToggle';
-import { Messages } from '../i18n/strings';
+import { LANGUAGE_OPTIONS, Messages } from '../i18n/strings';
 import { THEME_PRESETS } from '../theme/presets';
 import {
   AppearanceMode,
@@ -42,6 +48,7 @@ import {
   ContentFilter,
   DesktopControlConfig,
   DesktopVisibilityState,
+  LanguageSetting,
   LockMode,
   LockStatus,
   LockTrigger,
@@ -50,9 +57,20 @@ import {
   PresetId,
   SettingsTab,
   StartupMode,
+  SubtitleModelDownloadEvent,
+  SubtitleModelInfo,
+  SubtitleModelTier,
   UiMaterialMode,
   UpdateState,
 } from '../types';
+
+export interface BackgroundSubtitleStatus {
+  state: 'off' | 'waiting' | 'running' | 'done';
+  done: number;
+  total: number;
+  currentTitle: string;
+  currentPct: number;
+}
 
 interface ThemePageProps {
   activeTab: SettingsTab;
@@ -65,9 +83,19 @@ interface ThemePageProps {
   shortcutArrowHidden: boolean;
   workshopCount: number;
   hiddenCount: number;
+  subtitleCacheStats: { count: number; totalBytes: number };
+  subtitleModelInfo: SubtitleModelInfo | null;
+  subtitleModelDownload: SubtitleModelDownloadEvent | null;
+  bgSubtitleStatus: BackgroundSubtitleStatus;
   updateState: UpdateState;
   messages: Messages;
   onOpenHiddenManager: () => void;
+  onClearSubtitleCache: () => void;
+  onSubtitleModelTierChange: (tier: SubtitleModelTier) => void;
+  onDownloadQualityModels: () => void;
+  onCancelQualityModelsDownload: () => void;
+  onDeleteQualityModels: () => void;
+  onBackgroundSubtitleGenChange: (enabled: boolean) => void;
   onAppearanceChange: (mode: AppearanceMode, origin?: { x: number; y: number }) => void;
   onPresetChange: (presetId: PresetId, origin?: { x: number; y: number }) => void;
   onMaterialModeChange: (mode: MaterialMode) => void;
@@ -75,6 +103,8 @@ interface ThemePageProps {
   onUiMaterialModeChange: (mode: UiMaterialMode) => void;
   onUiMaterialLevelChange: (level: MaterialLevel) => void;
   onWindowTransitionsChange: (enabled: boolean) => void;
+  onLanguageChange: (language: LanguageSetting) => void;
+  onTranslationLanguageChange: (language: LanguageSetting) => void;
   onStartupModeChange: (mode: StartupMode) => void;
   onSilentStartChange: (enabled: boolean) => void;
   onCloseToTrayChange: (enabled: boolean) => void;
@@ -110,9 +140,19 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   shortcutArrowHidden,
   workshopCount,
   hiddenCount,
+  subtitleCacheStats,
+  subtitleModelInfo,
+  subtitleModelDownload,
+  bgSubtitleStatus,
   updateState,
   messages,
   onOpenHiddenManager,
+  onClearSubtitleCache,
+  onSubtitleModelTierChange,
+  onDownloadQualityModels,
+  onCancelQualityModelsDownload,
+  onDeleteQualityModels,
+  onBackgroundSubtitleGenChange,
   onAppearanceChange,
   onPresetChange,
   onMaterialModeChange,
@@ -120,6 +160,8 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   onUiMaterialModeChange,
   onUiMaterialLevelChange,
   onWindowTransitionsChange,
+  onLanguageChange,
+  onTranslationLanguageChange,
   onStartupModeChange,
   onSilentStartChange,
   onCloseToTrayChange,
@@ -147,8 +189,231 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   const passcodeSegmentValue: 'off' | LockMode = lockStatus.enabled ? lockStatus.mode : 'off';
 
   if (activeTab === 'general') {
+    const languageSelectOptions: { value: LanguageSetting; label: string }[] = [
+      { value: 'system', label: messages.languageSystem },
+      ...LANGUAGE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.nativeLabel })),
+    ];
+
     return (
       <div className="theme-page" key="general">
+        {/* Language & Translation Card */}
+        <section className="theme-section">
+          <div className="theme-card glass-surface">
+            <div className="setting-row">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Globe size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.language}</span>
+              </span>
+
+              <GlassSelect<LanguageSetting>
+                value={settings.language}
+                options={languageSelectOptions}
+                onChange={onLanguageChange}
+                ariaLabel={messages.language}
+                minWidth={164}
+              />
+            </div>
+
+            <div className="setting-row setting-row--spaced">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Languages size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.translationLanguage}</span>
+              </span>
+
+              <GlassSelect<LanguageSetting>
+                value={settings.translationLanguage}
+                options={languageSelectOptions}
+                onChange={onTranslationLanguageChange}
+                ariaLabel={messages.translationLanguage}
+                minWidth={164}
+              />
+            </div>
+
+            <div className="setting-row setting-row--spaced">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Cpu size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.subtitleModelTier}</span>
+                {subtitleModelInfo && (
+                  <span className="update-version-badge">
+                    {subtitleModelInfo.activeTier === 'quality'
+                      ? messages.subtitleTierQuality
+                      : messages.subtitleTierFast}
+                    {subtitleModelInfo.vramMb >= 1024
+                      ? ` · ${Math.round(subtitleModelInfo.vramMb / 1024)}GB VRAM`
+                      : ''}
+                  </span>
+                )}
+              </span>
+
+              <CapsuleTabs<SubtitleModelTier>
+                compact
+                value={settings.subtitleModelTier}
+                onChange={onSubtitleModelTierChange}
+                options={[
+                  { value: 'auto', label: messages.subtitleTierAuto },
+                  { value: 'quality', label: messages.subtitleTierQuality },
+                  { value: 'fast', label: messages.subtitleTierFast },
+                ]}
+              />
+            </div>
+
+            {subtitleModelInfo &&
+              (subtitleModelDownload?.state === 'downloading' ||
+                subtitleModelDownload?.state === 'error' ||
+                subtitleModelInfo.qualityInstalled ||
+                settings.subtitleModelTier === 'quality' ||
+                (settings.subtitleModelTier === 'auto' &&
+                  subtitleModelInfo.recommendedTier === 'quality')) && (
+                <div className="setting-row setting-row--spaced">
+                  <span className="setting-row-label">
+                    <span className="inline-label-icon">
+                      <Download size={16} strokeWidth={2} />
+                    </span>
+                    <span>{messages.subtitleTierQuality}</span>
+                    <span className="update-version-badge">1.6 GB</span>
+                  </span>
+
+                  <div className="update-row-right">
+                    {subtitleModelDownload?.state === 'downloading' ? (
+                      <button
+                        type="button"
+                        className="update-progress-pill update-progress-pill--cancelable"
+                        role="progressbar"
+                        aria-valuenow={subtitleModelDownload.pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${subtitleModelDownload.pct}% — ${messages.cancel}`}
+                        onClick={onCancelQualityModelsDownload}
+                        style={{ '--dl-pct': subtitleModelDownload.pct } as React.CSSProperties}
+                      >
+                        <span className="update-progress-fill" aria-hidden="true">
+                          <span
+                            className="update-progress-fill-bar"
+                            style={{ width: `${subtitleModelDownload.pct}%` }}
+                          />
+                        </span>
+                        <span className="update-progress-label update-progress-label--pct">
+                          {subtitleModelDownload.pct}%
+                        </span>
+                        <span className="update-progress-label update-progress-label--cancel">
+                          <X size={13} strokeWidth={2.4} />
+                          <span>{messages.cancel}</span>
+                        </span>
+                      </button>
+                    ) : subtitleModelDownload?.state === 'error' ? (
+                      <button
+                        type="button"
+                        className="pill-btn update-swap-btn update-swap-btn--error"
+                        onClick={onDownloadQualityModels}
+                        aria-label={messages.updateRetry}
+                      >
+                        <span className="update-swap-default">{messages.updateDownloadFailed}</span>
+                        <span className="update-swap-hover">
+                          <RefreshCw size={13} strokeWidth={2.2} />
+                          <span>{messages.updateRetry}</span>
+                        </span>
+                      </button>
+                    ) : subtitleModelInfo.qualityInstalled ? (
+                      <button
+                        type="button"
+                        className="pill-btn update-swap-btn"
+                        onClick={onDeleteQualityModels}
+                        aria-label={messages.subtitleQualityRemove}
+                      >
+                        <span className="update-swap-default">
+                          {messages.subtitleQualityInstalled}
+                        </span>
+                        <span className="update-swap-hover">
+                          <span>{messages.subtitleQualityRemove}</span>
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pill-btn pill-btn--accent"
+                        onClick={onDownloadQualityModels}
+                      >
+                        <span className="inline-label-icon">
+                          <Download size={14} strokeWidth={2.2} />
+                        </span>
+                        <span>{messages.subtitleQualityDownload}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+            <div className="setting-row setting-row--spaced">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Captions size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.subtitleBgGen}</span>
+                {settings.backgroundSubtitleGen && bgSubtitleStatus.total > 0 && (
+                  <span className="update-version-badge">
+                    {bgSubtitleStatus.state === 'running'
+                      ? `${messages.subtitleBgRunning} ${bgSubtitleStatus.currentPct}% · ${bgSubtitleStatus.done}/${bgSubtitleStatus.total}`
+                      : bgSubtitleStatus.state === 'done'
+                      ? `${messages.subtitleBgDone} · ${bgSubtitleStatus.done}/${bgSubtitleStatus.total}`
+                      : `${messages.subtitleBgWaiting} · ${bgSubtitleStatus.done}/${bgSubtitleStatus.total}`}
+                  </span>
+                )}
+              </span>
+
+              <JellyToggle
+                checked={settings.backgroundSubtitleGen}
+                onChange={onBackgroundSubtitleGenChange}
+                ariaLabel={messages.subtitleBgGen}
+              />
+            </div>
+
+            <div className="setting-row setting-row--spaced">
+              <span className="setting-row-label">
+                <span className="inline-label-icon">
+                  <Trash2 size={16} strokeWidth={2} />
+                </span>
+                <span>{messages.subtitleCache}</span>
+              </span>
+
+              <div className="update-row-right">
+                {subtitleCacheStats.count > 0 ? (
+                  <button
+                    type="button"
+                    className="pill-btn update-swap-btn"
+                    onClick={onClearSubtitleCache}
+                    aria-label={messages.clear}
+                  >
+                    <span className="update-swap-default">
+                      {subtitleCacheStats.totalBytes >= 1024 * 1024
+                        ? `${(subtitleCacheStats.totalBytes / (1024 * 1024)).toFixed(1)} MB`
+                        : `${Math.max(1, Math.round(subtitleCacheStats.totalBytes / 1024))} KB`}
+                    </span>
+                    <span className="update-swap-hover">
+                      <Trash2 size={13} strokeWidth={2.2} />
+                      <span>{messages.clear}</span>
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    disabled
+                    style={{ opacity: 0.55 }}
+                  >
+                    <span>{messages.subtitleCacheEmpty}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Startup & Tray Card: grouped together (Auto Start 3-segment + collapsible Silent Start + Tray Residence) */}
         <section className="theme-section">
           <div className="theme-card theme-card--collapsible glass-surface">

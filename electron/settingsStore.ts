@@ -6,6 +6,12 @@ import { AppSettings, LockMode, LockStatus, StoredLockConfig } from './types';
 
 const DEFAULT_SETTINGS: AppSettings = {
   appearanceMode: 'system',
+  language: 'system',
+  translationLanguage: 'system',
+  subtitleMode: 'off',
+  subtitleSourceLang: 'auto',
+  subtitleModelTier: 'auto',
+  backgroundSubtitleGen: false,
   presetId: 'azure',
   materialMode: 'blur',
   materialLevel: 'medium',

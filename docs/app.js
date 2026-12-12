@@ -118,7 +118,35 @@
   let winMaterialMode = 'acrylic'; // 'off' | 'mica' | 'acrylic'
   let materialMode = 'blur';   // 'off' | 'transparent' (glass) | 'blur'
   let materialLevel = 'medium'; // 'low' | 'medium' | 'high'
-  let currentLang = 'zh';
+  const WPP_I18N = window.WPP_I18N || { locales: [], presets: {}, ui: {}, placeholders: {}, messages: {} };
+
+  function resolveInitialLang() {
+    const raw = (navigator.language || 'zh-CN').toLowerCase();
+    if (raw.startsWith('zh')) {
+      return raw.includes('tw') || raw.includes('hk') || raw.includes('mo') || raw.includes('hant')
+        ? 'zh-TW'
+        : 'zh-CN';
+    }
+    if (raw.startsWith('ja')) return 'ja';
+    if (raw.startsWith('ko')) return 'ko';
+    if (raw.startsWith('ru')) return 'ru';
+    if (raw.startsWith('es')) return 'es';
+    if (raw.startsWith('en')) return 'en';
+    return 'zh-CN';
+  }
+
+  let currentLang = resolveInitialLang();
+  let latestReleaseVer = '1.3.0';
+
+  function getUiStr(key) {
+    const pack = WPP_I18N.ui?.[currentLang] || WPP_I18N.ui?.['zh-CN'] || {};
+    return pack[key] || WPP_I18N.ui?.en?.[key] || '';
+  }
+
+  function getPresetName(id) {
+    const pack = WPP_I18N.presets?.[currentLang] || WPP_I18N.presets?.['zh-CN'] || {};
+    return pack[id] || (PRESETS[id] ? (currentLang.startsWith('zh') ? PRESETS[id].nameZh : PRESETS[id].nameEn) : id);
+  }
 
   const shaderColors = {
     curA: resolvedDark ? [0.04, 0.52, 1.0] : [0.0, 0.48, 1.0],
@@ -207,9 +235,9 @@
     collapse?.classList.toggle('is-open', materialMode !== 'off');
     if (levelLabel) {
       if (materialMode === 'transparent') {
-        levelLabel.textContent = currentLang === 'en' ? 'Glass' : '玻璃';
+        levelLabel.textContent = getUiStr('glass') || '玻璃';
       } else {
-        levelLabel.textContent = currentLang === 'en' ? 'Blur' : '模糊';
+        levelLabel.textContent = getUiStr('blur') || '模糊';
       }
     }
 
@@ -267,7 +295,7 @@
       }
       const nameEl = card.querySelector('.preset-card-name');
       if (nameEl && PRESETS[id]) {
-        nameEl.textContent = currentLang === 'en' ? PRESETS[id].nameEn : PRESETS[id].nameZh;
+        nameEl.textContent = getPresetName(id);
       }
     });
 
@@ -356,7 +384,7 @@
           <div class="preset-preview-bar"></div>
         </div>
         <div class="preset-card-footer">
-          <span class="preset-card-name">${currentLang === 'en' ? preset.nameEn : preset.nameZh}</span>
+          <span class="preset-card-name">${getPresetName(id)}</span>
           <span class="preset-check">✓</span>
         </div>
       `;
@@ -1500,7 +1528,7 @@
       const meta = map[selectedType] || map.bug;
       const rawTitle = (titleInput?.value || '').trim();
       const rawBody = (bodyInput?.value || '').trim();
-      const ver = ddVersion?.dataset.value || 'v1.2.7 (安装版 Setup)';
+      const ver = ddVersion?.dataset.value || 'v1.3.0 (安装版 Setup)';
       const os = ddOs?.dataset.value || 'Windows 11 (x64)';
 
       return {
@@ -1532,7 +1560,7 @@
       e.preventDefault();
       const { fullTitle, markdownBody, label, rawTitle, rawBody } = buildPayload();
       if (!rawTitle || !rawBody) {
-        showToast(currentLang === 'en' ? 'Please fill in both title and description.' : '请先填写标题与详细描述。', true);
+        showToast(getUiStr('fbFillRequired'), true);
         return;
       }
 
@@ -1544,7 +1572,7 @@
             body: JSON.stringify({ title: fullTitle, body: markdownBody, labels: [label] }),
           });
           if (!res.ok) throw new Error('Failed');
-          showToast(currentLang === 'en' ? '✓ Feedback submitted!' : '✓ 反馈已提交，感谢你的建议！');
+          showToast(getUiStr('fbSubmitted'));
           form.reset();
           return;
         } catch {
@@ -1554,20 +1582,20 @@
 
       const url = `${REPO_URL}/issues/new?title=${encodeURIComponent(fullTitle)}&body=${encodeURIComponent(markdownBody)}&labels=${encodeURIComponent(label)}`;
       window.open(url, '_blank', 'noopener,noreferrer');
-      showToast(currentLang === 'en' ? '✓ Opened pre-filled GitHub Issue.' : '✓ 已打开预填好的 GitHub Issue 页面，点击提交即可。');
+      showToast(getUiStr('fbOpenedIssue'));
     });
 
     copyBtn?.addEventListener('click', async () => {
       const { fullTitle, markdownBody, rawTitle, rawBody } = buildPayload();
       if (!rawTitle && !rawBody) {
-        showToast(currentLang === 'en' ? 'Nothing to copy yet.' : '请先输入内容再复制。', true);
+        showToast(getUiStr('fbNothingToCopy'), true);
         return;
       }
       try {
         await navigator.clipboard.writeText(`# ${fullTitle}\n\n${markdownBody}`);
-        showToast(currentLang === 'en' ? '✓ Copied to clipboard.' : '✓ 已复制格式化内容。');
+        showToast(getUiStr('fbCopied'));
       } catch {
-        showToast(currentLang === 'en' ? 'Clipboard unavailable.' : '浏览器限制了剪贴板访问。', true);
+        showToast(getUiStr('fbClipError'), true);
       }
     });
   }
@@ -1826,111 +1854,9 @@
     syncActiveDot();
   }
 
-  /* ==================== 10. BILINGUAL I18N (ZH / EN) ==================== */
-  const I18N_EN = {
-    'nav.showcase': 'Interface',
-    'nav.player': 'Player',
-    'nav.desktop': 'Desktop',
-    'nav.theme': 'Themes',
-    'nav.download': 'Download',
-    'nav.feedback': 'Feedback',
-    'nav.get': 'Download',
-    'hero.subtitle': 'Built for Steam Workshop — a smooth, comfortable video playback experience.',
-    'hero.download': 'Download for Windows',
-    'hero.star': 'Star on GitHub',
-    'app.videos': 'Videos',
-    'app.images': 'Previews',
-    'app.search': 'Search',
-    'app.sortAsc': 'Ascending',
-    'app.sortDesc': 'Descending',
-    'app.sortRecent': 'Recently Watched',
-    'app.sortName': 'File Name',
-    'app.sortDate': 'File Date',
-    'app.filterSafe': 'Safe',
-    'app.filterAdult': 'Mature',
-    'app.settings': 'Settings',
-    'app.back': 'Back',
-    'app.details': 'Details',
-    'app.general': 'General',
-    'app.desktop': 'Desktop',
-    'app.presets': 'Presets',
-    'app.desktopIcons': 'Desktop Icons',
-    'app.taskbar': 'Taskbar',
-    'app.hideShortcutArrow': 'Hide Shortcut Arrow',
-    'app.dblDesktop': 'Desktop ×2',
-    'app.dblCtrl': 'Ctrl ×2',
-    'app.hotkey': 'Hotkey',
-    'app.hotkeyNone': 'None',
-    'app.linkTarget': 'Link',
-    'app.chipIcons': 'Icons',
-    'app.chipTaskbar': 'Taskbar',
-    'app.appearance': 'Appearance',
-    'app.auto': 'Auto',
-    'app.light': 'Light',
-    'app.dark': 'Dark',
-    'app.playbackRate': 'Speed',
-    'app.windowMaterial': 'Window Material',
-    'app.uiMaterial': 'In-App Material',
-    'app.windowTransitions': 'Window Animations',
-    'app.matOff': 'Off',
-    'app.matMica': 'Mica',
-    'app.matAcrylic': 'Acrylic',
-    'app.matGlass': 'Glass',
-    'app.matBlur': 'Blur',
-    'app.low': 'Low',
-    'app.medium': 'Mid',
-    'app.high': 'High',
-    's1.title': 'Effortless playback.',
-    's1.desc': 'High-energy audio waveform progress bar synced to video loudness, alternating-chevron boost HUD, pop-up 7-step speed menu, Always-on-Top, and Mini-Window PiP with auto-hide & pause on leave.',
-    's1.hint': 'Press & hold the video for ▶▶ Boost animation, click the high-energy waveform bar to seek, or hover/click Speed (0.5x–3x)',
-    's2.title': 'Double-click to clear the desktop.',
-    's2.desc': 'Native Rust Win32 engine fades desktop icons and multi-monitor taskbars in 220ms, plus one-click shortcut arrow hiding.',
-    's2.layer1': 'Wallpaper',
-    's2.layer2': 'Desktop Icons',
-    's2.layer3': 'Taskbar',
-    's2.hint': 'Toggle switches on the left, double-click the 3D desktop, or double-tap Ctrl on your keyboard',
-    's2.explodeBtn': 'Flat / 3D Layers',
-    's3.title': 'Six themes. One fluid wave.',
-    's3.desc': 'Native Windows 11 Mica / Acrylic window backdrop paired with independent Off / Glass / Blur in-app material — preview live below.',
-    'pil.p1t': 'Native Window & Mini-Mode',
-    'pil.p1d': 'Native Win11 Snap, dwell-guarded edge resize, Always-on-Top, Mini-Window auto-hide & pause on leave, and low-RAM tray hibernation.',
-    'pil.p2t': 'Fluid Grid & Management',
-    'pil.p2d': 'Curved step-grid card reflow, instant-touch marquee selection, batch hide & export, full metadata, and one-click Wallpaper Engine apply.',
-    'pil.p3t': 'Privacy & Startup',
-    'pil.p3d': 'PIN/pattern lock, hidden items manager, rating filters, conflict-free fullscreen & double-ESC exit, and silent scheduled startup.',
-    'pil.p4t': 'Purely Local',
-    'pil.p4d': 'No .pkg unpacking, zero telemetry, dual-route auto-switching updates with SHA-256 verification, MIT open source.',
-    'dl.title': 'Download Wallpaper++',
-    'dl.desc': 'Latest v1.2.7 · Free & open source for Windows 10 / 11 (64-bit).',
-    'dl.setupTitle': 'Installer',
-    'dl.recommended': 'Recommended',
-    'dl.setupDesc': 'Custom install directory and shortcuts for instant launch.',
-    'dl.btnSetup': 'Download Setup',
-    'dl.portableTitle': 'Portable',
-    'dl.portableBadge': 'No Install',
-    'dl.portableDesc': 'Single standalone executable, ready to run anywhere.',
-    'dl.btnPortable': 'Download Portable',
-    'dl.source': 'Source Code',
-    'dl.releases': 'All Releases →',
-    'dl.smartscreen': 'Unsigned open-source binary: if Windows SmartScreen prompts on first run, choose "More info → Run anyway".',
-    'fb.title': 'Feedback & Suggestions',
-    'fb.desc': 'Pre-fills a structured GitHub Issue in one click.',
-    'fb.typeBug': 'Bug Report',
-    'fb.typeFeature': 'Feature Idea',
-    'fb.typeExp': 'Experience',
-    'fb.submit': 'Submit to GitHub Issues',
-    'fb.copy': 'Copy Markdown',
-    'fb.viewAll': 'All Issues →',
-    'footer.disclaimer': 'Wallpaper++ is an independent open-source utility and is not affiliated with Wallpaper Engine or Steam. It only previews local media files and does not unpack proprietary formats or host third-party assets.',
-  };
-
+  /* ==================== 10. 7-LANGUAGE I18N (ZH-CN / ZH-TW / EN / JA / KO / RU / ES) ==================== */
   const I18N_ZH = {};
   const I18N_PH_ZH = {};
-  const I18N_PH_EN = {
-    'app.search': 'Search',
-    'fb.titlePh': 'Short title *',
-    'fb.bodyPh': 'Describe your suggestion or steps to reproduce *',
-  };
 
   function cacheDefaultZh() {
     document.querySelectorAll('[data-i18n]').forEach((el) => {
@@ -1942,31 +1868,74 @@
   }
 
   function applyLanguage(lang) {
-    currentLang = lang === 'en' ? 'en' : 'zh';
-    document.documentElement.lang = currentLang === 'en' ? 'en' : 'zh-CN';
-    const dict = currentLang === 'en' ? I18N_EN : I18N_ZH;
-    const phDict = currentLang === 'en' ? I18N_PH_EN : I18N_PH_ZH;
+    const supported = (WPP_I18N.locales || []).map((l) => l.code);
+    currentLang = supported.includes(lang) ? lang : 'zh-CN';
+    document.documentElement.lang = currentLang;
+
+    const dict =
+      currentLang === 'zh-CN'
+        ? I18N_ZH
+        : WPP_I18N.messages?.[currentLang] || WPP_I18N.messages?.en || I18N_ZH;
+    const phDict =
+      currentLang === 'zh-CN'
+        ? I18N_PH_ZH
+        : WPP_I18N.placeholders?.[currentLang] || WPP_I18N.placeholders?.en || I18N_PH_ZH;
 
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.dataset.i18n;
+      if (key === 'dl.desc') {
+        const tpl = getUiStr('dlDescTpl');
+        if (tpl) {
+          el.textContent = tpl.replace('{ver}', latestReleaseVer);
+          return;
+        }
+      }
       if (dict[key] !== undefined) el.innerHTML = dict[key];
+      else if (I18N_ZH[key] !== undefined) el.innerHTML = I18N_ZH[key];
     });
     document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
       const key = el.dataset.i18nPlaceholder;
       if (phDict[key] !== undefined) el.setAttribute('placeholder', phDict[key]);
+      else if (I18N_PH_ZH[key] !== undefined) el.setAttribute('placeholder', I18N_PH_ZH[key]);
     });
 
-    const langBtn = document.getElementById('lang-toggle');
-    if (langBtn) langBtn.textContent = currentLang === 'en' ? '中文' : 'EN';
+    const locMeta = (WPP_I18N.locales || []).find((l) => l.code === currentLang);
+    const langLabel = document.getElementById('lang-toggle-label');
+    if (langLabel && locMeta) langLabel.textContent = locMeta.short;
+    document.querySelectorAll('#lang-menu .lang-option').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.lang === currentLang);
+    });
+
     applyTheme(currentPreset, appearanceMode);
     applyPlatformUI();
     window.__wppSyncHotkeyLabel?.();
     requestAnimationFrame(() => window.__wppSyncNavThumb?.());
   }
 
-  document.getElementById('lang-toggle')?.addEventListener('click', () => {
-    applyLanguage(currentLang === 'zh' ? 'en' : 'zh');
-  });
+  (() => {
+    const picker = document.getElementById('lang-picker');
+    const toggle = document.getElementById('lang-toggle');
+    if (!picker || !toggle) return;
+    const setOpen = (open) => {
+      picker.classList.toggle('is-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+    };
+    toggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setOpen(!picker.classList.contains('is-open'));
+    });
+    picker.querySelectorAll('.lang-option').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        applyLanguage(btn.dataset.lang || 'zh-CN');
+        setOpen(false);
+      });
+    });
+    window.addEventListener('click', () => setOpen(false));
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    });
+  })();
 
   async function syncLatestRelease() {
     const heroDlBtn = document.getElementById('hero-dl-btn');
@@ -1979,10 +1948,10 @@
 
     let officialSetupUrl =
       setupLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.7/Wallpaper++-1.2.7-Setup.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.0/Wallpaper++-1.3.0-Setup.exe`;
     let officialPortableUrl =
       portableLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.2.7/Wallpaper++-1.2.7-Portable.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.0/Wallpaper++-1.3.0-Portable.exe`;
     let autoUseOfficial = null; // null = pending, false = GitHub direct, true = Official CF CDN
     let autoProbePromise = null;
 
@@ -2049,7 +2018,7 @@
         e.preventDefault();
         const labelEl = anchor.querySelector('span');
         const origText = labelEl ? labelEl.textContent : '';
-        if (labelEl) labelEl.textContent = currentLang === 'en' ? 'Preparing…' : '准备下载…';
+        if (labelEl) labelEl.textContent = getUiStr('preparing') || '准备下载…';
         anchor.style.pointerEvents = 'none';
         detectAutoRoute().then((useOfficial) => {
           if (labelEl) labelEl.textContent = origText;
@@ -2068,10 +2037,12 @@
     function applyReleaseData(info) {
       if (!info || !info.version) return;
       const ver = info.version.replace(/^v/i, '');
-      I18N_ZH['dl.desc'] = `当前最新版 v${ver} · 开源免费，支持 Windows 10 / 11（64 位）。`;
-      I18N_EN['dl.desc'] = `Latest v${ver} · Free & open source for Windows 10 / 11 (64-bit).`;
+      latestReleaseVer = ver;
       if (dlDescEl) {
-        dlDescEl.textContent = currentLang === 'en' ? I18N_EN['dl.desc'] : I18N_ZH['dl.desc'];
+        const tpl = getUiStr('dlDescTpl');
+        dlDescEl.textContent = tpl
+          ? tpl.replace('{ver}', ver)
+          : `当前最新版 v${ver} · 开源免费，支持 Windows 10 / 11（64 位）。`;
       }
       if (info.setupUrl) officialSetupUrl = info.setupUrl;
       if (info.portableUrl) officialPortableUrl = info.portableUrl;
@@ -2166,6 +2137,7 @@
   initDesktopStudio();
   initFeedbackForm();
   initScrollEffects();
+  applyLanguage(currentLang);
   fetchGitHubStars();
   syncLatestRelease();
 })();

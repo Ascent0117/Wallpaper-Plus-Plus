@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Captions,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -8,7 +9,9 @@ import {
   Film,
   FolderOpen,
   FolderPlus,
+  Globe,
   Keyboard,
+  Languages,
   Layers,
   LayoutGrid,
   Lock,
@@ -25,8 +28,9 @@ import {
 } from 'lucide-react';
 import { CapsuleTabs } from './CapsuleTabs';
 import { Card3D } from './Card3D';
+import { GlassSelect } from './GlassSelect';
 import { HotkeyRecorder } from './HotkeyRecorder';
-import { Messages } from '../i18n/strings';
+import { LANGUAGE_OPTIONS, Messages } from '../i18n/strings';
 import { THEME_PRESETS } from '../theme/presets';
 import appIconUrl from '../assets/app-icon.png';
 import {
@@ -34,6 +38,7 @@ import {
   AppSettings,
   ContentFilter,
   DesktopVisibilityState,
+  LanguageSetting,
   LockStatus,
   MaterialLevel,
   MaterialMode,
@@ -49,6 +54,9 @@ interface OnboardingViewProps {
   lockStatus: LockStatus;
   workshopCount: number;
   messages: Messages;
+  onLanguageChange: (language: LanguageSetting) => void;
+  onTranslationLanguageChange: (language: LanguageSetting) => void;
+  onEnableBackgroundSubtitleGen: () => void;
   onAppearanceChange: (mode: AppearanceMode, origin?: { x: number; y: number }) => void;
   onPresetChange: (presetId: PresetId, origin?: { x: number; y: number }) => void;
   onMaterialModeChange: (mode: MaterialMode) => void;
@@ -67,7 +75,7 @@ interface OnboardingViewProps {
   onComplete: () => void;
 }
 
-const TOTAL_STEPS = 11;
+const TOTAL_STEPS = 13;
 
 export const OnboardingView: React.FC<OnboardingViewProps> = ({
   settings,
@@ -77,6 +85,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   lockStatus,
   workshopCount,
   messages,
+  onLanguageChange,
+  onTranslationLanguageChange,
+  onEnableBackgroundSubtitleGen,
   onAppearanceChange,
   onPresetChange,
   onMaterialModeChange,
@@ -110,23 +121,23 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const dc = settings.desktopControl;
 
   // Interactive detection strictly scoped to each step's own trigger source:
-  // Step 4 ONLY reacts to real 'desktop_dblclick'; Step 5 ONLY reacts to 'ctrl_dbltap' (or local Ctrl double-tap).
+  // Step 5 ONLY reacts to real 'desktop_dblclick'; Step 6 ONLY reacts to 'ctrl_dbltap' (or local Ctrl double-tap).
   useEffect(() => {
     const seq = desktopVisibility.seq ?? 0;
     if (seq === lastSeqRef.current) return;
     lastSeqRef.current = seq;
 
-    if (step === 4 && desktopVisibility.source === 'desktop_dblclick') {
+    if (step === 5 && desktopVisibility.source === 'desktop_dblclick') {
       setTriedDblDesktop(true);
-    } else if (step === 5 && desktopVisibility.source === 'ctrl_dbltap') {
+    } else if (step === 6 && desktopVisibility.source === 'ctrl_dbltap') {
       setCtrlTapCount(2);
       setTriedDblCtrl(true);
     }
   }, [desktopVisibility.seq, desktopVisibility.source, step]);
 
-  // Local double-tap Ctrl key detection on Step 5 for immediate tactile keycap feedback
+  // Local double-tap Ctrl key detection on Step 6 for immediate tactile keycap feedback
   useEffect(() => {
-    if (step !== 5) {
+    if (step !== 6) {
       setCtrlTapCount(0);
       lastCtrlTsRef.current = 0;
       return;
@@ -151,6 +162,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
   const stepMeta = [
     { icon: null, title: messages.onboardingWelcome },
+    { icon: <Globe size={17} strokeWidth={2} />, title: messages.onboardingStepLanguage },
     { icon: <Layers size={17} strokeWidth={2} />, title: messages.onboardingStepAppearance },
     { icon: <Palette size={17} strokeWidth={2} />, title: messages.onboardingStepPresets },
     { icon: <FolderOpen size={17} strokeWidth={2} />, title: messages.onboardingStepMedia },
@@ -163,12 +175,13 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     { icon: <Keyboard size={17} strokeWidth={2} />, title: messages.onboardingStepDblEsc },
     { icon: <Sparkles size={17} strokeWidth={2} />, title: messages.onboardingStepShortcutArrow },
     { icon: <Power size={17} strokeWidth={2} />, title: messages.onboardingStepAutoStart },
+    { icon: <Captions size={17} strokeWidth={2} />, title: messages.onboardingStepBgSubtitle },
     { icon: <Lock size={17} strokeWidth={2} />, title: messages.onboardingStepSecurity },
   ];
 
-  // Local double-tap Esc practice detection on Step 7
+  // Local double-tap Esc practice detection on Step 8
   useEffect(() => {
-    if (step !== 7) {
+    if (step !== 8) {
       setEscTapCount(0);
       lastEscPracticeTsRef.current = 0;
       return;
@@ -191,6 +204,10 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   }, [step]);
 
   const isLastStep = step === TOTAL_STEPS - 1;
+  const languageSelectOptions: { value: LanguageSetting; label: string }[] = [
+    { value: 'system', label: messages.languageSystem },
+    ...LANGUAGE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.nativeLabel })),
+  ];
 
   const handleEnableShortcutArrowAndNext = async () => {
     if (enablingShortcutArrow) return;
@@ -214,9 +231,14 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     }
   };
 
+  const handleEnableBgSubtitleAndNext = () => {
+    onEnableBackgroundSubtitleGen();
+    setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1));
+  };
+
   return (
     <div className="onboarding-shell">
-      <div className={`onboarding-card glass-surface${step === 2 ? ' is-wide' : ''}`}>
+      <div className={`onboarding-card glass-surface${step === 3 ? ' is-wide' : ''}`}>
         {/* Top bar inside card: step indicator dots + skip */}
         <div className="onboarding-top">
           <div className="onboarding-dots" role="tablist" aria-label="Setup Steps">
@@ -260,6 +282,10 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                   <span>{messages.videos}</span>
                 </span>
                 <span className="onboarding-feature-chip">
+                  <Captions size={14} strokeWidth={2} />
+                  <span>{messages.subtitles}</span>
+                </span>
+                <span className="onboarding-feature-chip">
                   <LayoutGrid size={14} strokeWidth={2} />
                   <span>{messages.desktop}</span>
                 </span>
@@ -275,15 +301,54 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {step > 0 && step < 4 && (
+          {step > 0 && step < 5 && (
             <div className="onboarding-step-header">
               <span className="onboarding-step-icon">{stepMeta[step].icon}</span>
               <h2 className="onboarding-step-title">{stepMeta[step].title}</h2>
             </div>
           )}
 
-          {/* Step 1: Appearance & Material */}
+          {/* Step 1: Language & Translation */}
           {step === 1 && (
+            <div className="onboarding-group">
+              <div className="onboarding-panel">
+                <div className="setting-row">
+                  <span className="setting-row-label">
+                    <span className="inline-label-icon">
+                      <Globe size={16} strokeWidth={2} />
+                    </span>
+                    <span>{messages.language}</span>
+                  </span>
+                  <GlassSelect<LanguageSetting>
+                    value={settings.language}
+                    options={languageSelectOptions}
+                    onChange={onLanguageChange}
+                    ariaLabel={messages.language}
+                    minWidth={168}
+                  />
+                </div>
+
+                <div className="setting-row setting-row--spaced">
+                  <span className="setting-row-label">
+                    <span className="inline-label-icon">
+                      <Languages size={16} strokeWidth={2} />
+                    </span>
+                    <span>{messages.translationLanguage}</span>
+                  </span>
+                  <GlassSelect<LanguageSetting>
+                    value={settings.translationLanguage}
+                    options={languageSelectOptions}
+                    onChange={onTranslationLanguageChange}
+                    ariaLabel={messages.translationLanguage}
+                    minWidth={168}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 2: Appearance & Material */}
+          {step === 2 && (
             <div className="onboarding-group">
               <div className="onboarding-panel">
                 <div className="setting-row">
@@ -422,8 +487,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 2: Dedicated Theme Presets Step (Full Card3D tilt, glare, spring return & radial wave) */}
-          {step === 2 && (
+          {/* Step 3: Dedicated Theme Presets Step (Full Card3D tilt, glare, spring return & radial wave) */}
+          {step === 3 && (
             <div className="preset-grid onboarding-preset-grid">
               {THEME_PRESETS.map((preset) => {
                 const selected = settings.presetId === preset.id;
@@ -480,8 +545,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 3: Media & Content Rating */}
-          {step === 3 && (
+          {/* Step 4: Media & Content Rating */}
+          {step === 4 && (
             <div className="onboarding-group">
               <div className="onboarding-panel">
                 <div className="setting-row">
@@ -544,8 +609,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 4: Interactive Guide — Double-Click Desktop */}
-          {step === 4 && (
+          {/* Step 5: Interactive Guide — Double-Click Desktop */}
+          {step === 5 && (
             <div className="onboarding-guide">
               <div className={`onboarding-hero-badge${triedDblDesktop ? ' is-success' : ''}`}>
                 {triedDblDesktop ? (
@@ -571,8 +636,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 5: Interactive Guide — Double-Tap Ctrl */}
-          {step === 5 && (
+          {/* Step 6: Interactive Guide — Double-Tap Ctrl */}
+          {step === 6 && (
             <div className="onboarding-guide">
               <div className="onboarding-keycap-pair" aria-hidden="true">
                 <span
@@ -608,8 +673,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 6: Interactive Guide — Custom Global Hotkey */}
-          {step === 6 && (
+          {/* Step 7: Interactive Guide — Custom Global Hotkey */}
+          {step === 7 && (
             <div className="onboarding-guide">
               <div className={`onboarding-hero-badge${dc.hotkey ? ' is-success' : ''}`}>
                 <Command size={28} strokeWidth={2} />
@@ -628,8 +693,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 7: Interactive Guide — Double-Tap ESC to Close Window */}
-          {step === 7 && (
+          {/* Step 8: Interactive Guide — Double-Tap ESC to Close Window */}
+          {step === 8 && (
             <div className="onboarding-guide" data-esc-practice="true">
               <div className="onboarding-keycap-pair" aria-hidden="true">
                 <span
@@ -665,8 +730,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 8: Optional Hide Desktop Shortcut Arrow */}
-          {step === 8 && (
+          {/* Step 9: Optional Hide Desktop Shortcut Arrow */}
+          {step === 9 && (
             <div className="onboarding-guide">
               <div className="onboarding-hero-badge">
                 <Sparkles size={28} strokeWidth={2} />
@@ -677,8 +742,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 9: Dedicated Auto Start Recommendation (No switch UI — clean copy + "不用了" / "开启") */}
-          {step === 9 && (
+          {/* Step 10: Dedicated Auto Start Recommendation */}
+          {step === 10 && (
             <div className="onboarding-guide">
               <div className="onboarding-hero-badge">
                 <Power size={28} strokeWidth={2} />
@@ -689,8 +754,20 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </div>
           )}
 
-          {/* Step 10: Optional Privacy Passcode */}
-          {step === 10 && (
+          {/* Step 11: Dedicated Idle Background Subtitles Recommendation */}
+          {step === 11 && (
+            <div className="onboarding-guide">
+              <div className="onboarding-hero-badge">
+                <Captions size={28} strokeWidth={2} />
+              </div>
+
+              <h2 className="onboarding-guide-title">{messages.onboardingStepBgSubtitle}</h2>
+              <p className="onboarding-desc">{messages.onboardingDescBgSubtitle}</p>
+            </div>
+          )}
+
+          {/* Step 12: Optional Privacy Passcode */}
+          {step === 12 && (
             <div className="onboarding-security">
               <div className={`onboarding-lock-badge${lockStatus.enabled ? ' is-enabled' : ''}`}>
                 {lockStatus.enabled ? (
@@ -741,7 +818,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               <span>{messages.onboardingStart}</span>
               <ArrowRight size={16} strokeWidth={2.2} />
             </button>
-          ) : step === 8 || step === 9 ? (
+          ) : step === 9 || step === 10 || step === 11 ? (
             <>
               <button
                 type="button"
@@ -763,9 +840,13 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <button
                   type="button"
                   className="onboarding-primary-btn"
-                  disabled={step === 8 ? enablingShortcutArrow : enablingAutoStart}
+                  disabled={step === 9 ? enablingShortcutArrow : step === 10 ? enablingAutoStart : false}
                   onClick={
-                    step === 8 ? handleEnableShortcutArrowAndNext : handleEnableAutoStartAndNext
+                    step === 9
+                      ? handleEnableShortcutArrowAndNext
+                      : step === 10
+                      ? handleEnableAutoStartAndNext
+                      : handleEnableBgSubtitleAndNext
                   }
                 >
                   <span>{messages.onboardingEnable}</span>

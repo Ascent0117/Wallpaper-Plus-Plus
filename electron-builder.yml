@@ -17,6 +17,11 @@ asar: true
 asarUnpack:
   - "**/node_modules/koffi/**"
   - "build/**"
+extraResources:
+  - from: build/ai
+    to: ai
+    filter:
+      - "**/*"
 win:
   target:
     - target: portable
@@ -41,4 +46,13 @@ nsis:
   installerHeaderIcon: build/icon.ico
   artifactName: Wallpaper++-${version}-Setup.exe
   deleteAppDataOnUninstall: false
+  installerLanguages:
+    - zh_CN
+    - zh_TW
+    - en_US
+    - ja_JP
+    - ko_KR
+    - ru_RU
+    - es_ES
+  displayLanguageSelector: false
 compression: normal

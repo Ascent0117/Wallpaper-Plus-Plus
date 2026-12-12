@@ -82,7 +82,32 @@
           </svg>
         </a>
 
-        <button class="icon-btn lang-btn" id="lang-toggle" type="button" title="Switch Language">EN</button>
+        <div class="lang-picker" id="lang-picker">
+          <button
+            class="icon-btn lang-btn"
+            id="lang-toggle"
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            title="Switch Language"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="2" y1="12" x2="22" y2="12"/>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+            </svg>
+            <span id="lang-toggle-label">简中</span>
+          </button>
+          <div class="lang-menu" id="lang-menu" role="listbox" aria-label="Language">
+            <button type="button" class="lang-option is-selected" data-lang="zh-CN"><span>简体中文</span><span class="lang-check">✓</span></button>
+            <button type="button" class="lang-option" data-lang="zh-TW"><span>繁體中文</span><span class="lang-check">✓</span></button>
+            <button type="button" class="lang-option" data-lang="en"><span>English</span><span class="lang-check">✓</span></button>
+            <button type="button" class="lang-option" data-lang="ja"><span>日本語</span><span class="lang-check">✓</span></button>
+            <button type="button" class="lang-option" data-lang="ko"><span>한국어</span><span class="lang-check">✓</span></button>
+            <button type="button" class="lang-option" data-lang="ru"><span>Русский</span><span class="lang-check">✓</span></button>
+            <button type="button" class="lang-option" data-lang="es"><span>Español</span><span class="lang-check">✓</span></button>
+          </div>
+        </div>
 
         <a href="#download" class="btn-nav-download" data-i18n="nav.get">下载</a>
       </div>
@@ -108,7 +133,7 @@
         <div class="hero-cta-group" id="hero-cta-sentinel">
           <a
             id="hero-dl-btn"
-            href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.7/Wallpaper++-1.2.7-Setup.exe"
+            href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.3.0/Wallpaper++-1.3.0-Setup.exe"
             class="btn-primary btn-lg hero-dl-btn"
           >
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -298,7 +323,7 @@
         <div class="section-header reveal-up">
           <h2 class="section-title" data-i18n="s1.title">沉浸播放，丝滑无阻。</h2>
           <p class="section-desc" data-i18n="s1.desc">
-            底部高能波形进度条随音频音量平滑起伏，支持长按画面倍速动画、7 档弹出式倍速、窗口置顶与小窗画中画（支持移开自动隐藏与暂停）。
+            底部高能波形进度条随音频音量平滑起伏，内置纯离线开源字幕识别与 7 语种双语翻译（支持高配/轻量双档自适应与后台闲时自动预生成），支持倍速动画、窗口置顶与小窗画中画。
           </p>
         </div>
 
@@ -335,11 +360,11 @@
           <div class="player-stage">
             <canvas id="player-wave-canvas" width="960" height="500"></canvas>
 
-            <!-- Exact Top Floating Boost / Status Pill (alternating double chevrons on long-press boost) -->
+            <!-- Exact Top Floating Boost / Status Pill (alternating rounded double chevrons on long-press boost) -->
             <div class="real-status-pill" id="player-status-pill">
               <span class="real-boost-chevrons" id="player-boost-chevrons" style="display:none" aria-hidden="true">
-                <svg class="real-boost-tri real-boost-tri-1" viewBox="0 0 10 12" width="8" height="10" fill="currentColor"><polygon points="1,1 9,6 1,11"/></svg>
-                <svg class="real-boost-tri real-boost-tri-2" viewBox="0 0 10 12" width="8" height="10" fill="currentColor"><polygon points="1,1 9,6 1,11"/></svg>
+                <svg class="real-boost-tri real-boost-tri-1" viewBox="0 0 12 12" width="10" height="10" fill="currentColor"><path d="M2.6 2.15 C2.6 1.25 3.6 0.72 4.35 1.22 L10.05 5.07 C10.7 5.51 10.7 6.49 10.05 6.93 L4.35 10.78 C3.6 11.28 2.6 10.75 2.6 9.85 Z"/></svg>
+                <svg class="real-boost-tri real-boost-tri-2" viewBox="0 0 12 12" width="10" height="10" fill="currentColor"><path d="M2.6 2.15 C2.6 1.25 3.6 0.72 4.35 1.22 L10.05 5.07 C10.7 5.51 10.7 6.49 10.05 6.93 L4.35 10.78 C3.6 11.28 2.6 10.75 2.6 9.85 Z"/></svg>
               </span>
               <span id="player-status-text">1x</span>
             </div>
@@ -668,7 +693,7 @@
       <div class="container">
         <div class="section-header reveal-up">
           <h2 class="section-title" data-i18n="dl.title">立即下载 Wallpaper++</h2>
-          <p class="section-desc" id="dl-desc" data-i18n="dl.desc">当前最新版 v1.2.7 · 开源免费，支持 Windows 10 / 11（64 位）。</p>
+          <p class="section-desc" id="dl-desc" data-i18n="dl.desc">当前最新版 v1.3.0 · 开源免费，支持 Windows 10 / 11（64 位）。</p>
         </div>
 
         <div class="download-grid reveal-up">
@@ -678,10 +703,10 @@
               <span class="dl-tag" data-i18n="dl.recommended">推荐</span>
             </div>
             <p class="dl-desc" data-i18n="dl.setupDesc">支持自定义路径与快捷方式，日常启动更快。</p>
-            <div class="dl-meta" id="dl-setup-meta"><code>Wallpaper++-1.2.7-Setup.exe</code> · 79.28 MB</div>
+            <div class="dl-meta" id="dl-setup-meta"><code>Wallpaper++-1.3.0-Setup.exe</code> · 729.07 MB</div>
             <a
               id="dl-setup-link"
-              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.7/Wallpaper++-1.2.7-Setup.exe"
+              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.3.0/Wallpaper++-1.3.0-Setup.exe"
               class="btn-primary btn-block"
             >
               <span data-i18n="dl.btnSetup">下载安装版</span>
@@ -694,10 +719,10 @@
               <span class="dl-tag dl-tag-subtle" data-i18n="dl.portableBadge">免安装</span>
             </div>
             <p class="dl-desc" data-i18n="dl.portableDesc">单文件绿色版本，下载即可直接运行。</p>
-            <div class="dl-meta" id="dl-portable-meta"><code>Wallpaper++-1.2.7-Portable.exe</code> · 78.76 MB</div>
+            <div class="dl-meta" id="dl-portable-meta"><code>Wallpaper++-1.3.0-Portable.exe</code> · 728.60 MB</div>
             <a
               id="dl-portable-link"
-              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.2.7/Wallpaper++-1.2.7-Portable.exe"
+              href="https://github.com/Ascent0117/Wallpaper-Plus-Plus/releases/download/v1.3.0/Wallpaper++-1.3.0-Portable.exe"
               class="btn-glass btn-block"
             >
               <span data-i18n="dl.btnPortable">下载便携版</span>
@@ -735,12 +760,12 @@
             <p data-i18n="pil.p2d">主页卡片自适应步进曲线重排、触碰即选框选、批量隐藏导出，右键直看元数据或一键应用到壁纸引擎。</p>
           </div>
           <div class="pillar-item">
-            <strong data-i18n="pil.p3t">隐私与自启</strong>
-            <p data-i18n="pil.p3d">支持数字/图形隐私锁、隐藏项管理、分级筛选、全屏单按与双击 ESC 防误触退出及静默计划任务自启。</p>
+            <strong data-i18n="pil.p3t">离线 AI 字幕与多语种</strong>
+            <p data-i18n="pil.p3d">内置纯开源 Whisper + Qwen2.5 本地离线字幕识别与双语翻译，支持双档模型硬件自适应、后台闲时批量生成与 7 种界面/翻译语言。</p>
           </div>
           <div class="pillar-item">
             <strong data-i18n="pil.p4t">纯粹本地</strong>
-            <p data-i18n="pil.p4d">不解包专有 .pkg，无联网追踪与遥测，支持官方双线自动测速切换更新与校验，MIT 完全开源。</p>
+            <p data-i18n="pil.p4d">不解包专有 .pkg，无联网追踪与遥测，所有识别与翻译均在本机完成，支持官方自动更新与校验，MIT 完全开源。</p>
           </div>
         </div>
       </div>
@@ -767,14 +792,14 @@
 
               <div class="fb-selects">
                 <!-- Custom Liquid Glass Dropdown: Version -->
-                <div class="glass-dd" id="dd-version" data-value="v1.2.7 (安装版 Setup)">
+                <div class="glass-dd" id="dd-version" data-value="v1.3.0 (安装版 Setup)">
                   <button type="button" class="glass-dd-trigger" aria-haspopup="listbox" aria-expanded="false">
-                    <span class="glass-dd-text">v1.2.7 安装版</span>
+                    <span class="glass-dd-text">v1.3.0 安装版</span>
                     <svg class="glass-dd-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
                   </button>
                   <div class="glass-dd-menu" role="listbox">
-                    <button type="button" class="glass-dd-item is-selected" data-opt-value="v1.2.7 (安装版 Setup)"><span>v1.2.7 安装版</span><span class="dd-check">✓</span></button>
-                    <button type="button" class="glass-dd-item" data-opt-value="v1.2.7 (便携版 Portable)"><span>v1.2.7 便携版</span><span class="dd-check">✓</span></button>
+                    <button type="button" class="glass-dd-item is-selected" data-opt-value="v1.3.0 (安装版 Setup)"><span>v1.3.0 安装版</span><span class="dd-check">✓</span></button>
+                    <button type="button" class="glass-dd-item" data-opt-value="v1.3.0 (便携版 Portable)"><span>v1.3.0 便携版</span><span class="dd-check">✓</span></button>
                     <button type="button" class="glass-dd-item" data-opt-value="源码自行编译"><span>源码编译</span><span class="dd-check">✓</span></button>
                   </div>
                 </div>
@@ -849,6 +874,7 @@
     </section>
   </main>
 
+  <script src="./i18n.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

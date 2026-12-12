@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  AppLocale,
   AppSettings,
   AutoStartState,
   DesktopVisibilityState,
@@ -9,6 +10,13 @@ import type {
   MaterialMode,
   MediaDetails,
   ScanResult,
+  SubtitleCue,
+  SubtitleModelDownloadEvent,
+  SubtitleModelInfo,
+  SubtitleModelTier,
+  SubtitleProgressEvent,
+  SubtitleSourceLang,
+  SubtitleStatusEvent,
   UpdateState,
 } from './types';
 
@@ -157,6 +165,93 @@ const api = {
     ipcRenderer.on('app:navigateBack', listener);
     return () => ipcRenderer.removeListener('app:navigateBack', listener);
   },
+
+  getSubtitleStatus: (): Promise<SubtitleStatusEvent> =>
+    ipcRenderer.invoke('subtitle:getStatus'),
+  getSubtitleCacheStats: (): Promise<{ count: number; totalBytes: number }> =>
+    ipcRenderer.invoke('subtitle:getCacheStats'),
+  clearSubtitleCache: (): Promise<{ removed: number; freedBytes: number }> =>
+    ipcRenderer.invoke('subtitle:clearCache'),
+  deleteSubtitleCache: (payload: {
+    filePath: string;
+    sourceLang: SubtitleSourceLang;
+    targetLang: AppLocale;
+  }): Promise<boolean> => ipcRenderer.invoke('subtitle:deleteCache', payload),
+  startSubtitleEngine: (needTranslate: boolean): Promise<SubtitleStatusEvent> =>
+    ipcRenderer.invoke('subtitle:start', needTranslate),
+  stopSubtitleEngine: (): Promise<void> => ipcRenderer.invoke('subtitle:stop'),
+  loadSubtitleCache: (payload: {
+    filePath: string;
+    sourceLang: SubtitleSourceLang;
+    targetLang: AppLocale;
+  }): Promise<{ complete: boolean; translatedComplete?: boolean; cues: SubtitleCue[] } | null> =>
+    ipcRenderer.invoke('subtitle:loadCache', payload),
+  saveSubtitleCache: (payload: {
+    filePath: string;
+    sourceLang: SubtitleSourceLang;
+    targetLang: AppLocale;
+    cues: SubtitleCue[];
+    complete: boolean;
+    translatedComplete?: boolean;
+  }): Promise<boolean> => ipcRenderer.invoke('subtitle:saveCache', payload),
+  prepareSubtitleAudio: (
+    filePath: string
+  ): Promise<{
+    ok: boolean;
+    sessionId?: string;
+    windows: Array<{ index: number; startSec: number; endSec: number }>;
+  }> => ipcRenderer.invoke('subtitle:prepareAudio', filePath),
+  releaseSubtitleAudio: (sessionId: string): Promise<void> =>
+    ipcRenderer.invoke('subtitle:releaseAudio', sessionId),
+  transcribeSubtitleChunk: (payload: {
+    filePath?: string;
+    wavBytes?: Uint8Array;
+    sessionId?: string;
+    windowIndex?: number;
+    startSec: number;
+    endSec: number;
+    sourceLang: SubtitleSourceLang;
+    targetLang: AppLocale;
+    needTranslate: boolean;
+  }): Promise<{ ok: boolean; cues: SubtitleCue[]; detectedLang?: string; error?: string }> =>
+    ipcRenderer.invoke('subtitle:transcribeChunk', payload),
+  translateSubtitleText: (payload: {
+    text: string;
+    targetLang: AppLocale;
+    detectedSourceLang?: string;
+  }): Promise<string> => ipcRenderer.invoke('subtitle:translateText', payload),
+  translateSubtitleCues: (payload: {
+    filePath?: string;
+    cues: SubtitleCue[];
+    targetLang: AppLocale;
+    detectedSourceLang?: string;
+  }): Promise<SubtitleCue[]> => ipcRenderer.invoke('subtitle:translateCues', payload),
+  onSubtitleStatusChanged: (cb: (status: SubtitleStatusEvent) => void): (() => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, st: SubtitleStatusEvent) => cb(st);
+    ipcRenderer.on('subtitle:statusChanged', listener);
+    return () => ipcRenderer.removeListener('subtitle:statusChanged', listener);
+  },
+  onSubtitleProgress: (cb: (progress: SubtitleProgressEvent) => void): (() => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, pr: SubtitleProgressEvent) => cb(pr);
+    ipcRenderer.on('subtitle:progress', listener);
+    return () => ipcRenderer.removeListener('subtitle:progress', listener);
+  },
+  getSubtitleModelInfo: (): Promise<SubtitleModelInfo> =>
+    ipcRenderer.invoke('subtitle:getModelInfo'),
+  setSubtitleModelTier: (tier: SubtitleModelTier): Promise<SubtitleModelInfo> =>
+    ipcRenderer.invoke('subtitle:setModelTier', tier),
+  downloadQualityModels: (): Promise<{ ok: boolean; error?: string; info: SubtitleModelInfo }> =>
+    ipcRenderer.invoke('subtitle:downloadQualityModels'),
+  cancelQualityModelsDownload: (): Promise<void> =>
+    ipcRenderer.invoke('subtitle:cancelQualityModelsDownload'),
+  deleteQualityModels: (): Promise<SubtitleModelInfo> =>
+    ipcRenderer.invoke('subtitle:deleteQualityModels'),
+  onSubtitleModelDownload: (cb: (ev: SubtitleModelDownloadEvent) => void): (() => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, ev: SubtitleModelDownloadEvent) => cb(ev);
+    ipcRenderer.on('subtitle:modelDownload', listener);
+    return () => ipcRenderer.removeListener('subtitle:modelDownload', listener);
+  },
+  getSystemIdleTime: (): Promise<number> => ipcRenderer.invoke('system:getIdleTime'),
 };
 
 contextBridge.exposeInMainWorld('wpp', api);

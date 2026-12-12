@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Captions,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -15,14 +16,23 @@ import {
   Play,
   Repeat,
   Repeat1,
+  RotateCw,
   Volume1,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { Messages } from '../i18n/strings';
-import { LoopMode, MediaItem } from '../types';
+import {
+  AppLocale,
+  LoopMode,
+  MediaItem,
+  SubtitleCue,
+  SubtitleMode,
+  SubtitleSourceLang,
+} from '../types';
 import { buildSmoothWaveformPath, extractAudioWaveform } from '../utils/audioWaveform';
+import { generateSubtitlesOneShot } from '../utils/subtitleGenerator';
 
 interface PlayerPageProps {
   items: MediaItem[];
@@ -41,8 +51,23 @@ interface PlayerPageProps {
   alwaysOnTop?: boolean;
   onToggleAlwaysOnTop?: () => void;
   onExitMiniMode?: () => void;
+  subtitleMode: SubtitleMode;
+  subtitleSourceLang: SubtitleSourceLang;
+  translationLanguage: AppLocale;
+  onSubtitleModeChange: (mode: SubtitleMode) => void;
+  onSubtitleSourceLangChange: (lang: SubtitleSourceLang) => void;
   messages: Messages;
 }
+
+const SUBTITLE_SOURCE_OPTIONS: { value: SubtitleSourceLang; label: string }[] = [
+  { value: 'auto', label: '' },
+  { value: 'zh', label: '中文' },
+  { value: 'en', label: 'English' },
+  { value: 'ja', label: '日本語' },
+  { value: 'ko', label: '한국어' },
+  { value: 'ru', label: 'Русский' },
+  { value: 'es', label: 'Español' },
+];
 
 const SEEK_STEP_SECONDS = 3;
 const REWIND_HOLD_RATE = 4;
@@ -92,11 +117,15 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   alwaysOnTop = false,
   onToggleAlwaysOnTop,
   onExitMiniMode,
+  subtitleMode,
+  subtitleSourceLang,
+  translationLanguage,
+  onSubtitleModeChange,
+  onSubtitleSourceLangChange,
   messages,
 }) => {
   const item = items[currentIndex];
   const hasMultiple = items.length > 1;
-  const waveGradId = useId();
 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -184,6 +213,54 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const ratePopoverOpenRef = useRef(false);
   ratePopoverOpenRef.current = ratePopoverOpen;
 
+  // Offline real-time + preload subtitle state
+  const [subtitlePopoverOpen, setSubtitlePopoverOpen] = useState(false);
+  const [subtitleHoverSuppressed, setSubtitleHoverSuppressed] = useState(false);
+  const subtitleControlRef = useRef<HTMLDivElement>(null);
+  const subtitlePopoverOpenRef = useRef(false);
+  subtitlePopoverOpenRef.current = subtitlePopoverOpen;
+  const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
+  const [subtitleUiState, setSubtitleUiState] = useState<
+    'idle' | 'starting' | 'decoding' | 'asr' | 'translating' | 'ready' | 'unavailable'
+  >('idle');
+  const [subtitleAsrPct, setSubtitleAsrPct] = useState(0);
+  const [subtitleTranslatePct, setSubtitleTranslatePct] = useState(0);
+  const [subtitleRegenNonce, setSubtitleRegenNonce] = useState(0);
+  const subtitleRunIdRef = useRef(0);
+  const subtitleMemCacheRef = useRef<
+    Map<
+      string,
+      {
+        cues: SubtitleCue[];
+        asrComplete: boolean;
+        transComplete: boolean;
+      }
+    >
+  >(new Map());
+  const lastActiveSubtitleModeRef = useRef<Exclude<SubtitleMode, 'off'>>(
+    (() => {
+      try {
+        const saved = window.localStorage.getItem('wpp:lastSubtitleMode');
+        if (saved === 'original' || saved === 'bilingual' || saved === 'translated') {
+          return saved;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      return 'bilingual';
+    })()
+  );
+  useEffect(() => {
+    if (subtitleMode !== 'off') {
+      lastActiveSubtitleModeRef.current = subtitleMode;
+      try {
+        window.localStorage.setItem('wpp:lastSubtitleMode', subtitleMode);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [subtitleMode]);
+
   // Long-press timers & seek-gated 5x forward/reverse hold loop (never overflows 4K decoder)
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
@@ -253,6 +330,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       timelineDraggingRef.current ||
       volumeDraggingRef.current ||
       ratePopoverOpenRef.current ||
+      subtitlePopoverOpenRef.current ||
       holdSeekActiveRef.current
     ) {
       return;
@@ -266,19 +344,21 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         !timelineDraggingRef.current &&
         !volumeDraggingRef.current &&
         !ratePopoverOpenRef.current &&
+        !subtitlePopoverOpenRef.current &&
         !holdSeekActiveRef.current
       ) {
         setCursorHidden(true);
         setControlsVisible(false);
         setVolumePopoverOpen(false);
         setRatePopoverOpen(false);
+        setSubtitlePopoverOpen(false);
         setEdgeSide(null);
       }
       stageIdleTimerRef.current = null;
     }, STAGE_IDLE_HIDE_MS);
   }, [cancelStageIdleTimer]);
 
-  const scheduleHideControls = useCallback(() => {
+  const scheduleHideControls = useCallback((delayMs = CAPSULE_HIDE_DELAY_MS) => {
     cancelHideTimer();
     if (
       playlistOpenRef.current ||
@@ -287,6 +367,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       timelineDraggingRef.current ||
       volumeDraggingRef.current ||
       ratePopoverOpenRef.current ||
+      subtitlePopoverOpenRef.current ||
       holdSeekActiveRef.current
     ) {
       return;
@@ -299,20 +380,31 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         !timelineDraggingRef.current &&
         !volumeDraggingRef.current &&
         !ratePopoverOpenRef.current &&
+        !subtitlePopoverOpenRef.current &&
         !holdSeekActiveRef.current
       ) {
         setControlsVisible(false);
         setVolumePopoverOpen(false);
         setRatePopoverOpen(false);
+        setSubtitlePopoverOpen(false);
       }
       hideTimerRef.current = null;
-    }, CAPSULE_HIDE_DELAY_MS);
+    }, delayMs);
   }, [cancelHideTimer]);
 
   const revealControls = useCallback(() => {
     cancelHideTimer();
     setControlsVisible(true);
   }, [cancelHideTimer]);
+
+  const revealControlsBriefly = useCallback(
+    (delayMs = 1400) => {
+      cancelHideTimer();
+      setControlsVisible(true);
+      scheduleHideControls(delayMs);
+    },
+    [cancelHideTimer, scheduleHideControls]
+  );
 
   const showTopHud = useCallback((text: string, ms = 950) => {
     setTopHudText(text);
@@ -491,7 +583,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
 
     speedHoldActiveRef.current = false;
     setSpeedBoostHudVisible(false);
-  }, [runFallbackLoop, stopSeekFallback]);
+    scheduleHideControls(1200);
+    resetStageIdleTimer();
+  }, [resetStageIdleTimer, runFallbackLoop, scheduleHideControls, stopSeekFallback]);
 
   // Decode video audio loudness asynchronously for the High-Energy Progress Bar
   useEffect(() => {
@@ -717,7 +811,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         stopFallbackRaf();
         setIsPlaying(false);
       }
-      revealControls();
+      revealControlsBriefly();
       return;
     }
     if (v.paused) {
@@ -725,8 +819,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     } else {
       v.pause();
     }
-    revealControls();
-  }, [revealControls, runFallbackLoop, stopFallbackRaf]);
+    revealControlsBriefly();
+  }, [revealControlsBriefly, runFallbackLoop, stopFallbackRaf]);
 
   const seekBy = useCallback(
     (delta: number) => {
@@ -738,9 +832,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       v.currentTime = nextT;
       fallbackVirtualTimeRef.current = nextT;
       setCurrentTime(nextT);
-      revealControls();
+      revealControlsBriefly();
     },
-    [revealControls]
+    [revealControlsBriefly]
   );
 
   const toggleFullscreen = useCallback(() => {
@@ -777,12 +871,218 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
   }, [ratePopoverOpen, resetStageIdleTimer, scheduleHideControls]);
 
+  useEffect(() => {
+    if (!subtitlePopoverOpen) return;
+    const onPointerDownOutside = (e: PointerEvent) => {
+      if (subtitleControlRef.current && !subtitleControlRef.current.contains(e.target as Node)) {
+        setSubtitlePopoverOpen(false);
+        scheduleHideControls();
+        resetStageIdleTimer();
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDownOutside, true);
+    return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
+  }, [subtitlePopoverOpen, resetStageIdleTimer, scheduleHideControls]);
+
+  const subtitleActive = subtitleMode !== 'off';
+  const subtitleNeedTranslate = subtitleMode === 'bilingual' || subtitleMode === 'translated';
+
+  // Offline Full-Video Whisper + Qwen2.5 Subtitle Recognition & Translation + 0ms Memory/Disk Cache Reuse
+  useEffect(() => {
+    const runId = ++subtitleRunIdRef.current;
+    const abortCtrl = new AbortController();
+    let disposed = false;
+
+    const isStale = () => disposed || subtitleRunIdRef.current !== runId;
+
+    if (!item || item.kind !== 'video' || !item.filePath) {
+      setSubtitleCues([]);
+      setSubtitleUiState('idle');
+      setSubtitleAsrPct(0);
+      setSubtitleTranslatePct(0);
+      return () => {
+        disposed = true;
+        abortCtrl.abort();
+      };
+    }
+
+    const filePath = item.filePath;
+    const mediaUrl = item.mediaUrl;
+    const sizeBytes = item.sizeBytes;
+    const needTranslate = subtitleNeedTranslate;
+    const memKey = `${filePath.toLowerCase()}|${subtitleSourceLang}|${translationLanguage}`;
+
+    // Turning subtitles OFF simply hides the overlay without wiping cached data or killing warm GPU servers
+    if (!subtitleActive) {
+      return () => {
+        disposed = true;
+        abortCtrl.abort();
+      };
+    }
+
+    // Fast Path 1: 0ms synchronous in-memory cache hit (toggling CC OFF/ON or switching modes NEVER regenerates)
+    const memHit = subtitleMemCacheRef.current.get(memKey);
+    if (memHit && memHit.asrComplete && (!needTranslate || memHit.transComplete)) {
+      setSubtitleCues(memHit.cues);
+      setSubtitleUiState('ready');
+      setSubtitleAsrPct(100);
+      setSubtitleTranslatePct(memHit.transComplete ? 100 : 0);
+      return () => {
+        disposed = true;
+        abortCtrl.abort();
+      };
+    }
+
+    setSubtitleUiState('decoding');
+    if (memHit && memHit.cues.length > 0) {
+      setSubtitleCues(memHit.cues);
+    } else {
+      setSubtitleCues([]);
+    }
+    setSubtitleAsrPct(0);
+    setSubtitleTranslatePct(0);
+
+    const runPipeline = async () => {
+      const res = await generateSubtitlesOneShot({
+        filePath,
+        mediaUrl,
+        sizeBytes,
+        sourceLang: subtitleSourceLang,
+        targetLang: translationLanguage,
+        needTranslate,
+        signal: abortCtrl.signal,
+        initialCues: memHit?.cues,
+        onProgress: (p) => {
+          if (isStale()) return;
+          if (p.stage === 'oversized') {
+            setSubtitleUiState('unavailable');
+            return;
+          }
+          setSubtitleUiState(p.stage);
+          setSubtitleAsrPct(p.asrPct);
+          setSubtitleTranslatePct(p.transPct);
+        },
+        onCues: (cues) => {
+          if (isStale()) return;
+          setSubtitleCues(cues);
+        },
+      });
+      if (isStale()) return;
+
+      if (res.status === 'ready') {
+        subtitleMemCacheRef.current.set(memKey, {
+          cues: res.cues,
+          asrComplete: res.asrComplete,
+          transComplete: res.transComplete,
+        });
+        setSubtitleCues(res.cues);
+        setSubtitleUiState('ready');
+        setSubtitleAsrPct(100);
+        setSubtitleTranslatePct(res.transComplete ? 100 : 0);
+      } else if (res.status === 'oversized' || res.status === 'unavailable') {
+        setSubtitleUiState('unavailable');
+      }
+    };
+
+    void runPipeline();
+
+    return () => {
+      disposed = true;
+      abortCtrl.abort();
+    };
+  }, [
+    item?.id,
+    item?.kind,
+    item?.filePath,
+    item?.mediaUrl,
+    item?.sizeBytes,
+    subtitleActive,
+    subtitleNeedTranslate,
+    subtitleSourceLang,
+    translationLanguage,
+    subtitleRegenNonce,
+  ]);
+
+  const handleRegenerateSubtitles = useCallback(async () => {
+    if (!item?.filePath || subtitleMode === 'off') return;
+    const memKey = `${item.filePath.toLowerCase()}|${subtitleSourceLang}|${translationLanguage}`;
+    subtitleMemCacheRef.current.delete(memKey);
+    setSubtitleUiState('decoding');
+    await window.wpp?.deleteSubtitleCache({
+      filePath: item.filePath,
+      sourceLang: subtitleSourceLang,
+      targetLang: translationLanguage,
+    });
+    setSubtitleCues([]);
+    setSubtitleAsrPct(0);
+    setSubtitleTranslatePct(0);
+    setSubtitleRegenNonce((n) => n + 1);
+  }, [item?.filePath, subtitleMode, subtitleSourceLang, translationLanguage]);
+
+  // Smooth 60fps playhead sync while timeline controls are visible (exact lockstep between
+  // bottom progress bar & high-energy waveform), plus lightweight 80ms sync when subtitles are active
+  useEffect(() => {
+    if (!isPlaying || item?.kind !== 'video') return;
+    const timelineVisible = miniMode ? miniHovered : controlsVisible;
+    if (!timelineVisible && subtitleMode === 'off') return;
+
+    if (timelineVisible) {
+      let rafId = 0;
+      const tick = () => {
+        const v = videoRef.current;
+        if (
+          v &&
+          !v.paused &&
+          !fallbackActiveRef.current &&
+          !videoGestureRef.current.scrubbing &&
+          !timelineDraggingRef.current &&
+          !holdSeekActiveRef.current
+        ) {
+          setCurrentTime(v.currentTime);
+        }
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    const id = window.setInterval(() => {
+      const v = videoRef.current;
+      if (
+        v &&
+        !v.paused &&
+        !fallbackActiveRef.current &&
+        !videoGestureRef.current.scrubbing &&
+        !timelineDraggingRef.current &&
+        !holdSeekActiveRef.current
+      ) {
+        setCurrentTime(v.currentTime);
+      }
+    }, 80);
+    return () => window.clearInterval(id);
+  }, [controlsVisible, miniMode, miniHovered, subtitleMode, isPlaying, item?.kind]);
+
+  const activeSubtitleCue = useMemo<SubtitleCue | null>(() => {
+    if (subtitleMode === 'off' || subtitleCues.length === 0) return null;
+    for (let i = subtitleCues.length - 1; i >= 0; i--) {
+      const cue = subtitleCues[i];
+      const nextCue = subtitleCues[i + 1];
+      const maxEnd = nextCue
+        ? Math.min(cue.endSec + 0.14, nextCue.startSec - 0.02)
+        : cue.endSec + 0.18;
+      if (currentTime >= cue.startSec - 0.08 && currentTime <= maxEnd) {
+        return cue;
+      }
+    }
+    return null;
+  }, [subtitleMode, subtitleCues, currentTime]);
+
   const toggleLoopMode = useCallback(() => {
     const next: LoopMode = loopMode === 'single' ? 'list' : 'single';
     onLoopModeChange(next);
     showTopHud(next === 'single' ? messages.loopSingle : messages.loopList, 1000);
-    revealControls();
-  }, [loopMode, messages.loopList, messages.loopSingle, onLoopModeChange, revealControls, showTopHud]);
+    revealControlsBriefly();
+  }, [loopMode, messages.loopList, messages.loopSingle, onLoopModeChange, revealControlsBriefly, showTopHud]);
 
   const adjustVolumeByStep = useCallback(
     (delta: number) => {
@@ -808,6 +1108,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         : !v.paused;
       stopFallbackRaf();
       holdSeekActiveRef.current = true;
+      revealControls();
       holdSeekStartTsRef.current = performance.now();
       holdSeekLastWriteTsRef.current = 0;
       const originT = fallbackActiveRef.current ? fallbackVirtualTimeRef.current : v.currentTime;
@@ -844,7 +1145,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
 
       holdSeekRafRef.current = requestAnimationFrame(step);
     },
-    [duration, stopFallbackRaf]
+    [duration, revealControls, stopFallbackRaf]
   );
 
   // Keyboard shortcuts:
@@ -1433,13 +1734,31 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
 
         {/* Top Floating Status Pill (Speed-Up Animated HUD / Rate / Loop / Image Zoom) */}
         <div
-          className={`player-status-pill glass-floating${topStatusVisible ? ' is-visible' : ''}`}
+          className={`player-status-pill${
+            miniMode && speedBoostHudVisible ? ' is-mini-boost' : ' glass-floating'
+          }${topStatusVisible ? ' is-visible' : ''}`}
         >
           {speedBoostHudVisible ? (
             <>
               <span className="speed-arrows" aria-hidden="true">
-                <span className="speed-arrow speed-arrow--1" />
-                <span className="speed-arrow speed-arrow--2" />
+                <svg
+                  className="speed-arrow speed-arrow--1"
+                  viewBox="0 0 12 12"
+                  width="10"
+                  height="10"
+                  fill="currentColor"
+                >
+                  <path d="M2.6 2.15 C2.6 1.25 3.6 0.72 4.35 1.22 L10.05 5.07 C10.7 5.51 10.7 6.49 10.05 6.93 L4.35 10.78 C3.6 11.28 2.6 10.75 2.6 9.85 Z" />
+                </svg>
+                <svg
+                  className="speed-arrow speed-arrow--2"
+                  viewBox="0 0 12 12"
+                  width="10"
+                  height="10"
+                  fill="currentColor"
+                >
+                  <path d="M2.6 2.15 C2.6 1.25 3.6 0.72 4.35 1.22 L10.05 5.07 C10.7 5.51 10.7 6.49 10.05 6.93 L4.35 10.78 C3.6 11.28 2.6 10.75 2.6 9.85 Z" />
+                </svg>
               </span>
               <span>{messages.speedingUp}</span>
             </>
@@ -1463,6 +1782,52 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
           )}
           <span>{volumeHudPct !== null ? `${volumeHudPct}%` : ''}</span>
         </div>
+
+        {/* Real-Time / Preloaded Offline Subtitle Overlay */}
+        {item.kind === 'video' && subtitleMode !== 'off' && !(miniMode && miniAutoHidden) && (
+          <div
+            className={`player-subtitle-overlay${miniMode ? ' is-mini' : ''}${
+              (!miniMode && controlsVisible) || (miniMode && (miniHovered || isTimelineDragging))
+                ? ' is-lifted'
+                : ''
+            }`}
+            aria-live="polite"
+          >
+            {activeSubtitleCue ? (
+              <div className="player-subtitle-box">
+                {subtitleMode === 'original' && (
+                  <div className="player-subtitle-primary">{activeSubtitleCue.text}</div>
+                )}
+                {subtitleMode === 'translated' && (
+                  <div className="player-subtitle-primary">
+                    {activeSubtitleCue.translated || activeSubtitleCue.text}
+                  </div>
+                )}
+                {subtitleMode === 'bilingual' && (
+                  <>
+                    {activeSubtitleCue.translated &&
+                    activeSubtitleCue.translated !== activeSubtitleCue.text ? (
+                      <>
+                        <div className="player-subtitle-secondary">{activeSubtitleCue.text}</div>
+                        <div className="player-subtitle-primary">
+                          {activeSubtitleCue.translated}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="player-subtitle-primary">{activeSubtitleCue.text}</div>
+                    )}
+                  </>
+                )}
+              </div>
+            ) : subtitleUiState === 'starting' || subtitleUiState === 'unavailable' ? (
+              <div className="player-subtitle-status">
+                {subtitleUiState === 'unavailable'
+                  ? messages.subtitleUnavailable
+                  : messages.subtitleStarting}
+              </div>
+            ) : null}
+          </div>
+        )}
 
         {/* Left & Right Edge Navigation Arrows (hidden in Mini-Window mode) */}
         {!miniMode && hasMultiple && (
@@ -1558,6 +1923,178 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
               </div>
 
               <div className="capsule-actions">
+                {/* Offline Real-Time Subtitles & Translation Popover */}
+                <div
+                  ref={subtitleControlRef}
+                  className={`player-subtitle${subtitlePopoverOpen ? ' is-open' : ''}${
+                    subtitleHoverSuppressed ? ' is-suppressed' : ''
+                  }`}
+                  onMouseLeave={() => setSubtitleHoverSuppressed(false)}
+                >
+                  <div className="subtitle-popover glass-floating" role="menu">
+                    <div className="subtitle-popover-head">
+                      <span className="subtitle-popover-title">{messages.subtitles}</span>
+                      {subtitleMode !== 'off' && subtitleUiState === 'ready' && (
+                        <button
+                          type="button"
+                          className="subtitle-regen-btn"
+                          onClick={() => void handleRegenerateSubtitles()}
+                          aria-label={messages.subtitleRegenerate}
+                        >
+                          <RotateCw size={12} strokeWidth={2.2} />
+                          <span>{messages.subtitleRegenerate}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {subtitleMode !== 'off' && (
+                      <div className="subtitle-progress-panel">
+                        {subtitleUiState === 'unavailable' ? (
+                          <div className="subtitle-progress-row">
+                            <span className="subtitle-progress-label">
+                              {messages.subtitleUnavailable}
+                            </span>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="subtitle-progress-item">
+                              <div className="subtitle-progress-row">
+                                <span className="subtitle-progress-label">
+                                  {messages.subtitleAsrLabel}
+                                </span>
+                                <span className="subtitle-progress-pct">
+                                  {subtitleUiState === 'decoding' || subtitleUiState === 'starting'
+                                    ? messages.subtitleDecoding
+                                    : `${subtitleAsrPct}%`}
+                                </span>
+                              </div>
+                              <div className="subtitle-progress-track">
+                                <div
+                                  className={`subtitle-progress-fill${
+                                    subtitleUiState === 'decoding' || subtitleUiState === 'starting'
+                                      ? ' is-indeterminate'
+                                      : ''
+                                  }`}
+                                  style={{
+                                    width: `${
+                                      subtitleUiState === 'decoding' ||
+                                      subtitleUiState === 'starting'
+                                        ? 28
+                                        : subtitleAsrPct
+                                    }%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            {subtitleNeedTranslate && (
+                              <div className="subtitle-progress-item">
+                                <div className="subtitle-progress-row">
+                                  <span className="subtitle-progress-label">
+                                    {messages.subtitleTransLabel}
+                                  </span>
+                                  <span className="subtitle-progress-pct subtitle-progress-pct--trans">
+                                    {`${subtitleTranslatePct}%`}
+                                  </span>
+                                </div>
+                                <div className="subtitle-progress-track">
+                                  <div
+                                    className="subtitle-progress-fill subtitle-progress-fill--trans"
+                                    style={{ width: `${subtitleTranslatePct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="subtitle-mode-list">
+                      {(
+                        [
+                          { value: 'off', label: messages.subtitleOff },
+                          { value: 'original', label: messages.subtitleOriginal },
+                          { value: 'bilingual', label: messages.subtitleBilingual },
+                          { value: 'translated', label: messages.subtitleTranslated },
+                        ] as { value: SubtitleMode; label: string }[]
+                      ).map((opt) => {
+                        const active = subtitleMode === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={active}
+                            className={`rate-option subtitle-mode-option${
+                              active ? ' is-active' : ''
+                            }`}
+                            onClick={() => {
+                              onSubtitleModeChange(opt.value);
+                              setSubtitlePopoverOpen(false);
+                              setSubtitleHoverSuppressed(true);
+                              revealControls();
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {subtitleMode !== 'off' && (
+                      <>
+                        <div className="subtitle-popover-divider" />
+                        <div className="subtitle-popover-subhead">
+                          {messages.subtitleSourceLang}
+                        </div>
+                        <div className="subtitle-lang-grid">
+                          {SUBTITLE_SOURCE_OPTIONS.map((opt) => {
+                            const active = subtitleSourceLang === opt.value;
+                            const label =
+                              opt.value === 'auto' ? messages.subtitleAutoDetect : opt.label;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                className={`subtitle-lang-chip${active ? ' is-active' : ''}${
+                                  opt.value === 'auto' ? ' is-wide' : ''
+                                }`}
+                                onClick={() => {
+                                  onSubtitleSourceLangChange(opt.value);
+                                  revealControls();
+                                }}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`capsule-icon-btn${
+                      subtitleMode !== 'off' ? ' capsule-icon-btn--accent' : ''
+                    }`}
+                    onClick={() => {
+                      if (subtitleMode !== 'off') {
+                        lastActiveSubtitleModeRef.current = subtitleMode;
+                        onSubtitleModeChange('off');
+                      } else {
+                        onSubtitleModeChange(lastActiveSubtitleModeRef.current || 'bilingual');
+                      }
+                      revealControls();
+                    }}
+                    aria-label={messages.subtitles}
+                    aria-pressed={subtitleMode !== 'off'}
+                  >
+                    <Captions size={17} strokeWidth={2} />
+                  </button>
+                </div>
+
                 {/* Playback Rate Hover/Click Popover */}
               <div
                 ref={rateControlRef}
@@ -1713,25 +2250,28 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
               onPointerCancel={handleTimelinePointerUp}
             >
               {wavePath && (
-                <svg
-                  className="player-waveform-svg"
-                  viewBox="0 0 480 22"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  <defs>
-                    <linearGradient id={waveGradId} x1="0" y1="0" x2="1" y2="0">
-                      <stop offset={`${progressPct}%`} stopColor="var(--wave-played)" />
-                      <stop offset={`${progressPct}%`} stopColor="var(--wave-unplayed)" />
-                    </linearGradient>
-                  </defs>
-                  <path d={wavePath} fill={`url(#${waveGradId})`} stroke="none" />
-                </svg>
+                <div className="player-waveform-wrap" aria-hidden="true">
+                  <svg
+                    className="player-waveform-svg"
+                    viewBox="0 0 480 22"
+                    preserveAspectRatio="none"
+                  >
+                    <path d={wavePath} fill="var(--wave-unplayed)" stroke="none" />
+                  </svg>
+                  <svg
+                    className="player-waveform-svg player-waveform-svg--played"
+                    viewBox="0 0 480 22"
+                    preserveAspectRatio="none"
+                    style={{ clipPath: `inset(0 ${(100 - progressPct).toFixed(4)}% 0 0)` }}
+                  >
+                    <path d={wavePath} fill="var(--wave-played)" stroke="none" />
+                  </svg>
+                </div>
               )}
               <div className="player-bottom-track">
                 <div
                   className="player-bottom-track-fill"
-                  style={{ width: `${progressPct}%` }}
+                  style={{ clipPath: `inset(0 ${(100 - progressPct).toFixed(4)}% 0 0)` }}
                 />
               </div>
               <div
@@ -1840,17 +2380,17 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
               </>
             )}
 
-            <div
-              className="mini-bottombar no-drag"
-              onPointerDown={(e) => e.stopPropagation()}
-              onPointerUp={(e) => e.stopPropagation()}
-              onClick={(e) => e.stopPropagation()}
-            >
+            <div className="mini-bottombar no-drag">
               <div className="mini-bottom-row">
                 <button
                   type="button"
                   className="mini-icon-btn"
-                  onClick={togglePlay}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerUp={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    togglePlay();
+                  }}
                   data-tooltip={isPlaying ? messages.pause : messages.play}
                   data-tooltip-pos="top"
                   data-tooltip-align="left"
@@ -1868,7 +2408,10 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                 <button
                   type="button"
                   className="mini-icon-btn"
-                  onClick={() => {
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerUp={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
                     if (muted && volume === 0) {
                       onVolumeChange(0.5, false);
                     } else {
@@ -1897,6 +2440,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                 onPointerMove={handleTimelinePointerMove}
                 onPointerUp={handleTimelinePointerUp}
                 onPointerCancel={handleTimelinePointerUp}
+                onClick={(e) => e.stopPropagation()}
               >
                 <div className="mini-track">
                   <div className="mini-track-fill" style={{ width: `${progressPct}%` }} />

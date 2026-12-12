@@ -9,7 +9,7 @@
  */
 
 const WAVEFORM_BUCKETS = 96;
-const MAX_AUDIO_FILE_BYTES = 260 * 1024 * 1024; // 260 MB ceiling for renderer PCM decode
+const MAX_AUDIO_FILE_BYTES = 600 * 1024 * 1024; // 600 MB ceiling for exact PCM loudness waveform
 const MAX_CACHE_ENTRIES = 48;
 
 const waveformCache = new Map<string, number[] | null>();
@@ -197,12 +197,13 @@ export function buildSmoothWaveformPath(
   if (n < 2) return '';
 
   const pts: Array<[number, number]> = new Array(n);
-  const dx = width / (n - 1);
+  const bucketW = width / n;
   const minPeakH = 2;
   const maxPeakH = Math.max(4, height - 1);
 
   for (let i = 0; i < n; i++) {
-    const x = i * dx;
+    // Align each bucket's peak cleanly to its exact time-interval center ((i + 0.5) / n)
+    const x = i === 0 ? 0 : i === n - 1 ? width : (i + 0.5) * bucketW;
     const clamped = Math.max(0, Math.min(1, peaks[i]));
     const y = height - (minPeakH + clamped * (maxPeakH - minPeakH));
     pts[i] = [x, y];

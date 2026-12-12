@@ -5,6 +5,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { app, net, Notification, session, shell } from 'electron';
 import { UpdateState } from './types';
+import { getMainStrings, resolveEffectiveLocale } from './i18n';
+import { loadSettings } from './settingsStore';
 
 const REPO_OWNER = 'Ascent0117';
 const REPO_NAME = 'Wallpaper-Plus-Plus';
@@ -437,17 +439,10 @@ export class AppUpdater {
 
   private showWindowsUpdateNotification(latestVersion: string, releaseNotes?: string): void {
     if (!Notification.isSupported()) return;
-    const isZh = (app.getLocale() || '').toLowerCase().startsWith('zh');
-    const title = isZh
-      ? `Wallpaper++ v${latestVersion} 新版本可用`
-      : `Wallpaper++ v${latestVersion} Available`;
-    const body = isZh
-      ? releaseNotes
-        ? `${releaseNotes}\n点击立即静默更新`
-        : '点击通知即可立即静默更新软件'
-      : releaseNotes
-      ? `${releaseNotes}\nClick to silently update now`
-      : 'Click to silently update now';
+    const locale = resolveEffectiveLocale(loadSettings().language, app.getLocale());
+    const t = getMainStrings(locale);
+    const title = t.updateAvailableTitle(latestVersion);
+    const body = releaseNotes ? `${releaseNotes}\n${t.updateAvailableBody}` : t.updateAvailableBody;
 
     const iconPath = this.getIconPath();
     const notif = new Notification({
