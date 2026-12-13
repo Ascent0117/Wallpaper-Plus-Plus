@@ -81,6 +81,8 @@
   flex: 1;
   min-width: 0;
   height: 100%;
+  padding: 0 4px 0 0;
+  box-sizing: border-box;
   font-size: 13px;
   line-height: var(--lh-body);
   color: var(--text-primary);

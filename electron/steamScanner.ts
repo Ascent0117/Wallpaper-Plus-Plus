@@ -149,8 +149,23 @@ interface ProjectJson {
   type?: string;
   file?: string;
   preview?: string;
+  tags?: string[] | string;
   contentrating?: string;
   contentRating?: string;
+}
+
+function parseProjectTags(project: ProjectJson | null): string[] | undefined {
+  const raw = project?.tags;
+  if (!raw) return undefined;
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+    ? raw.split(/[,;]+/)
+    : [];
+  const cleaned = list
+    .map((t) => (typeof t === 'string' ? t.trim() : ''))
+    .filter((t) => t.length > 0);
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 function parseContentRating(project: ProjectJson | null): {
@@ -317,6 +332,7 @@ function scanWorkshopRoot(rootPath: string, seenPaths: Set<string>, out: MediaIt
 
     seenPaths.add(key);
     const title = (project?.title || '').trim() || path.parse(canonical).name;
+    const tags = parseProjectTags(project);
 
     out.push({
       id: makeId(canonical),
@@ -327,6 +343,7 @@ function scanWorkshopRoot(rootPath: string, seenPaths: Set<string>, out: MediaIt
       previewUrl: isVideo ? previewUrl : buildMediaUrl(canonical),
       source: 'workshop',
       workshopId,
+      tags,
       folderPath: itemDir,
       sizeBytes: stat.size,
       mtimeMs: stat.mtimeMs,
@@ -356,6 +373,7 @@ function scanCustomDir(
   if (localProject) {
     const typeLower = (localProject.type || '').toLowerCase();
     const rating = parseContentRating(localProject);
+    const localTags = parseProjectTags(localProject);
     const previewFile = findPreviewFile(dirPath, localProject);
 
     if (typeLower === 'scene' || typeLower === 'web' || typeLower === 'application') {
@@ -372,6 +390,7 @@ function scanCustomDir(
               mediaUrl: buildMediaUrl(previewFile),
               previewUrl: buildMediaUrl(previewFile),
               source: 'custom',
+              tags: localTags,
               folderPath: dirPath,
               sizeBytes: stat.size,
               mtimeMs: stat.mtimeMs,
@@ -406,6 +425,7 @@ function scanCustomDir(
               mediaUrl: buildMediaUrl(target),
               previewUrl: isVideo ? previewUrl : buildMediaUrl(target),
               source: 'custom',
+              tags: localTags,
               folderPath: dirPath,
               sizeBytes: stat.size,
               mtimeMs: stat.mtimeMs,

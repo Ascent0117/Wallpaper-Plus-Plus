@@ -11,6 +11,7 @@ export interface MediaItem {
   previewUrl: string | null;
   source: 'workshop' | 'custom';
   workshopId?: string;
+  tags?: string[];
   folderPath: string;
   sizeBytes: number;
   mtimeMs: number;
@@ -206,6 +207,7 @@ export interface WppApi {
   ) => Promise<{ ok: boolean; canceled?: boolean; count: number; destDir?: string }>;
   openInExplorer: (filePath: string) => Promise<boolean>;
   openInSteam: (workshopId: string) => Promise<boolean>;
+  openWorkshopSearch: (query: string, mediaKind?: MediaKind) => Promise<boolean>;
   applyInWallpaperEngine: (payload: {
     folderPath: string;
     filePath: string;
@@ -325,6 +327,13 @@ export interface WppApi {
   deleteQualityModels: () => Promise<SubtitleModelInfo>;
   onSubtitleModelDownload: (cb: (ev: SubtitleModelDownloadEvent) => void) => () => void;
   getSystemIdleTime: () => Promise<number>;
+  getTitleTranslations: () => Promise<{ locale: AppLocale; entries: Record<string, string> }>;
+  onTitleTranslationsUpdated: (
+    cb: (data: { locale: AppLocale; entries: Record<string, string> }) => void
+  ) => () => void;
+  onTitleTranslationsReplaced: (
+    cb: (data: { locale: AppLocale; entries: Record<string, string> }) => void
+  ) => () => void;
 }
 
 declare global {

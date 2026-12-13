@@ -2174,6 +2174,109 @@ export class LocalSubtitleEngine {
     }
   }
 
+  public isTranslatorAvailable(): boolean {
+    const assets = this.resolveAssets();
+    return Boolean(assets.llamaExe && assets.translateModel);
+  }
+
+  /**
+   * Silently batch-translates wallpaper titles into the current UI language using the local
+   * offline Qwen2.5 server so cross-language search also works for rare/proper-noun titles
+   * outside the instant 7-language dictionary. Never emits subtitle progress events.
+   */
+  public async translateTitlesBatch(
+    titles: string[],
+    targetLang: AppLocale
+  ): Promise<string[]> {
+    const results = new Array<string>(titles.length).fill('');
+    if (titles.length === 0) return results;
+
+    const assets = this.resolveAssets();
+    if (!assets.llamaExe || !assets.translateModel) return results;
+
+    this.clearIdleTimer();
+    const ok = await this.ensureLlamaRunning(assets.llamaExe, assets.translateModel);
+    if (!ok || !this.llamaPort) return results;
+
+    const langName = TARGET_LANG_NAME[targetLang] || targetLang;
+    const cleaned = titles.map((t) => t.replace(/\s+/g, ' ').trim());
+    const numberedInput = cleaned.map((t, i) => `[${i + 1}] ${t}`).join('\n');
+
+    const systemPrompt = [
+      `You are a wallpaper title translator. Translate each numbered wallpaper title into natural ${langName}.`,
+      `Rules:`,
+      `1. Preserve the exact [1]..[${cleaned.length}] numbering, one line per item.`,
+      `2. Output ONLY the translated title on each line — no quotes, no explanations, no original text appended.`,
+      `3. Translate anime/game/character/scene names naturally into ${langName}; keep resolution tags like 4K/60fps intact.`,
+      targetLang === 'zh-CN'
+        ? `4. Strictly use Simplified Chinese (简体中文) only.`
+        : targetLang === 'zh-TW'
+          ? `4. Strictly use Traditional Chinese (繁體中文) only.`
+          : `4. Output strictly in ${langName} only.`,
+    ].join('\n');
+
+    try {
+      const resp = await httpPostJson<{
+        choices?: Array<{ message?: { content?: string } }>;
+      }>(
+        `http://127.0.0.1:${this.llamaPort}/v1/chat/completions`,
+        {
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: numberedInput },
+          ],
+          temperature: 0.1,
+          top_p: 0.7,
+          repeat_penalty: 1.15,
+          max_tokens: Math.min(512, cleaned.length * 48),
+          cache_prompt: true,
+          stream: false,
+        },
+        24000
+      );
+
+      this.scheduleIdleShutdown(5 * 60 * 1000);
+      const rawOut = (resp?.choices?.[0]?.message?.content || '').trim();
+      const nonEmptyLines = rawOut
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const parsed = new Map<number, string>();
+      for (const line of nonEmptyLines) {
+        const m = /^(?:\[(\d+)\]|[\(（](\d+)[\)）]|(\d+)[\.、:：\)\]])\s*(.+)$/.exec(line);
+        if (m) {
+          const idx = Number(m[1] || m[2] || m[3]) - 1;
+          const val = postProcessTranslation(m[4], targetLang);
+          if (idx >= 0 && idx < cleaned.length && val && !parsed.has(idx)) {
+            parsed.set(idx, val);
+          }
+        }
+      }
+      if (parsed.size === 0 && nonEmptyLines.length === cleaned.length) {
+        for (let i = 0; i < nonEmptyLines.length; i++) {
+          const val = postProcessTranslation(nonEmptyLines[i], targetLang);
+          if (val) parsed.set(i, val);
+        }
+      }
+
+      for (let i = 0; i < cleaned.length; i++) {
+        const val = parsed.get(i);
+        if (
+          val &&
+          val.length <= Math.max(80, cleaned[i].length * 4) &&
+          !hasForeignScriptLeak(val, targetLang, cleaned[i])
+        ) {
+          results[i] = val;
+        }
+      }
+    } catch {
+      // Non-fatal: partial results or empty array returned cleanly
+    }
+
+    return results;
+  }
+
   /**
    * Translates multiple subtitle cues with per-cue language detection so mixed-language
    * videos skip lines already in the target language and translate each line accurately.

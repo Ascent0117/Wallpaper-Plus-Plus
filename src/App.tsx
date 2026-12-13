@@ -14,6 +14,11 @@ import { PlayerPage } from './pages/PlayerPage';
 import { BackgroundSubtitleStatus, ThemePage } from './pages/ThemePage';
 import { getMessages, resolveEffectiveLocale, Locale } from './i18n/strings';
 import { applyThemeCssVars, runRadialThemeTransition } from './theme/applyTheme';
+import {
+  mergeOfflineTitleTranslations,
+  scoreMediaSearch,
+  setOfflineTitleTranslations,
+} from './utils/fuzzySearch';
 import { generateSubtitlesOneShot } from './utils/subtitleGenerator';
 import {
   AppearanceMode,
@@ -116,7 +121,7 @@ export const App: React.FC = () => {
   });
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
-    currentVersion: '1.3.1',
+    currentVersion: '1.3.2',
     latestVersion: null,
     releaseNotes: null,
     progress: 0,
@@ -403,6 +408,33 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const [titleTranslationRev, setTitleTranslationRev] = useState(0);
+
+  useEffect(() => {
+    void window.wpp?.getTitleTranslations().then((data) => {
+      if (data?.entries) {
+        setOfflineTitleTranslations(data.entries);
+        setTitleTranslationRev((v) => v + 1);
+      }
+    });
+    const unsubUpdate = window.wpp?.onTitleTranslationsUpdated((data) => {
+      if (data?.entries) {
+        mergeOfflineTitleTranslations(data.entries);
+        setTitleTranslationRev((v) => v + 1);
+      }
+    });
+    const unsubReplace = window.wpp?.onTitleTranslationsReplaced((data) => {
+      if (data?.entries) {
+        setOfflineTitleTranslations(data.entries);
+        setTitleTranslationRev((v) => v + 1);
+      }
+    });
+    return () => {
+      unsubUpdate?.();
+      unsubReplace?.();
+    };
+  }, []);
+
   useEffect(() => {
     void window.wpp?.getSubtitleModelInfo().then((info) => {
       if (info) setSubtitleModelInfo(info);
@@ -427,7 +459,7 @@ export const App: React.FC = () => {
         if (info) setSubtitleModelInfo(info);
       });
     }
-  }, [route, settingsTab]);
+  }, [route, settingsTab, titleTranslationRev]);
 
   const handleClearSubtitleCache = useCallback(async () => {
     if (!window.wpp) return;
@@ -1156,10 +1188,15 @@ export const App: React.FC = () => {
     [rawTabItems, hiddenSet, showHidden]
   );
   const activeItems: MediaItem[] = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
+    const scoreMap = q ? new Map<string, number>() : null;
     const filtered = visibleRawTabItems.filter((item) => {
       if (!matchesContentFilter(item, settings.contentFilter)) return false;
-      if (q && !item.title.toLowerCase().includes(q)) return false;
+      if (q) {
+        const s = scoreMediaSearch(item, q);
+        if (s <= 0) return false;
+        scoreMap!.set(item.id, s);
+      }
       return true;
     });
 
@@ -1173,6 +1210,12 @@ export const App: React.FC = () => {
       });
 
     return [...filtered].sort((a, b) => {
+      if (scoreMap) {
+        const sa = scoreMap.get(a.id) ?? 0;
+        const sb = scoreMap.get(b.id) ?? 0;
+        if (Math.abs(sb - sa) > 0.5) return sb - sa;
+      }
+
       if (settings.sortBy === 'recent') {
         const ra = rv[a.id] ?? 0;
         const rb = rv[b.id] ?? 0;
@@ -1200,6 +1243,7 @@ export const App: React.FC = () => {
     locale,
     visibleRawTabItems,
     searchQuery,
+    titleTranslationRev,
     settings.contentFilter,
     settings.recentViews,
     settings.sortBy,
@@ -1281,6 +1325,10 @@ export const App: React.FC = () => {
       window.wpp?.openInSteam(item.workshopId);
     }
   }, []);
+
+  const handleOpenWorkshopSearch = useCallback(() => {
+    void window.wpp?.openWorkshopSearch(searchQuery.trim(), activeTab);
+  }, [activeTab, searchQuery]);
 
   const handleApplyWallpaperEngine = useCallback(
     async (item: MediaItem) => {
@@ -1562,7 +1610,7 @@ export const App: React.FC = () => {
               onUnhideSelected={() => handleUnhideItems(Array.from(selectedIds))}
               onHideItem={(item) => handleHideItems([item.id])}
               onUnhideItem={(item) => handleUnhideItems([item.id])}
-              onClearSearch={() => setSearchQuery('')}
+              onOpenWorkshopSearch={handleOpenWorkshopSearch}
               onShowAllFilter={() => updateSettings({ contentFilter: 'all' })}
               onSelect={(item) => {
                 // Snapshot current sorted list so recording recentView never shifts the playing video

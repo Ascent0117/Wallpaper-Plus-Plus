@@ -103,7 +103,25 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
+  const [searchDraft, setSearchDraft] = useState(searchQuery);
+  const isComposingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isComposingRef.current) {
+      setSearchDraft(searchQuery);
+    }
+  }, [searchQuery]);
+
+  const keepInputEndVisible = () => {
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      if (el.selectionStart === el.value.length && el.selectionEnd === el.value.length) {
+        el.scrollLeft = el.scrollWidth;
+      }
+    });
+  };
   const sortWrapRef = useRef<HTMLDivElement>(null);
   const sortOpenTimerRef = useRef<number | null>(null);
   const sortCloseTimerRef = useRef<number | null>(null);
@@ -161,7 +179,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     }
   };
 
-  const showSearchBox = searchOpen || searchQuery.length > 0;
+  const showSearchBox = searchOpen || searchQuery.length > 0 || searchDraft.length > 0;
   const hideChromeControls = isLocked || isOnboarding;
   const showSafe = contentFilter === 'all' || contentFilter === 'safe';
   const showAdult = contentFilter === 'all' || contentFilter === 'adult';
@@ -323,25 +341,48 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                     ref={inputRef}
                     type="text"
                     className="search-pill-input"
-                    value={searchQuery}
+                    value={searchDraft}
                     placeholder={messages.search}
-                    onChange={(e) => onSearchChange(e.target.value)}
+                    onCompositionStart={() => {
+                      isComposingRef.current = true;
+                    }}
+                    onCompositionUpdate={() => {
+                      keepInputEndVisible();
+                    }}
+                    onCompositionEnd={(e) => {
+                      isComposingRef.current = false;
+                      const val = e.currentTarget.value;
+                      setSearchDraft(val);
+                      onSearchChange(val);
+                      keepInputEndVisible();
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSearchDraft(val);
+                      if (!isComposingRef.current) {
+                        onSearchChange(val);
+                      }
+                      keepInputEndVisible();
+                    }}
                     onBlur={() => {
-                      if (!searchQuery.trim()) setSearchOpen(false);
+                      if (!searchDraft.trim() && !searchQuery.trim()) setSearchOpen(false);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
+                      if (e.key === 'Escape' && !isComposingRef.current) {
+                        setSearchDraft('');
                         onSearchChange('');
                         setSearchOpen(false);
                       }
                     }}
                   />
-                  {searchQuery && (
+                  {(searchDraft || searchQuery) && (
                     <button
                       type="button"
                       className="search-pill-clear"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
+                        isComposingRef.current = false;
+                        setSearchDraft('');
                         onSearchChange('');
                         inputRef.current?.focus();
                       }}

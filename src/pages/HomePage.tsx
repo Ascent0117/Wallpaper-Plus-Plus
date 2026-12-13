@@ -35,7 +35,7 @@ interface HomePageProps {
   onUnhideSelected: () => void;
   onHideItem: (item: MediaItem) => void;
   onUnhideItem: (item: MediaItem) => void;
-  onClearSearch: () => void;
+  onOpenWorkshopSearch: () => void;
   onShowAllFilter: () => void;
   onSelect: (item: MediaItem) => void;
   onOpenDetails: (item: MediaItem) => void;
@@ -279,7 +279,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onUnhideSelected,
   onHideItem,
   onUnhideItem,
-  onClearSearch,
+  onOpenWorkshopSearch,
   onShowAllFilter,
   onSelect,
   onOpenDetails,
@@ -882,9 +882,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <button
                   type="button"
                   className="pill-btn pill-btn--accent"
-                  onClick={onClearSearch}
+                  onClick={onOpenWorkshopSearch}
                 >
-                  <span>{messages.clear}</span>
+                  <span className="inline-label-icon">
+                    <ExternalLink size={15} strokeWidth={2} />
+                  </span>
+                  <span>{messages.searchInWorkshop}</span>
                 </button>
               ) : hiddenByFilter ? (
                 <button
@@ -916,6 +919,19 @@ export const HomePage: React.FC<HomePageProps> = ({
               )}
             </div>
           </Card3D>
+          {!isSearching && !hiddenByFilter && (
+            <div className="empty-workshop-hint">
+              <span>{messages.emptyWorkshopPrefix}</span>
+              <button
+                type="button"
+                className="home-footer-link"
+                onClick={onOpenWorkshopSearch}
+              >
+                {messages.gridFooterWorkshop}
+              </button>
+              {messages.emptyWorkshopSuffix && <span>{messages.emptyWorkshopSuffix}</span>}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -948,6 +964,18 @@ export const HomePage: React.FC<HomePageProps> = ({
             onCardContextMenu={handleCardContextMenu}
           />
         ))}
+      </div>
+
+      <div className="home-grid-footer">
+        <span>{messages.gridFooterPrefix}</span>
+        <button
+          type="button"
+          className="home-footer-link"
+          onClick={onOpenWorkshopSearch}
+        >
+          {messages.gridFooterWorkshop}
+        </button>
+        {messages.gridFooterSuffix && <span>{messages.gridFooterSuffix}</span>}
       </div>
 
       {/* Portaled overlays (kept outside .scroll-area so top fade mask never clips context menus or marquee) */}

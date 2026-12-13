@@ -47,6 +47,8 @@ const api = {
     ipcRenderer.invoke('media:openInExplorer', filePath),
   openInSteam: (workshopId: string): Promise<boolean> =>
     ipcRenderer.invoke('media:openInSteam', workshopId),
+  openWorkshopSearch: (query: string, mediaKind?: 'video' | 'image'): Promise<boolean> =>
+    ipcRenderer.invoke('media:openWorkshopSearch', { query, mediaKind }),
   applyInWallpaperEngine: (payload: {
     folderPath: string;
     filePath: string;
@@ -252,6 +254,28 @@ const api = {
     return () => ipcRenderer.removeListener('subtitle:modelDownload', listener);
   },
   getSystemIdleTime: (): Promise<number> => ipcRenderer.invoke('system:getIdleTime'),
+  getTitleTranslations: (): Promise<{ locale: AppLocale; entries: Record<string, string> }> =>
+    ipcRenderer.invoke('search:getTitleTranslations'),
+  onTitleTranslationsUpdated: (
+    cb: (data: { locale: AppLocale; entries: Record<string, string> }) => void
+  ): (() => void) => {
+    const listener = (
+      _evt: Electron.IpcRendererEvent,
+      data: { locale: AppLocale; entries: Record<string, string> }
+    ) => cb(data);
+    ipcRenderer.on('search:titleTranslationsUpdated', listener);
+    return () => ipcRenderer.removeListener('search:titleTranslationsUpdated', listener);
+  },
+  onTitleTranslationsReplaced: (
+    cb: (data: { locale: AppLocale; entries: Record<string, string> }) => void
+  ): (() => void) => {
+    const listener = (
+      _evt: Electron.IpcRendererEvent,
+      data: { locale: AppLocale; entries: Record<string, string> }
+    ) => cb(data);
+    ipcRenderer.on('search:titleTranslationsReplaced', listener);
+    return () => ipcRenderer.removeListener('search:titleTranslationsReplaced', listener);
+  },
 };
 
 contextBridge.exposeInMainWorld('wpp', api);

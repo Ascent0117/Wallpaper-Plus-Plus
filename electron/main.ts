@@ -22,6 +22,7 @@ import { extractMediaDetails, findProjectJsonPath } from './mediaMetadata';
 import { extractMediaEnergyProfile } from './mediaEnergy';
 import { getMainStrings, resolveEffectiveLocale } from './i18n';
 import { LocalSubtitleEngine } from './subtitleEngine';
+import { TitleTranslationIndex } from './titleTranslationIndex';
 import {
   clearLockSecret,
   getLockStatus,
@@ -125,6 +126,9 @@ const isSilentLaunch = process.argv.includes('--silent');
 const allowedRoots = new Set<string>();
 const desktopBridge = new DesktopBridge();
 const subtitleEngine = new LocalSubtitleEngine();
+const titleTranslationIndex = new TitleTranslationIndex(subtitleEngine);
+let lastScannedTitles: string[] = [];
+let isViewingMedia = false;
 let appUpdater: AppUpdater | null = null;
 let activeHotkeyAccelerator = '';
 let isRecordingHotkey = false;
@@ -889,11 +893,35 @@ function createWindow(showOnReady = true): void {
 }
 
 function registerIpcHandlers(): void {
+  const isTitleIndexingPaused = (): boolean => {
+    if (isViewingMedia) return true;
+    try {
+      return powerMonitor.getSystemIdleTime() < 10;
+    } catch {
+      return false;
+    }
+  };
+
+  const syncScannedTitles = (result: { videos: Array<{ title: string }>; images: Array<{ title: string }> }) => {
+    lastScannedTitles = [
+      ...result.videos.map((v) => v.title),
+      ...result.images.map((img) => img.title),
+    ];
+    const current = loadSettings();
+    if (!current.backgroundSubtitleGen) {
+      titleTranslationIndex.stop();
+      return;
+    }
+    const activeLocale = resolveEffectiveLocale(current.language, app.getLocale());
+    titleTranslationIndex.syncLibrary(lastScannedTitles, activeLocale, isTitleIndexingPaused);
+  };
+
   ipcMain.handle('media:scan', () => {
     const settings = loadSettings();
     const result = scanAllMedia(settings.customFolders);
     updateAllowedRoots(result.workshopPaths, result.customFolders);
     subtitleEngine.pruneDeletedSubtitleCaches();
+    syncScannedTitles(result);
     return result;
   });
 
@@ -914,6 +942,7 @@ function registerIpcHandlers(): void {
     saveSettings({ customFolders: nextFolders });
     const result = scanAllMedia(nextFolders);
     updateAllowedRoots(result.workshopPaths, result.customFolders);
+    syncScannedTitles(result);
     return result;
   });
 
@@ -926,6 +955,7 @@ function registerIpcHandlers(): void {
     saveSettings({ customFolders: nextFolders });
     const result = scanAllMedia(nextFolders);
     updateAllowedRoots(result.workshopPaths, result.customFolders);
+    syncScannedTitles(result);
     return result;
   });
 
@@ -951,6 +981,26 @@ function registerIpcHandlers(): void {
     }
     if (typeof safePartial.language === 'string') {
       rebuildTrayMenu();
+      const nextLocale = resolveEffectiveLocale(updated.language, app.getLocale());
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('search:titleTranslationsReplaced', {
+          locale: nextLocale,
+          entries: titleTranslationIndex.getMapForLocale(nextLocale),
+        });
+      }
+      if (updated.backgroundSubtitleGen && lastScannedTitles.length > 0) {
+        titleTranslationIndex.syncLibrary(lastScannedTitles, nextLocale, isTitleIndexingPaused);
+      } else {
+        titleTranslationIndex.stop();
+      }
+    }
+    if (typeof safePartial.backgroundSubtitleGen === 'boolean') {
+      if (updated.backgroundSubtitleGen && lastScannedTitles.length > 0) {
+        const activeLocale = resolveEffectiveLocale(updated.language, app.getLocale());
+        titleTranslationIndex.syncLibrary(lastScannedTitles, activeLocale, isTitleIndexingPaused);
+      } else if (!updated.backgroundSubtitleGen) {
+        titleTranslationIndex.stop();
+      }
     }
     if (
       safePartial.subtitleModelTier === 'auto' ||
@@ -983,8 +1033,29 @@ function registerIpcHandlers(): void {
       return 0;
     }
   });
-  ipcMain.handle('subtitle:getCacheStats', () => subtitleEngine.getCacheStats());
-  ipcMain.handle('subtitle:clearCache', () => subtitleEngine.clearAllCaches());
+  ipcMain.handle('subtitle:getCacheStats', () => {
+    const sub = subtitleEngine.getCacheStats();
+    const titles = titleTranslationIndex.getCacheStats();
+    return {
+      count: sub.count + titles.count,
+      totalBytes: sub.totalBytes + titles.totalBytes,
+    };
+  });
+  ipcMain.handle('subtitle:clearCache', () => {
+    const sub = subtitleEngine.clearAllCaches();
+    const titles = titleTranslationIndex.clear();
+    const activeLocale = resolveEffectiveLocale(loadSettings().language, app.getLocale());
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('search:titleTranslationsReplaced', {
+        locale: activeLocale,
+        entries: {},
+      });
+    }
+    return {
+      removed: sub.removed + titles.removed,
+      freedBytes: sub.freedBytes + titles.freedBytes,
+    };
+  });
   ipcMain.handle(
     'subtitle:deleteCache',
     (
@@ -1220,6 +1291,36 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(
+    'media:openWorkshopSearch',
+    async (_evt, payload?: { query?: string; mediaKind?: 'video' | 'image' }) => {
+      const q = String(payload?.query || '')
+        .trim()
+        .slice(0, 200);
+      const params = ['appid=431960', 'section=readytouseitems'];
+      if (q) {
+        params.push(`searchtext=${encodeURIComponent(q)}`, 'browsesort=textsearch');
+      }
+      if (payload?.mediaKind === 'video') {
+        params.push('requiredtags%5B%5D=Video');
+      } else if (payload?.mediaKind === 'image') {
+        params.push('excludedtags%5B%5D=Video');
+      }
+      const webUrl = `https://steamcommunity.com/workshop/browse/?${params.join('&')}`;
+      try {
+        await shell.openExternal(`steam://openurl/${webUrl}`);
+        return true;
+      } catch {
+        try {
+          await shell.openExternal(webUrl);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    }
+  );
+
+  ipcMain.handle(
     'media:applyInWallpaperEngine',
     (_evt, payload: { folderPath: string; filePath: string }) => {
       const projPath = findProjectJsonPath(payload.folderPath, payload.filePath);
@@ -1380,8 +1481,18 @@ function registerIpcHandlers(): void {
     }
     return appUpdater.cancelDownload();
   });
+  ipcMain.handle('search:getTitleTranslations', () => {
+    const settings = loadSettings();
+    const activeLocale = resolveEffectiveLocale(settings.language, app.getLocale());
+    return {
+      locale: activeLocale,
+      entries: titleTranslationIndex.getMapForLocale(activeLocale),
+    };
+  });
+
   ipcMain.handle('app:setViewingMedia', (_evt, viewing: boolean) => {
-    appUpdater?.setViewingMedia(Boolean(viewing));
+    isViewingMedia = Boolean(viewing);
+    appUpdater?.setViewingMedia(isViewingMedia);
   });
 
   ipcMain.handle(
@@ -1541,6 +1652,11 @@ if (!gotLock) {
         mainWindow.webContents.send('subtitle:modelDownload', ev);
       }
     });
+    titleTranslationIndex.onUpdate((locale, entries) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('search:titleTranslationsUpdated', { locale, entries });
+      }
+    });
 
     if (isSilentLaunch) {
       // Zero-renderer silent boot: only Tray + Desktop Helper + Global Hotkey run (~25MB RAM)
@@ -1572,6 +1688,7 @@ if (!gotLock) {
     appUpdater?.applyPendingOnQuit();
     appUpdater?.stop();
     globalShortcut.unregisterAll();
+    titleTranslationIndex.stop();
     subtitleEngine.shutdownNow();
     desktopBridge.shutdown();
     if (tray) {

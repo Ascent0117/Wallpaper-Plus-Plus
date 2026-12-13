@@ -136,7 +136,7 @@
   }
 
   let currentLang = resolveInitialLang();
-  let latestReleaseVer = '1.3.1';
+  let latestReleaseVer = '1.3.2';
 
   function getUiStr(key) {
     const pack = WPP_I18N.ui?.[currentLang] || WPP_I18N.ui?.['zh-CN'] || {};
@@ -188,37 +188,57 @@
   }
 
   function applyMaterial() {
+    // 1. In-App UI Material (关闭 / 玻璃 / 模糊) -> controls cards, panels, pills, popovers, dropdowns
     let surfaceAlpha = 0.54;
-    let elevatedAlpha = 0.66;
-    let stageAlpha = 0.68;
-    let blurPx = 24;
+    let elevatedAlpha = 0.64;
+    let blurPx = 22;
+    let saturatePct = 155;
+    let glassSheen = 'none';
 
     if (materialMode === 'off') {
       surfaceAlpha = 1.0;
       elevatedAlpha = 1.0;
-      stageAlpha = 1.0;
       blurPx = 0;
+      saturatePct = 100;
+      glassSheen = 'none';
     } else if (materialMode === 'transparent') {
-      const map = {
-        low: [0.46, 0.56, 0.68],
-        medium: [0.22, 0.34, 0.42],
-        high: [0.08, 0.20, 0.16],
-      };
-      [surfaceAlpha, elevatedAlpha, stageAlpha] = map[materialLevel] || map.medium;
+      // 玻璃 (Glass): crystal-clear translucent glass with diagonal specular highlight & ZERO blur
+      const map = resolvedDark
+        ? { low: [0.64, 0.72], medium: [0.46, 0.54], high: [0.28, 0.38] }
+        : { low: [0.70, 0.78], medium: [0.52, 0.60], high: [0.34, 0.44] };
+      [surfaceAlpha, elevatedAlpha] = map[materialLevel] || map.medium;
       blurPx = 0;
+      saturatePct = 100;
+      glassSheen = resolvedDark
+        ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.02) 46%, rgba(255, 255, 255, 0.06) 100%)'
+        : 'linear-gradient(135deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.10) 48%, rgba(255, 255, 255, 0.32) 100%)';
     } else {
-      const map = {
-        low: [0.64, 0.74, 0.80, 16],
-        medium: [0.48, 0.62, 0.64, 34],
-        high: [0.34, 0.48, 0.44, 56],
-      };
-      [surfaceAlpha, elevatedAlpha, stageAlpha, blurPx] = map[materialLevel] || map.medium;
+      // 模糊 (Blur): frosted Gaussian blur + subtle top sheen
+      const map = resolvedDark
+        ? { low: [0.70, 0.78, 12, 135], medium: [0.54, 0.64, 22, 155], high: [0.40, 0.50, 34, 175] }
+        : { low: [0.74, 0.82, 12, 135], medium: [0.60, 0.68, 22, 155], high: [0.46, 0.56, 34, 175] };
+      [surfaceAlpha, elevatedAlpha, blurPx, saturatePct] = map[materialLevel] || map.medium;
+      glassSheen = resolvedDark
+        ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, transparent 45%)'
+        : 'linear-gradient(180deg, rgba(255, 255, 255, 0.44) 0%, transparent 45%)';
     }
 
+    // 2. Window Material (关闭 / 云母 / 亚克力) -> controls outer .app-window frame independently
+    let winAlpha = 0.56;
+    let winBlurPx = 28;
+    let winSaturatePct = 185;
     if (winMaterialMode === 'off') {
-      stageAlpha = 1.0;
+      winAlpha = 1.0;
+      winBlurPx = 0;
+      winSaturatePct = 100;
     } else if (winMaterialMode === 'mica') {
-      stageAlpha = Math.max(stageAlpha, 0.86);
+      winAlpha = resolvedDark ? 0.84 : 0.88;
+      winBlurPx = 42;
+      winSaturatePct = 135;
+    } else {
+      winAlpha = resolvedDark ? 0.54 : 0.58;
+      winBlurPx = 26;
+      winSaturatePct = 185;
     }
 
     root.setAttribute('data-win-material', winMaterialMode);
@@ -226,8 +246,12 @@
     root.setAttribute('data-material-level', materialLevel);
     root.style.setProperty('--surface-alpha', String(surfaceAlpha));
     root.style.setProperty('--elevated-alpha', String(elevatedAlpha));
-    root.style.setProperty('--stage-alpha', String(stageAlpha));
     root.style.setProperty('--glass-blur', `${blurPx}px`);
+    root.style.setProperty('--glass-saturate', `${saturatePct}%`);
+    root.style.setProperty('--glass-sheen', glassSheen);
+    root.style.setProperty('--win-alpha', String(winAlpha));
+    root.style.setProperty('--win-blur', `${winBlurPx}px`);
+    root.style.setProperty('--win-saturate', `${winSaturatePct}%`);
 
     // Sync real ThemePage material collapse UI
     const collapse = document.getElementById('material-level-collapse');
@@ -946,6 +970,15 @@
     const statusText = document.getElementById('player-status-text');
     const ccWrap = document.getElementById('player-cc-wrap');
     const ccBtn = document.getElementById('player-cc-btn');
+    const ccRegenBtn = document.getElementById('player-cc-regen');
+    const ccProgressEl = document.getElementById('player-cc-progress');
+    const ccTransRow = document.getElementById('player-cc-trans-row');
+    const ccAsrPct = document.getElementById('player-cc-asr-pct');
+    const ccAsrFill = document.getElementById('player-cc-asr-fill');
+    const ccTransPct = document.getElementById('player-cc-trans-pct');
+    const ccTransFill = document.getElementById('player-cc-trans-fill');
+    const ccLangSection = document.getElementById('player-cc-lang-section');
+    const ccLangChips = Array.from(document.querySelectorAll('.real-cc-lang-chip'));
     const ccOpts = Array.from(document.querySelectorAll('.real-cc-opt'));
     const subOverlay = document.getElementById('player-subtitle-overlay');
     const subPrimaryEl = document.getElementById('player-sub-primary');
@@ -1016,6 +1049,8 @@
     let rateSuppressed = false;
     let subMode = 'bilingual';
     let lastActiveSubMode = 'bilingual';
+    let subSourceLang = 'auto';
+    let ccRegenTimer = null;
     let ccPinned = false;
     let ccSuppressed = false;
     let lastCueRenderKey = '';
@@ -1155,15 +1190,64 @@
     });
 
     function syncCcPopoverUI() {
+      const active = subMode !== 'off';
+      const needTrans = subMode === 'bilingual' || subMode === 'translated';
       ccWrap?.classList.toggle('is-open', ccPinned);
       ccWrap?.classList.toggle('is-suppressed', ccSuppressed);
-      ccBtn?.classList.toggle('real-cap-accent', subMode !== 'off');
-      ccBtn?.setAttribute('aria-pressed', String(subMode !== 'off'));
+      ccBtn?.classList.toggle('real-cap-accent', active);
+      ccBtn?.setAttribute('aria-pressed', String(active));
+      if (ccRegenBtn) ccRegenBtn.style.display = active ? 'inline-flex' : 'none';
+      if (ccProgressEl) ccProgressEl.style.display = active ? 'flex' : 'none';
+      if (ccTransRow) ccTransRow.style.display = needTrans ? 'flex' : 'none';
+      if (ccLangSection) ccLangSection.style.display = active ? 'flex' : 'none';
       ccOpts.forEach((opt) => {
         opt.classList.toggle('is-active', opt.dataset.subMode === subMode);
       });
+      ccLangChips.forEach((chip) => {
+        chip.classList.toggle('is-active', chip.dataset.subLang === subSourceLang);
+      });
       lastCueRenderKey = '';
     }
+
+    function runDemoCcRegen() {
+      if (ccRegenTimer) {
+        clearInterval(ccRegenTimer);
+        ccRegenTimer = null;
+      }
+      let step = 0;
+      ccRegenBtn?.classList.add('is-spinning');
+      const applyPct = (asr, trans) => {
+        if (ccAsrPct) ccAsrPct.textContent = `${asr}%`;
+        if (ccAsrFill) ccAsrFill.style.width = `${asr}%`;
+        if (ccTransPct) ccTransPct.textContent = `${trans}%`;
+        if (ccTransFill) ccTransFill.style.width = `${trans}%`;
+      };
+      applyPct(8, 0);
+      ccRegenTimer = setInterval(() => {
+        step += 1;
+        const asr = Math.min(100, step * 18);
+        const trans = Math.min(100, Math.max(0, (step - 2) * 20));
+        applyPct(asr, trans);
+        if (asr >= 100 && trans >= 100) {
+          clearInterval(ccRegenTimer);
+          ccRegenTimer = null;
+          ccRegenBtn?.classList.remove('is-spinning');
+        }
+      }, 150);
+    }
+
+    ccRegenBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      runDemoCcRegen();
+    });
+
+    ccLangChips.forEach((chip) => {
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        subSourceLang = chip.dataset.subLang || 'auto';
+        syncCcPopoverUI();
+      });
+    });
 
     function updateSubtitleOverlay(sec) {
       if (!subOverlay || !subPrimaryEl || !subSecondaryEl) return;
@@ -1674,7 +1758,7 @@
       const meta = map[selectedType] || map.bug;
       const rawTitle = (titleInput?.value || '').trim();
       const rawBody = (bodyInput?.value || '').trim();
-      const ver = ddVersion?.dataset.value || 'v1.3.1 (安装版 Setup)';
+      const ver = ddVersion?.dataset.value || 'v1.3.2 (安装版 Setup)';
       const os = ddOs?.dataset.value || 'Windows 11 (x64)';
 
       return {
@@ -1776,6 +1860,9 @@
     let lastWheelAt = 0;
     let awaitingInertiaDecay = false;
     let currentNavTargetId = 'showcase';
+    let lastActivePageId = 'top';
+    let resizeSnapTimer = null;
+    let isResizing = false;
 
     function syncNavThumb(activeId) {
       if (!navThumb) return;
@@ -1831,6 +1918,9 @@
       const pages = getVisiblePages();
       if (!pages.length) return;
       const activeId = glideTargetId || pages[getCurrentPageIndex(pages)].id;
+      if (!isResizing) {
+        lastActivePageId = activeId;
+      }
       dots.forEach((d) => d.classList.toggle('is-active', d.dataset.target === activeId));
       syncNavThumb(activeId);
     }
@@ -1996,6 +2086,34 @@
       });
     });
 
+    function recenterActivePageOnResize() {
+      if (!isDesktopSnapEnabled() || isGliding) return;
+      const targetEl = document.getElementById(lastActivePageId);
+      if (!targetEl) return;
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const targetY = Math.min(maxScroll, Math.max(0, getPageTargetY(targetEl)));
+      if (Math.abs(window.scrollY - targetY) > 1) {
+        window.scrollTo(0, targetY);
+      }
+      syncActiveDot();
+      window.__wppSyncNavVisibility?.();
+    }
+
+    window.addEventListener(
+      'resize',
+      () => {
+        isResizing = true;
+        recenterActivePageOnResize();
+        if (resizeSnapTimer) clearTimeout(resizeSnapTimer);
+        resizeSnapTimer = setTimeout(() => {
+          recenterActivePageOnResize();
+          isResizing = false;
+          resizeSnapTimer = null;
+        }, 120);
+      },
+      { passive: true }
+    );
+
     window.addEventListener('scroll', syncActiveDot, { passive: true });
     syncActiveDot();
   }
@@ -2043,6 +2161,14 @@
       const key = el.dataset.i18nPlaceholder;
       if (phDict[key] !== undefined) el.setAttribute('placeholder', phDict[key]);
       else if (I18N_PH_ZH[key] !== undefined) el.setAttribute('placeholder', I18N_PH_ZH[key]);
+    });
+    document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+      const key = el.dataset.i18nTitle;
+      const val = dict[key] !== undefined ? dict[key] : I18N_ZH[key];
+      if (val !== undefined) {
+        el.setAttribute('title', val);
+        el.setAttribute('aria-label', val);
+      }
     });
 
     const locMeta = (WPP_I18N.locales || []).find((l) => l.code === currentLang);
@@ -2094,10 +2220,10 @@
 
     let officialSetupUrl =
       setupLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.1/Wallpaper++-1.3.1-Setup.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.2/Wallpaper++-1.3.2-Setup.exe`;
     let officialPortableUrl =
       portableLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.1/Wallpaper++-1.3.1-Portable.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.2/Wallpaper++-1.3.2-Portable.exe`;
     let autoUseOfficial = null; // null = pending, false = GitHub direct, true = Official CF CDN
     let autoProbePromise = null;
 

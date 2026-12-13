@@ -173,6 +173,12 @@ export interface Messages {
   emptyVideos: string;
   emptyImages: string;
   noResults: string;
+  searchInWorkshop: string;
+  gridFooterPrefix: string;
+  gridFooterWorkshop: string;
+  gridFooterSuffix: string;
+  emptyWorkshopPrefix: string;
+  emptyWorkshopSuffix: string;
   search: string;
   clear: string;
   cancel: string;

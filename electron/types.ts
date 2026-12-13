@@ -11,6 +11,7 @@ export interface MediaItem {
   previewUrl: string | null;
   source: 'workshop' | 'custom';
   workshopId?: string;
+  tags?: string[];
   folderPath: string;
   sizeBytes: number;
   mtimeMs: number;
