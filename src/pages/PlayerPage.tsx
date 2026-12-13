@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Captions,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -82,6 +81,26 @@ const EDGE_HOTZONE_HALF_HEIGHT_RATIO = 0.18;
 const EDGE_HOTZONE_MAX_HALF_HEIGHT_PX = 90;
 const PLAYBACK_RATES = [3, 2, 1.5, 1.25, 1, 0.75, 0.5] as const;
 
+function CcIcon({ size = 17, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect width="18" height="14" x="3" y="5" rx="2" ry="2" />
+      <path d="M10.6 10.2a2.4 2.4 0 1 0 0 3.6" />
+      <path d="M16.8 10.2a2.4 2.4 0 1 0 0 3.6" />
+    </svg>
+  );
+}
+
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
   const total = Math.floor(sec);
@@ -156,6 +175,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   // Bottom capsule auto-hide state (pops up on bottom proximity, retracts briskly when away,
   // and auto-hides after 2s if mouse stays idle in hot zone without hovering a control)
   const [controlsVisible, setControlsVisible] = useState(false);
+  const capsuleRef = useRef<HTMLDivElement | null>(null);
   const capsuleHoverRef = useRef(false);
   const nearBottomRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
@@ -624,9 +644,13 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         setMiniHovered(true);
       }
     });
+    const cleanupHover = window.wpp?.onMiniHoverChanged?.((hovered) => {
+      setMiniHovered(hovered);
+    });
     return () => {
       cleanupAutoHide?.();
       cleanupHidden?.();
+      cleanupHover?.();
     };
   }, [miniMode]);
 
@@ -1294,8 +1318,16 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
 
+    const capsuleRect = capsuleRef.current?.getBoundingClientRect();
+    const bottomHotzonePx = Math.max(
+      BOTTOM_PROXIMITY_PX,
+      Math.min(Math.round(rect.height * 0.145), 185),
+      capsuleRect && capsuleRect.height > 0
+        ? Math.min(Math.ceil(rect.bottom - capsuleRect.top + 18), Math.round(rect.height * 0.28))
+        : 0
+    );
     const isNearBottom =
-      item?.kind === 'video' && e.clientY >= rect.bottom - BOTTOM_PROXIMITY_PX;
+      item?.kind === 'video' && e.clientY >= rect.bottom - bottomHotzonePx;
     nearBottomRef.current = isNearBottom;
     if (isNearBottom || capsuleHoverRef.current) {
       revealControls();
@@ -1653,10 +1685,21 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
             resetStageIdleTimer();
           }
         }}
-        onMouseLeave={() => {
+        onMouseLeave={(e) => {
           stageHoverRef.current = false;
           if (miniMode) {
-            setMiniHovered(false);
+            // In Electron, OS-level onMiniHoverChanged tracks true cursor bounds (immune to
+            // spurious mouseleave when entering -webkit-app-region: drag .mini-topbar).
+            if (!window.wpp?.onMiniHoverChanged) {
+              const rect = stageRef.current?.getBoundingClientRect();
+              const stillInside =
+                rect &&
+                e.clientX > rect.left + 2 &&
+                e.clientX < rect.right - 2 &&
+                e.clientY > rect.top + 2 &&
+                e.clientY < rect.bottom - 2;
+              if (!stillInside) setMiniHovered(false);
+            }
             return;
           }
           setEdgeSide(null);
@@ -1890,6 +1933,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         {/* Bottom Floating Capsule Control Bar (normal mode) */}
         {!miniMode && item.kind === 'video' && (
           <div
+            ref={capsuleRef}
             className={`player-capsule glass-floating${controlsVisible ? ' is-visible' : ''}`}
             onMouseEnter={() => {
               capsuleHoverRef.current = true;
@@ -2098,7 +2142,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                     aria-label={messages.subtitles}
                     aria-pressed={subtitleMode !== 'off'}
                   >
-                    <Captions size={17} strokeWidth={2} />
+                    <CcIcon size={17} strokeWidth={2} />
                   </button>
                 </div>
 
@@ -2412,6 +2456,28 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                 <span className="mini-time">
                   {formatTime(currentTime)} / {formatTime(duration)}
                 </span>
+                <button
+                  type="button"
+                  className={`mini-icon-btn${subtitleMode !== 'off' ? ' is-active' : ''}`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerUp={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (subtitleMode !== 'off') {
+                      lastActiveSubtitleModeRef.current = subtitleMode;
+                      onSubtitleModeChange('off');
+                    } else {
+                      onSubtitleModeChange(lastActiveSubtitleModeRef.current || 'bilingual');
+                    }
+                  }}
+                  data-tooltip={messages.subtitles}
+                  data-tooltip-pos="top"
+                  data-tooltip-align="right"
+                  aria-label={messages.subtitles}
+                  aria-pressed={subtitleMode !== 'off'}
+                >
+                  <CcIcon size={17.5} strokeWidth={2} />
+                </button>
                 <button
                   type="button"
                   className="mini-icon-btn"

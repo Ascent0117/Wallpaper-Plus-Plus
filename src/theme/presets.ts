@@ -196,43 +196,43 @@ export function getWindowMaterialMetrics(
   }
 
   if (mode === 'transparent') {
-    // Official Windows 11 Mica backdrop
+    // Windows 11 Mica: low = Mica(Base), medium/high = Mica(BaseAlt)
     const map: Record<MaterialLevel, WindowMaterialMetrics> = {
       low: {
-        bgAlpha: isDark ? 0.66 : 0.62,
-        bgBlurredAlpha: isDark ? 0.92 : 0.80,
-        glowOpacity: isDark ? 0.34 : 0.20,
+        bgAlpha: isDark ? 0.36 : 0.32,
+        bgBlurredAlpha: isDark ? 0.90 : 0.78,
+        glowOpacity: isDark ? 0.20 : 0.12,
       },
       medium: {
-        bgAlpha: isDark ? 0.50 : 0.44,
-        bgBlurredAlpha: isDark ? 0.90 : 0.78,
-        glowOpacity: isDark ? 0.24 : 0.14,
+        bgAlpha: isDark ? 0.16 : 0.14,
+        bgBlurredAlpha: isDark ? 0.88 : 0.76,
+        glowOpacity: isDark ? 0.12 : 0.07,
       },
       high: {
-        bgAlpha: isDark ? 0.34 : 0.26,
-        bgBlurredAlpha: isDark ? 0.88 : 0.76,
-        glowOpacity: isDark ? 0.14 : 0.08,
+        bgAlpha: isDark ? 0.06 : 0.05,
+        bgBlurredAlpha: isDark ? 0.86 : 0.74,
+        glowOpacity: isDark ? 0.06 : 0.04,
       },
     };
     return map[level];
   }
 
-  // Official Windows 11 Acrylic backdrop
+  // Windows 11 Acrylic: low/medium = DesktopAcrylic(Base), high = DesktopAcrylic(Thin)
   const blurMap: Record<MaterialLevel, WindowMaterialMetrics> = {
     low: {
-      bgAlpha: isDark ? 0.68 : 0.66,
-      bgBlurredAlpha: isDark ? 0.92 : 0.82,
-      glowOpacity: isDark ? 0.36 : 0.22,
+      bgAlpha: isDark ? 0.38 : 0.34,
+      bgBlurredAlpha: isDark ? 0.90 : 0.80,
+      glowOpacity: isDark ? 0.22 : 0.14,
     },
     medium: {
-      bgAlpha: isDark ? 0.52 : 0.48,
-      bgBlurredAlpha: isDark ? 0.90 : 0.78,
-      glowOpacity: isDark ? 0.26 : 0.16,
+      bgAlpha: isDark ? 0.16 : 0.14,
+      bgBlurredAlpha: isDark ? 0.88 : 0.76,
+      glowOpacity: isDark ? 0.12 : 0.08,
     },
     high: {
-      bgAlpha: isDark ? 0.36 : 0.30,
-      bgBlurredAlpha: isDark ? 0.88 : 0.76,
-      glowOpacity: isDark ? 0.16 : 0.10,
+      bgAlpha: isDark ? 0.06 : 0.05,
+      bgBlurredAlpha: isDark ? 0.86 : 0.74,
+      glowOpacity: isDark ? 0.06 : 0.04,
     },
   };
   return blurMap[level];
@@ -280,19 +280,19 @@ export function getUiMaterialMetrics(
   if (mode === 'glass') {
     // Clear translucent glass + crisp specular highlight rim, ZERO blur
     const sheen = isDark
-      ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 46%, rgba(255, 255, 255, 0.06) 100%)'
-      : 'linear-gradient(135deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(255, 255, 255, 0.30) 100%)';
-    const highlight = isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.95)';
-    const borderSubtle = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.65)';
+      ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.015) 46%, rgba(255, 255, 255, 0.05) 100%)'
+      : 'linear-gradient(135deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.05) 48%, rgba(255, 255, 255, 0.18) 100%)';
+    const highlight = isDark ? 'rgba(255, 255, 255, 0.26)' : 'rgba(255, 255, 255, 0.90)';
+    const borderSubtle = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.58)';
     const borderStrong = isDark ? 'rgba(255, 255, 255, 0.26)' : 'rgba(18, 20, 24, 0.16)';
 
     const map: Record<MaterialLevel, UiMaterialMetrics> = {
       low: {
-        surfaceAlpha: isDark ? 0.64 : 0.70,
-        elevatedAlpha: isDark ? 0.72 : 0.78,
-        controlAlpha: isDark ? 0.50 : 0.58,
-        pillTrackAlpha: isDark ? 0.34 : 0.44,
-        pillThumbAlpha: isDark ? 0.62 : 0.74,
+        surfaceAlpha: isDark ? 0.36 : 0.42,
+        elevatedAlpha: isDark ? 0.50 : 0.56,
+        controlAlpha: isDark ? 0.28 : 0.34,
+        pillTrackAlpha: isDark ? 0.22 : 0.28,
+        pillThumbAlpha: isDark ? 0.46 : 0.58,
         blurPx: 0,
         floatingBlurPx: 0,
         backdropBlurPx: 0,
@@ -303,11 +303,11 @@ export function getUiMaterialMetrics(
         borderStrong,
       },
       medium: {
-        surfaceAlpha: isDark ? 0.46 : 0.52,
-        elevatedAlpha: isDark ? 0.54 : 0.60,
-        controlAlpha: isDark ? 0.34 : 0.42,
-        pillTrackAlpha: isDark ? 0.22 : 0.30,
-        pillThumbAlpha: isDark ? 0.48 : 0.60,
+        surfaceAlpha: isDark ? 0.20 : 0.24,
+        elevatedAlpha: isDark ? 0.34 : 0.40,
+        controlAlpha: isDark ? 0.16 : 0.20,
+        pillTrackAlpha: isDark ? 0.12 : 0.16,
+        pillThumbAlpha: isDark ? 0.32 : 0.44,
         blurPx: 0,
         floatingBlurPx: 0,
         backdropBlurPx: 0,
@@ -318,11 +318,11 @@ export function getUiMaterialMetrics(
         borderStrong,
       },
       high: {
-        surfaceAlpha: isDark ? 0.28 : 0.34,
-        elevatedAlpha: isDark ? 0.38 : 0.44,
-        controlAlpha: isDark ? 0.20 : 0.26,
-        pillTrackAlpha: isDark ? 0.14 : 0.20,
-        pillThumbAlpha: isDark ? 0.34 : 0.46,
+        surfaceAlpha: isDark ? 0.10 : 0.12,
+        elevatedAlpha: isDark ? 0.20 : 0.26,
+        controlAlpha: isDark ? 0.08 : 0.10,
+        pillTrackAlpha: isDark ? 0.07 : 0.10,
+        pillThumbAlpha: isDark ? 0.22 : 0.32,
         blurPx: 0,
         floatingBlurPx: 0,
         backdropBlurPx: 0,
@@ -336,55 +336,55 @@ export function getUiMaterialMetrics(
     return map[level];
   }
 
-  // mode === 'blur': Translucent frosted glass + real CSS Gaussian blur
+  // mode === 'blur': Translucent frosted glass + rich CSS Gaussian blur
   const blurSheen = isDark
-    ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, transparent 45%)'
-    : 'linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, transparent 45%)';
-  const blurHighlight = isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.82)';
-  const blurBorderSubtle = isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(18, 20, 24, 0.09)';
-  const blurBorderStrong = isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(18, 20, 24, 0.15)';
+    ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.04) 100%)'
+    : 'linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.12) 52%, rgba(255, 255, 255, 0.20) 100%)';
+  const blurHighlight = isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.85)';
+  const blurBorderSubtle = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(18, 20, 24, 0.10)';
+  const blurBorderStrong = isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(18, 20, 24, 0.16)';
 
   const blurMap: Record<MaterialLevel, UiMaterialMetrics> = {
     low: {
-      surfaceAlpha: isDark ? 0.70 : 0.74,
-      elevatedAlpha: isDark ? 0.76 : 0.80,
-      controlAlpha: isDark ? 0.56 : 0.62,
-      pillTrackAlpha: isDark ? 0.38 : 0.46,
-      pillThumbAlpha: isDark ? 0.66 : 0.78,
+      surfaceAlpha: isDark ? 0.50 : 0.56,
+      elevatedAlpha: isDark ? 0.58 : 0.64,
+      controlAlpha: isDark ? 0.36 : 0.42,
+      pillTrackAlpha: isDark ? 0.26 : 0.32,
+      pillThumbAlpha: isDark ? 0.50 : 0.62,
       blurPx: 10,
-      floatingBlurPx: 14,
-      backdropBlurPx: 6,
-      saturate: 1.35,
+      floatingBlurPx: 12,
+      backdropBlurPx: 8,
+      saturate: 1.25,
       glassSheen: blurSheen,
       hairlineHighlight: blurHighlight,
       borderSubtle: blurBorderSubtle,
       borderStrong: blurBorderStrong,
     },
     medium: {
-      surfaceAlpha: isDark ? 0.54 : 0.60,
-      elevatedAlpha: isDark ? 0.62 : 0.68,
-      controlAlpha: isDark ? 0.40 : 0.48,
-      pillTrackAlpha: isDark ? 0.26 : 0.34,
-      pillThumbAlpha: isDark ? 0.52 : 0.64,
-      blurPx: 18,
-      floatingBlurPx: 24,
-      backdropBlurPx: 10,
-      saturate: 1.5,
+      surfaceAlpha: isDark ? 0.34 : 0.40,
+      elevatedAlpha: isDark ? 0.40 : 0.46,
+      controlAlpha: isDark ? 0.22 : 0.28,
+      pillTrackAlpha: isDark ? 0.16 : 0.22,
+      pillThumbAlpha: isDark ? 0.36 : 0.48,
+      blurPx: 16,
+      floatingBlurPx: 20,
+      backdropBlurPx: 12,
+      saturate: 1.38,
       glassSheen: blurSheen,
       hairlineHighlight: blurHighlight,
       borderSubtle: blurBorderSubtle,
       borderStrong: blurBorderStrong,
     },
     high: {
-      surfaceAlpha: isDark ? 0.40 : 0.46,
-      elevatedAlpha: isDark ? 0.48 : 0.56,
-      controlAlpha: isDark ? 0.26 : 0.34,
-      pillTrackAlpha: isDark ? 0.16 : 0.22,
-      pillThumbAlpha: isDark ? 0.38 : 0.50,
-      blurPx: 26,
-      floatingBlurPx: 32,
-      backdropBlurPx: 14,
-      saturate: 1.65,
+      surfaceAlpha: isDark ? 0.22 : 0.26,
+      elevatedAlpha: isDark ? 0.26 : 0.32,
+      controlAlpha: isDark ? 0.14 : 0.18,
+      pillTrackAlpha: isDark ? 0.10 : 0.14,
+      pillThumbAlpha: isDark ? 0.26 : 0.36,
+      blurPx: 22,
+      floatingBlurPx: 26,
+      backdropBlurPx: 16,
+      saturate: 1.5,
       glassSheen: blurSheen,
       hairlineHighlight: blurHighlight,
       borderSubtle: blurBorderSubtle,

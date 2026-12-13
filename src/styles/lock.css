@@ -136,13 +136,26 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: rgba(8, 10, 16, 0.36);
+  background: rgba(15, 20, 30, 0.14);
   backdrop-filter: blur(var(--modal-backdrop-blur));
   -webkit-backdrop-filter: blur(var(--modal-backdrop-blur));
 }
 
+:root[data-theme='dark'] .passcode-backdrop::before {
+  background: rgba(8, 10, 16, 0.24);
+}
+
+/* Modals inside .passcode-backdrop already sit over a dimmed/blurred backdrop: skip the SVG
+ * alpha-boost filter so the modal glass stays translucent and adapts to live window Acrylic/Mica color. */
+.passcode-backdrop > .glass-floating {
+  backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate));
+}
+
 :root[data-ui-material='off'] .passcode-backdrop::before,
-:root[data-ui-material='glass'] .passcode-backdrop::before {
+:root[data-ui-material='glass'] .passcode-backdrop::before,
+:root[data-ui-material='off'] .passcode-backdrop > .glass-floating,
+:root[data-ui-material='glass'] .passcode-backdrop > .glass-floating {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }

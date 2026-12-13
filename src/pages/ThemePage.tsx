@@ -31,7 +31,6 @@ import {
   Sparkles,
   Sun,
   Trash2,
-  Wind,
   X,
 } from 'lucide-react';
 import { CapsuleTabs } from '../components/CapsuleTabs';
@@ -102,7 +101,6 @@ interface ThemePageProps {
   onMaterialLevelChange: (level: MaterialLevel) => void;
   onUiMaterialModeChange: (mode: UiMaterialMode) => void;
   onUiMaterialLevelChange: (level: MaterialLevel) => void;
-  onWindowTransitionsChange: (enabled: boolean) => void;
   onLanguageChange: (language: LanguageSetting) => void;
   onTranslationLanguageChange: (language: LanguageSetting) => void;
   onStartupModeChange: (mode: StartupMode) => void;
@@ -159,7 +157,6 @@ export const ThemePage: React.FC<ThemePageProps> = ({
   onMaterialLevelChange,
   onUiMaterialModeChange,
   onUiMaterialLevelChange,
-  onWindowTransitionsChange,
   onLanguageChange,
   onTranslationLanguageChange,
   onStartupModeChange,
@@ -1026,20 +1023,6 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                   icon: <Moon size={13} strokeWidth={2} />,
                 },
               ]}
-            />
-          </div>
-
-          <div className="setting-row setting-row--spaced">
-            <span className="setting-row-label">
-              <span className="inline-label-icon">
-                <Wind size={16} strokeWidth={2} />
-              </span>
-              <span>{messages.windowTransitions}</span>
-            </span>
-            <JellyToggle
-              checked={settings.windowTransitions !== false}
-              onChange={onWindowTransitionsChange}
-              ariaLabel={messages.windowTransitions}
             />
           </div>
         </div>

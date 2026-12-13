@@ -58,7 +58,6 @@ const DEFAULT_SETTINGS: AppSettings = {
   materialLevel: 'medium',
   uiMaterialMode: 'blur',
   uiMaterialLevel: 'medium',
-  windowTransitions: true,
   language: 'system',
   translationLanguage: 'system',
   subtitleMode: 'off',
@@ -730,12 +729,16 @@ export const App: React.FC = () => {
         supportsNativeMaterial: nextSupportsNative ?? supportsNativeMaterialRef.current,
       });
 
-      window.wpp?.applyMaterial({
-        mode: nextSettings.materialMode,
-        level: nextSettings.materialLevel,
-        isDark: dark,
-        tintRgb: bgRgb,
-      });
+      void window.wpp
+        ?.applyMaterial({
+          mode: nextSettings.materialMode,
+          level: nextSettings.materialLevel,
+          isDark: dark,
+          tintRgb: bgRgb,
+        })
+        .then((liveBackdrop) => {
+          document.documentElement.classList.toggle('has-live-backdrop', Boolean(liveBackdrop));
+        });
     },
     []
   );
@@ -1434,6 +1437,17 @@ export const App: React.FC = () => {
   const hasFloatingTitlebar =
     bootReady && !isLocked && !showOnboarding && (route === 'home' || route === 'theme');
 
+  // Keep empty window regions & translucent cards natural so live Acrylic/Mica color always
+  // harmonizes, while smoothly boosting dense card/thumbnail blur so sharp edges never leak.
+  const blurAlphaTable =
+    settings.materialMode === 'off'
+      ? '0 0.14 0.28 0.44 0.62 0.92 1 1'
+      : settings.materialLevel === 'high'
+        ? '0 0.06 0.22 0.68 0.92 0.99 1 1 1 1 1'
+        : settings.materialLevel === 'medium'
+          ? '0 0.08 0.18 0.42 0.80 0.96 1 1 1 1 1'
+          : '0 0.10 0.20 0.30 0.42 0.78 0.96 1 1 1 1';
+
   return (
     <div
       className={`app-shell${isMaximized ? ' is-maximized' : ''}${
@@ -1453,7 +1467,7 @@ export const App: React.FC = () => {
         <defs>
           <filter id="wpp-blur-alpha-fix" colorInterpolationFilters="sRGB">
             <feComponentTransfer>
-              <feFuncA type="table" tableValues="0 0.14 0.28 0.44 0.62 0.92 1 1" />
+              <feFuncA key={blurAlphaTable} type="table" tableValues={blurAlphaTable} />
             </feComponentTransfer>
           </filter>
         </defs>
@@ -1663,9 +1677,6 @@ export const App: React.FC = () => {
               onMaterialLevelChange={handleMaterialLevelChange}
               onUiMaterialModeChange={handleUiMaterialModeChange}
               onUiMaterialLevelChange={handleUiMaterialLevelChange}
-              onWindowTransitionsChange={(windowTransitions) =>
-                updateSettings({ windowTransitions })
-              }
               onLanguageChange={(language: LanguageSetting) => updateSettings({ language })}
               onTranslationLanguageChange={(translationLanguage: LanguageSetting) =>
                 updateSettings({ translationLanguage })

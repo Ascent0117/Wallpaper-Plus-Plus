@@ -17,7 +17,6 @@ const DEFAULT_SETTINGS: AppSettings = {
   materialLevel: 'medium',
   uiMaterialMode: 'blur',
   uiMaterialLevel: 'medium',
-  windowTransitions: true,
   customFolders: [],
   loopMode: 'single',
   playbackRate: 1,

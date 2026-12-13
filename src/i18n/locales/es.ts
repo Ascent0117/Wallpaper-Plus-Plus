@@ -14,7 +14,6 @@ export const ES: Messages = {
   material: 'Material',
   windowMaterial: 'Material ventana',
   uiMaterial: 'Material UI',
-  windowTransitions: 'Animación ventana',
   language: 'Idioma',
   languageSystem: 'Sistema',
   translationLanguage: 'Traducción',

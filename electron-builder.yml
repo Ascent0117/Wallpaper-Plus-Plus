@@ -12,6 +12,7 @@ files:
   - build/blank.ico
   - build/wpp-desktop-helper.exe
   - build/wpp-edge-dwell.dll
+  - build/wpp-wasdk-backdrop.dll
   - package.json
 asar: true
 asarUnpack:

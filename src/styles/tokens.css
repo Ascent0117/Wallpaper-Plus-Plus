@@ -104,6 +104,12 @@
   --wave-unplayed: rgba(18, 20, 24, 0.14);
 }
 
+/* On translucent Light Mode Acrylic/Mica windows, wide dark card drop shadows read as muddy
+ * gray halos over transparent pixels — use a crisp hairline elevation instead. */
+:root[data-theme='light']:not([data-material='off']) {
+  --shadow-card: 0 1px 3px rgba(15, 20, 30, 0.04);
+}
+
 :root[data-material='off'],
 :root[data-ui-material='off'] {
   --bg-stage: #ffffff;

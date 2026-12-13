@@ -151,6 +151,11 @@ const api = {
     ipcRenderer.on('window:miniAutoHiddenChanged', listener);
     return () => ipcRenderer.removeListener('window:miniAutoHiddenChanged', listener);
   },
+  onMiniHoverChanged: (cb: (hovered: boolean) => void): (() => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, val: boolean) => cb(val);
+    ipcRenderer.on('window:miniHoverChanged', listener);
+    return () => ipcRenderer.removeListener('window:miniHoverChanged', listener);
+  },
   close: (): Promise<void> => ipcRenderer.invoke('window:close'),
   onMaximizeChanged: (cb: (isMaximized: boolean) => void): (() => void) => {
     const listener = (_evt: Electron.IpcRendererEvent, val: boolean) => cb(val);

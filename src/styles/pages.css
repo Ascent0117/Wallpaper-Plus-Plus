@@ -1694,6 +1694,14 @@
   gap: var(--space-12);
 }
 
+/* Settings cards sit directly on the transparent window shell (nothing scrolls behind them):
+ * disabling redundant Chromium backdrop-filter prevents premultiplied-alpha shadow smearing
+ * over Win11 DesktopAcrylic/Mica while letting the native window backdrop shine through cleanly. */
+.theme-card.glass-surface {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 /* Collapsible card removes flex gap so 0fr collapsed child never adds bottom protrusion */
 .theme-card--collapsible {
   gap: 0;

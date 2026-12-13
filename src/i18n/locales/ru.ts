@@ -14,7 +14,6 @@ export const RU: Messages = {
   material: 'Материал',
   windowMaterial: 'Материал окна',
   uiMaterial: 'Материал UI',
-  windowTransitions: 'Анимация окна',
   language: 'Язык',
   languageSystem: 'Системный',
   translationLanguage: 'Язык перевода',

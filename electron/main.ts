@@ -35,16 +35,19 @@ import {
 } from './settingsStore';
 import {
   applyWindowMaterial,
-  applyWindowTransitions,
   clearLayeredWindowStyle,
+  destroyWindowBackdrop,
   getOpaqueFallbackBg,
   initWindowChrome,
   isNativeMaximized,
+  isWasdkBackdropAvailable,
   isWindows11OrLater,
   nativeMaximizeWindow,
   nativeRestoreWindow,
   refreshNativeBackdropAfterStateChange,
+  resizeWindowBackdrop,
   resolveBackgroundMaterial,
+  shutdownWindowBackdrops,
   supportsNativeBackgroundMaterial,
 } from './windowEffects';
 import {
@@ -119,6 +122,8 @@ let miniAutoHidden = false;
 let miniLayeredActive = false;
 let miniInteracting = false;
 let miniAutoHideTimer: NodeJS.Timeout | null = null;
+let miniHoverTimer: NodeJS.Timeout | null = null;
+let lastMiniHoverSent: boolean | null = null;
 let miniLastMoveAt = 0;
 let needsBackdropSettleAfterMove = false;
 let wakeWatcher: fs.FSWatcher | null = null;
@@ -289,14 +294,13 @@ function revealMainWindow(): void {
   if (mainWindow.isMinimized()) {
     mainWindow.restore();
   }
+  if (!mainWindow.isVisible()) {
+    mainWindow.show();
+  }
   if (!isWindowRevealed) {
     isWindowRevealed = true;
     initWindowChrome(mainWindow, isDark);
-    applyWindowTransitions(mainWindow, settings.windowTransitions !== false);
     applyWindowMaterial(mainWindow, settings.materialMode, settings.materialLevel, isDark);
-  }
-  if (!mainWindow.isVisible()) {
-    mainWindow.show();
   }
   mainWindow.focus();
   desktopBridge.requestSync();
@@ -314,10 +318,12 @@ function hideToTray(): void {
   // Destroy BrowserWindow completely so Chromium frees Renderer + GPU RAM (~200MB -> ~30MB)
   // while keeping Tray, globalShortcut, and wpp-desktop-helper.exe running.
   isHidingToTray = true;
+  stopMiniHoverPoll();
   const win = mainWindow;
   mainWindow = null;
   isWindowRevealed = false;
   try {
+    destroyWindowBackdrop(win);
     win.destroy();
   } finally {
     isHidingToTray = false;
@@ -477,6 +483,43 @@ function persistWindowBoundsNow(): void {
       isMaximized: isMax,
     },
   });
+}
+
+function stopMiniHoverPoll(): void {
+  if (miniHoverTimer) {
+    clearInterval(miniHoverTimer);
+    miniHoverTimer = null;
+  }
+  lastMiniHoverSent = null;
+}
+
+function startMiniHoverPoll(): void {
+  stopMiniHoverPoll();
+  if (!mainWindow || mainWindow.isDestroyed() || !isMiniMode) return;
+  // OS-level cursor bounds check is immune to Chromium's spurious mouseleave when
+  // moving from HTCLIENT (bottom) into -webkit-app-region: drag HTCAPTION (.mini-topbar).
+  miniHoverTimer = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed() || !isMiniMode) {
+      stopMiniHoverPoll();
+      return;
+    }
+    const b = mainWindow.getBounds();
+    const pt = screen.getCursorScreenPoint();
+    const inside =
+      !miniAutoHidden &&
+      pt.x >= b.x &&
+      pt.x <= b.x + b.width &&
+      pt.y >= b.y &&
+      pt.y <= b.y + b.height;
+    if (inside !== lastMiniHoverSent) {
+      lastMiniHoverSent = inside;
+      try {
+        mainWindow.webContents.send('window:miniHoverChanged', inside);
+      } catch {
+        // Ignore
+      }
+    }
+  }, 60);
 }
 
 function stopMiniAutoHideLoop(restoreVisibility = true): void {
@@ -640,10 +683,12 @@ async function setMiniWindowMode(enabled: boolean): Promise<{ enabled: boolean; 
     mainWindow.setMinimumSize(260, 150);
     mainWindow.setBounds(getSafeMiniBounds(currentBigBounds));
     mainWindow.setAlwaysOnTop(true, 'floating');
+    startMiniHoverPoll();
     return { enabled: true, alwaysOnTop: true };
   }
 
   // Exit Mini-Window -> restore normal player bounds, taskbar icon & previous Always-on-Top state
+  stopMiniHoverPoll();
   stopMiniAutoHideLoop(true);
   isMiniMode = false;
   mainWindow.setSkipTaskbar(false);
@@ -745,6 +790,7 @@ function createWindow(showOnReady = true): void {
 
   const isDarkInit = resolveIsDark(settings.appearanceMode);
   const supportsBackdrop = supportsNativeBackgroundMaterial();
+  const useWasdkBackdrop = supportsBackdrop && isWasdkBackdropAvailable();
   const initBgMaterial = resolveBackgroundMaterial(settings.materialMode);
 
   mainWindow = new BrowserWindow({
@@ -763,7 +809,7 @@ function createWindow(showOnReady = true): void {
       supportsBackdrop && initBgMaterial !== 'none'
         ? '#00000000'
         : getOpaqueFallbackBg(isDarkInit),
-    ...(supportsBackdrop && initBgMaterial !== 'none'
+    ...(!useWasdkBackdrop && supportsBackdrop && initBgMaterial !== 'none'
       ? { backgroundMaterial: initBgMaterial }
       : {}),
     show: false,
@@ -811,12 +857,17 @@ function createWindow(showOnReady = true): void {
     if (!isQuitting && !isHidingToTray && loadSettings().closeToTray) {
       e.preventDefault();
       hideToTray();
+      return;
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      destroyWindowBackdrop(mainWindow);
     }
   });
 
   mainWindow.on('closed', () => {
     if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
     saveBoundsTimer = null;
+    stopMiniHoverPoll();
     if (miniAutoHideTimer) clearInterval(miniAutoHideTimer);
     miniAutoHideTimer = null;
     miniAutoHideEnabled = false;
@@ -864,6 +915,10 @@ function createWindow(showOnReady = true): void {
       schedulePersistBounds();
     }
   });
+  mainWindow.on('resize', () => {
+    if (!mainWindow || mainWindow.isDestroyed() || !isWindowRevealed) return;
+    resizeWindowBackdrop(mainWindow);
+  });
   // On resize completion, persist bounds and settle DWM Acrylic cleanly after native animations finish
   mainWindow.on('resized', () => {
     if (!mainWindow || mainWindow.isDestroyed() || !isWindowRevealed) return;
@@ -876,6 +931,7 @@ function createWindow(showOnReady = true): void {
   });
   mainWindow.on('focus', () => {
     if (!mainWindow || mainWindow.isDestroyed() || !isWindowRevealed) return;
+    resizeWindowBackdrop(mainWindow);
     mainWindow.webContents.send('window:focusChanged', true);
     desktopBridge.requestSync();
   });
@@ -971,13 +1027,6 @@ function registerIpcHandlers(): void {
     }
     if (safePartial.closeToTray) {
       ensureTray();
-    }
-    if (
-      typeof safePartial.windowTransitions === 'boolean' &&
-      mainWindow &&
-      !mainWindow.isDestroyed()
-    ) {
-      applyWindowTransitions(mainWindow, updated.windowTransitions !== false);
     }
     if (typeof safePartial.language === 'string') {
       rebuildTrayMenu();
@@ -1507,7 +1556,14 @@ function registerIpcHandlers(): void {
       }
     ) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
-        applyWindowMaterial(
+        if (!isWindowRevealed) {
+          return (
+            supportsNativeBackgroundMaterial() &&
+            isWasdkBackdropAvailable() &&
+            resolveBackgroundMaterial(payload.mode) !== 'none'
+          );
+        }
+        return applyWindowMaterial(
           mainWindow,
           payload.mode,
           payload.level,
@@ -1515,7 +1571,7 @@ function registerIpcHandlers(): void {
           payload.tintRgb
         );
       }
-      return true;
+      return false;
     }
   );
 
@@ -1691,6 +1747,7 @@ if (!gotLock) {
     titleTranslationIndex.stop();
     subtitleEngine.shutdownNow();
     desktopBridge.shutdown();
+    shutdownWindowBackdrops();
     if (tray) {
       tray.destroy();
       tray = null;

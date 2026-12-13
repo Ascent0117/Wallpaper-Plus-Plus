@@ -169,7 +169,6 @@ export interface AppSettings {
   materialLevel: MaterialLevel;
   uiMaterialMode: UiMaterialMode;
   uiMaterialLevel: MaterialLevel;
-  windowTransitions: boolean;
   customFolders: string[];
   loopMode: LoopMode;
   playbackRate: number;
@@ -263,6 +262,7 @@ export interface WppApi {
   setMiniInteracting: (busy: boolean) => Promise<void>;
   onMiniAutoHideChanged: (cb: (enabled: boolean) => void) => () => void;
   onMiniAutoHiddenChanged: (cb: (hidden: boolean) => void) => () => void;
+  onMiniHoverChanged: (cb: (hovered: boolean) => void) => () => void;
   close: () => Promise<void>;
   onMaximizeChanged: (cb: (isMaximized: boolean) => void) => () => void;
   onFocusChanged: (cb: (isFocused: boolean) => void) => () => void;

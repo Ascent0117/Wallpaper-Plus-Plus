@@ -14,7 +14,6 @@ export const ZH_CN: Messages = {
   material: '材质',
   windowMaterial: '窗口材质',
   uiMaterial: '应用内材质',
-  windowTransitions: '窗口动画',
   language: '界面语言',
   languageSystem: '跟随系统',
   translationLanguage: '翻译语言',

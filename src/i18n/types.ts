@@ -32,7 +32,6 @@ export interface Messages {
   material: string;
   windowMaterial: string;
   uiMaterial: string;
-  windowTransitions: string;
   language: string;
   languageSystem: string;
   translationLanguage: string;

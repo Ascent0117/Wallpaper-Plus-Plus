@@ -14,7 +14,6 @@ export const KO: Messages = {
   material: '재질',
   windowMaterial: '창 재질',
   uiMaterial: '앱 내 재질',
-  windowTransitions: '창 애니메이션',
   language: '표시 언어',
   languageSystem: '시스템 설정',
   translationLanguage: '번역 언어',

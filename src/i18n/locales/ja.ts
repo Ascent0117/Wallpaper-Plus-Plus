@@ -14,7 +14,6 @@ export const JA: Messages = {
   material: 'マテリアル',
   windowMaterial: 'ウィンドウ材質',
   uiMaterial: 'アプリ内材質',
-  windowTransitions: 'ウィンドウ効果',
   language: '表示言語',
   languageSystem: 'システム設定',
   translationLanguage: '翻訳先言語',

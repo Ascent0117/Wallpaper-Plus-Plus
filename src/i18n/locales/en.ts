@@ -14,7 +14,6 @@ export const EN: Messages = {
   material: 'Material',
   windowMaterial: 'Window Material',
   uiMaterial: 'In-App Material',
-  windowTransitions: 'Window Animations',
   language: 'Language',
   languageSystem: 'System',
   translationLanguage: 'Translation',

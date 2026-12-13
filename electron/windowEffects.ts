@@ -43,7 +43,6 @@ const SWP_NOZORDER = 0x0004;
 const SWP_NOACTIVATE = 0x0010;
 const SWP_FRAMECHANGED = 0x0020;
 
-const DWMWA_TRANSITIONS_FORCEDISABLED = 3;
 const DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 const DWMWA_WINDOW_CORNER_PREFERENCE = 33;
 const DWMWA_SYSTEMBACKDROP_TYPE = 38;
@@ -52,6 +51,7 @@ const DWMWCP_ROUND = 2;
 const DWMSBT_NONE = 1;
 const DWMSBT_MAINWINDOW = 2; // Mica
 const DWMSBT_TRANSIENTWINDOW = 3; // Acrylic
+const DWMSBT_TABBEDWINDOW = 4; // Mica Alt
 
 export function getOpaqueFallbackBg(isDark: boolean): string {
   return isDark ? '#14161b' : '#f2f4f8';
@@ -74,7 +74,9 @@ let cachedApis: Win32Apis | null | undefined = undefined;
 
 interface AppliedMaterialState {
   material: 'acrylic' | 'mica' | 'none';
+  level: MaterialLevel;
   isDark: boolean;
+  engine: 'wasdk' | 'dwm' | 'none';
   refreshTimer: NodeJS.Timeout | null;
   settleTimer: NodeJS.Timeout | null;
 }
@@ -319,12 +321,120 @@ export function installEdgeResizeDwell(win: BrowserWindow, dwellMs = 240): void 
   }
 }
 
-export function applyWindowTransitions(win: BrowserWindow, enabled: boolean): void {
-  if (process.platform !== 'win32' || win.isDestroyed()) return;
-  const apis = loadWin32Apis();
-  if (!apis) return;
+interface WasdkBackdropApis {
+  isAvailable: () => number;
+  apply: (hwnd: number | bigint, mode: number, isDark: number, isInputActive: number) => number;
+  resize: (hwnd: number | bigint) => void;
+  destroy: (hwnd: number | bigint) => void;
+  getLastDetail: () => string;
+  shutdown: () => void;
+}
+
+let cachedWasdkApis: WasdkBackdropApis | null | undefined = undefined;
+let cachedWasdkAvailable: boolean | undefined = undefined;
+
+function resolveWasdkBackdropDllPath(): string | null {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'app.asar.unpacked', 'build', 'wpp-wasdk-backdrop.dll'),
+    path.join(app.getAppPath(), '..', 'app.asar.unpacked', 'build', 'wpp-wasdk-backdrop.dll'),
+    path.join(app.getAppPath(), 'build', 'wpp-wasdk-backdrop.dll'),
+    path.join(__dirname, '..', 'build', 'wpp-wasdk-backdrop.dll'),
+  ];
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+function loadWasdkBackdropApis(): WasdkBackdropApis | null {
+  if (cachedWasdkApis !== undefined) return cachedWasdkApis;
+  if (process.platform !== 'win32' || !supportsNativeBackgroundMaterial()) {
+    cachedWasdkApis = null;
+    return null;
+  }
   try {
-    setDwmUInt32(apis, getHwnd(win), DWMWA_TRANSITIONS_FORCEDISABLED, enabled ? 0 : 1);
+    const dllPath = resolveWasdkBackdropDllPath();
+    if (!dllPath) {
+      cachedWasdkApis = null;
+      return null;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const koffi = require('koffi');
+    const lib = koffi.load(dllPath);
+    cachedWasdkApis = {
+      isAvailable: lib.func('int __cdecl is_wasdk_backdrop_available()'),
+      apply: lib.func(
+        'int __cdecl apply_wasdk_backdrop(uintptr_t hwnd, int mode, int is_dark, int is_input_active)'
+      ),
+      resize: lib.func('void __cdecl resize_wasdk_backdrop(uintptr_t hwnd)'),
+      destroy: lib.func('void __cdecl destroy_wasdk_backdrop(uintptr_t hwnd)'),
+      getLastDetail: lib.func('const char* __cdecl get_last_detail()'),
+      shutdown: lib.func('void __cdecl shutdown_wasdk_backdrop()'),
+    };
+  } catch (err) {
+    console.warn('[WindowEffects] WinAppSDK backdrop DLL unavailable, will use DWM fallback:', err);
+    cachedWasdkApis = null;
+  }
+  return cachedWasdkApis;
+}
+
+export function isWasdkBackdropAvailable(): boolean {
+  if (cachedWasdkAvailable !== undefined) return cachedWasdkAvailable;
+  const wasdk = loadWasdkBackdropApis();
+  if (!wasdk) {
+    cachedWasdkAvailable = false;
+    return false;
+  }
+  try {
+    cachedWasdkAvailable = wasdk.isAvailable() === 1;
+    if (!cachedWasdkAvailable) {
+      console.info(
+        '[WindowEffects] WinAppSDK backdrop runtime unavailable, using DWM fallback:',
+        wasdk.getLastDetail()
+      );
+    }
+  } catch (err) {
+    console.warn('[WindowEffects] WinAppSDK availability check failed:', err);
+    cachedWasdkAvailable = false;
+  }
+  return cachedWasdkAvailable;
+}
+
+export function resizeWindowBackdrop(win: BrowserWindow): void {
+  if (process.platform !== 'win32' || win.isDestroyed()) return;
+  const state = windowStateMap.get(win);
+  if (!state || state.engine !== 'wasdk') return;
+  const wasdk = loadWasdkBackdropApis();
+  if (!wasdk) return;
+  try {
+    wasdk.resize(getHwnd(win));
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function destroyWindowBackdrop(win: BrowserWindow): void {
+  if (process.platform !== 'win32' || win.isDestroyed()) return;
+  const state = windowStateMap.get(win);
+  if (state) {
+    if (state.refreshTimer) clearTimeout(state.refreshTimer);
+    if (state.settleTimer) clearTimeout(state.settleTimer);
+    windowStateMap.delete(win);
+  }
+  const wasdk = loadWasdkBackdropApis();
+  if (!wasdk) return;
+  try {
+    wasdk.destroy(getHwnd(win));
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function shutdownWindowBackdrops(): void {
+  if (process.platform !== 'win32') return;
+  if (!cachedWasdkApis) return;
+  try {
+    cachedWasdkApis.shutdown();
   } catch {
     // Non-fatal
   }
@@ -350,75 +460,160 @@ export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
   }
 }
 
+function resolveWasdkMode(target: 'acrylic' | 'mica' | 'none', level: MaterialLevel): number {
+  if (target === 'acrylic') {
+    // Low / Medium -> DesktopAcrylic(Base), High -> DesktopAcrylic(Thin)
+    return level === 'high' ? 2 : 1;
+  }
+  if (target === 'mica') {
+    // Low -> Mica(Base), Medium / High -> Mica(BaseAlt)
+    return level === 'low' ? 3 : 4;
+  }
+  return 0;
+}
+
+function resolveDwmBackdropType(target: 'acrylic' | 'mica' | 'none', level: MaterialLevel): number {
+  if (target === 'acrylic') return DWMSBT_TRANSIENTWINDOW;
+  if (target === 'mica') return level === 'low' ? DWMSBT_MAINWINDOW : DWMSBT_TABBEDWINDOW;
+  return DWMSBT_NONE;
+}
+
 export function applyWindowMaterial(
   win: BrowserWindow,
   mode: MaterialMode,
-  _level: MaterialLevel,
+  level: MaterialLevel,
   isDark: boolean,
   _tintRgb?: [number, number, number]
-): void {
-  if (win.isDestroyed()) return;
+): boolean {
+  if (win.isDestroyed()) return false;
   const apis = loadWin32Apis();
   const target = resolveBackgroundMaterial(mode);
   const prev = windowStateMap.get(win);
 
-  // Skip redundant native DWM / setBackgroundMaterial calls when neither material nor
-  // light/dark polarity changed (prevents Win11 Acrylic from collapsing to solid #000!).
-  if (prev && prev.material === target && prev.isDark === isDark) {
-    return;
+  // Skip redundant native DWM / WinAppSDK calls when material, level, and polarity are unchanged
+  if (prev && prev.material === target && prev.level === level && prev.isDark === isDark) {
+    return prev.engine === 'wasdk';
   }
 
+  let activeEngine: 'wasdk' | 'dwm' | 'none' = 'none';
+
   try {
-    if (apis) {
-      const hwnd = getHwnd(win);
-      // Always sync immersive dark mode BEFORE setting DWM system backdrop so Acrylic/Mica match polarity
+    const hwnd = apis ? getHwnd(win) : null;
+    if (apis && hwnd !== null) {
+      // Always sync immersive dark mode BEFORE updating system backdrop polarity
       setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, isDark ? 1 : 0);
     }
 
     if (supportsNativeBackgroundMaterial()) {
-      setEdgeDwellKeepGlass(target !== 'none');
       const materialChanged = !prev || prev.material !== target;
+      const wasdk = isWasdkBackdropAvailable() ? loadWasdkBackdropApis() : null;
+
       if (target === 'none') {
-        if (materialChanged) {
+        setEdgeDwellKeepGlass(false);
+        if (wasdk && hwnd !== null && prev?.engine === 'wasdk') {
+          try {
+            wasdk.apply(hwnd, 0, isDark ? 1 : 0, 1);
+          } catch {
+            // Non-fatal
+          }
+        }
+        if (apis && hwnd !== null) {
+          setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+        }
+        if (materialChanged || prev?.engine === 'dwm' || prev?.engine === 'wasdk') {
           win.setBackgroundMaterial('none');
         }
         // Use true opaque theme-matched native background when Window Material is Off
         // so Windows 11 DWM treats the window as opaque during Win+Arrow Snap animations.
         win.setBackgroundColor(getOpaqueFallbackBg(isDark));
-      } else if (materialChanged) {
-        // Restore alpha-transparent native backing before enabling Win11 Mica / Acrylic
-        win.setBackgroundColor('#00000000');
-        // When switching directly between Mica <-> Acrylic, transition cleanly through 'none'
-        // so Windows 11 DWM cleanly tears down the previous backdrop brush.
-        if (prev && prev.material !== 'none') {
-          win.setBackgroundMaterial('none');
+        activeEngine = 'none';
+      } else {
+        let wasdkApplied = false;
+        if (wasdk && hwnd !== null) {
+          try {
+            win.setBackgroundColor('#00000000');
+            apis!.dwmExtendFrameFull(hwnd);
+            // Keep a matching native top-level DWM backdrop (Acrylic / Mica) underneath the
+            // WinAppSDK DesktopChildSiteBridge so that if DWM briefly suspends the child
+            // HostBackdropBrush for 1-2 frames during Maximize / Snap / Win-key transitions,
+            // the window seamlessly shows native blurred Acrylic/Mica instead of clear glass.
+            const nextDwmType = resolveDwmBackdropType(target, level);
+            const prevDwmType = prev ? resolveDwmBackdropType(prev.material, prev.level) : DWMSBT_NONE;
+            if (!prev || nextDwmType !== prevDwmType || prev.isDark !== isDark) {
+              setDwmUInt32(apis!, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, nextDwmType);
+            }
+            const wasdkMode = resolveWasdkMode(target, level);
+            const ok = wasdk.apply(hwnd, wasdkMode, isDark ? 1 : 0, 1);
+            if (ok === 1) {
+              setEdgeDwellKeepGlass(true);
+              wasdkApplied = true;
+              activeEngine = 'wasdk';
+              // On first WinAppSDK attach, Chromium's GPU process may create/re-attach its
+              // Intermediate D3D Window asynchronously; re-verify child Z-order cleanly at 60/240/650ms.
+              if (prev?.engine !== 'wasdk') {
+                for (const delayMs of [60, 240, 650]) {
+                  setTimeout(() => {
+                    if (!win.isDestroyed()) {
+                      resizeWindowBackdrop(win);
+                    }
+                  }, delayMs);
+                }
+              }
+            } else {
+              console.warn(
+                '[WindowEffects] WinAppSDK backdrop apply returned 0, falling back to DWM:',
+                wasdk.getLastDetail()
+              );
+            }
+          } catch (err) {
+            console.warn('[WindowEffects] WinAppSDK backdrop threw, falling back to DWM:', err);
+          }
         }
-        win.setBackgroundMaterial(target);
-        if (apis) {
-          apis.dwmExtendFrameFull(getHwnd(win));
+
+        if (!wasdkApplied) {
+          setEdgeDwellKeepGlass(true);
+          const nextDwmType = resolveDwmBackdropType(target, level);
+          const prevDwmType = prev ? resolveDwmBackdropType(prev.material, prev.level) : DWMSBT_NONE;
+          if (materialChanged || prev?.engine === 'wasdk') {
+            win.setBackgroundColor('#00000000');
+            if (prev && prev.material !== 'none') {
+              win.setBackgroundMaterial('none');
+            }
+            win.setBackgroundMaterial(target);
+            if (apis && hwnd !== null) {
+              apis.dwmExtendFrameFull(hwnd);
+              setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, nextDwmType);
+            }
+          } else if (apis && hwnd !== null && (target === 'acrylic' || nextDwmType !== prevDwmType)) {
+            apis.dwmExtendFrameFull(hwnd);
+            if (target === 'acrylic') {
+              setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+            }
+            setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, nextDwmType);
+          }
+          activeEngine = 'dwm';
         }
-      } else if (target === 'acrylic' && apis) {
-        // Polarity (Light <-> Dark) changed while Acrylic is active: re-attach cleanly so tint updates
-        const hwnd = getHwnd(win);
-        apis.dwmExtendFrameFull(hwnd);
-        setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
-        setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
       }
     } else {
       setEdgeDwellKeepGlass(false);
       // Windows 10: keep opaque theme-matched native background color for flicker-free Aero Snap & resize
       win.setBackgroundColor(getOpaqueFallbackBg(isDark));
+      activeEngine = 'none';
     }
 
     windowStateMap.set(win, {
       material: target,
+      level,
       isDark,
+      engine: activeEngine,
       refreshTimer: prev?.refreshTimer ?? null,
       settleTimer: prev?.settleTimer ?? null,
     });
   } catch (err) {
-    console.warn('[WindowEffects] Failed to apply official backgroundMaterial:', err);
+    console.warn('[WindowEffects] Failed to apply window material:', err);
   }
+
+  return activeEngine === 'wasdk';
 }
 
 function assertBackdropNonDestructive(
@@ -428,10 +623,9 @@ function assertBackdropNonDestructive(
 ): void {
   setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, state.isDark ? 1 : 0);
   apis.dwmExtendFrameFull(hwnd);
-  if (state.material === 'acrylic') {
-    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
-  } else if (state.material === 'mica') {
-    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW);
+  const dwmType = resolveDwmBackdropType(state.material, state.level);
+  if (dwmType !== DWMSBT_NONE) {
+    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, dwmType);
   }
 }
 
@@ -442,11 +636,12 @@ function reattachBackdropAtomic(
 ): void {
   setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, state.isDark ? 1 : 0);
   apis.dwmExtendFrameFull(hwnd);
+  const dwmType = resolveDwmBackdropType(state.material, state.level);
   if (state.material === 'acrylic') {
     setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
-    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
-  } else if (state.material === 'mica') {
-    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW);
+    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, dwmType);
+  } else if (dwmType !== DWMSBT_NONE) {
+    setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, dwmType);
   }
 }
 
@@ -465,7 +660,12 @@ export function clearLayeredWindowStyle(win: BrowserWindow): void {
     if (cleared) {
       const state = windowStateMap.get(win);
       if (state && state.material !== 'none') {
-        reattachBackdropAtomic(apis, hwnd, state);
+        if (state.engine === 'wasdk') {
+          apis.dwmExtendFrameFull(hwnd);
+          resizeWindowBackdrop(win);
+        } else {
+          reattachBackdropAtomic(apis, hwnd, state);
+        }
       }
     }
   } catch {
@@ -490,6 +690,11 @@ export function refreshNativeBackdropAfterStateChange(
   if (win.isDestroyed() || !supportsNativeBackgroundMaterial()) return;
   const state = windowStateMap.get(win);
   if (!state || state.material === 'none') return;
+
+  if (state.engine === 'wasdk') {
+    resizeWindowBackdrop(win);
+    return;
+  }
 
   // When our native WM_WINDOWPOSCHANGED subclass is active, it already preserves
   // DwmExtendFrameIntoClientArea(-1) synchronously inside the Win32 message with 0ms lag —
