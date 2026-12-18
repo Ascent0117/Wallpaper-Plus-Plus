@@ -158,6 +158,7 @@ export const App: React.FC = () => {
   const [shortcutArrowHidden, setShortcutArrowHidden] = useState<boolean>(false);
   const [shortcutArrowConfirmTarget, setShortcutArrowConfirmTarget] = useState<boolean | null>(null);
   const [clearCacheConfirmOpen, setClearCacheConfirmOpen] = useState<boolean>(false);
+  const [deleteQualityConfirmOpen, setDeleteQualityConfirmOpen] = useState<boolean>(false);
   const [lockStatus, setLockStatus] = useState<LockStatus>({ enabled: false, mode: 'pin' });
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [bootReady, setBootReady] = useState<boolean>(false);
@@ -318,7 +319,9 @@ export const App: React.FC = () => {
       const now = performance.now();
       if (now - lastBackAt < 140) return;
       lastBackAt = now;
-      if (clearCacheConfirmOpen) {
+      if (deleteQualityConfirmOpen) {
+        setDeleteQualityConfirmOpen(false);
+      } else if (clearCacheConfirmOpen) {
         setClearCacheConfirmOpen(false);
       } else if (shortcutArrowConfirmTarget !== null) {
         setShortcutArrowConfirmTarget(null);
@@ -358,6 +361,7 @@ export const App: React.FC = () => {
     };
   }, [
     isLocked,
+    deleteQualityConfirmOpen,
     clearCacheConfirmOpen,
     shortcutArrowConfirmTarget,
     detailsItem,
@@ -810,10 +814,18 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    if (shortcutArrowConfirmTarget === null && !clearCacheConfirmOpen) return;
+    if (
+      shortcutArrowConfirmTarget === null &&
+      !clearCacheConfirmOpen &&
+      !deleteQualityConfirmOpen
+    ) {
+      return;
+    }
     const onEsc = (e: Event) => {
       e.preventDefault();
-      if (clearCacheConfirmOpen) {
+      if (deleteQualityConfirmOpen) {
+        setDeleteQualityConfirmOpen(false);
+      } else if (clearCacheConfirmOpen) {
         setClearCacheConfirmOpen(false);
       } else {
         setShortcutArrowConfirmTarget(null);
@@ -821,7 +833,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('wpp:single-escape', onEsc);
     return () => window.removeEventListener('wpp:single-escape', onEsc);
-  }, [shortcutArrowConfirmTarget, clearCacheConfirmOpen]);
+  }, [shortcutArrowConfirmTarget, clearCacheConfirmOpen, deleteQualityConfirmOpen]);
 
   const handleShortcutArrowHiddenChange = async (hide: boolean) => {
     const res = await window.wpp?.setShortcutArrowHidden(hide);
@@ -1314,7 +1326,8 @@ export const App: React.FC = () => {
         hiddenModalOpen ||
         feedbackOpen ||
         shortcutArrowConfirmTarget !== null ||
-        clearCacheConfirmOpen
+        clearCacheConfirmOpen ||
+        deleteQualityConfirmOpen
     );
 
   const enableTitlebarPillBlur =
@@ -1578,7 +1591,7 @@ export const App: React.FC = () => {
               onSubtitleModelTierChange={(tier) => void handleSubtitleModelTierChange(tier)}
               onDownloadQualityModels={() => void handleDownloadQualityModels()}
               onCancelQualityModelsDownload={handleCancelQualityModelsDownload}
-              onDeleteQualityModels={() => void handleDeleteQualityModels()}
+              onDeleteQualityModels={() => setDeleteQualityConfirmOpen(true)}
               onBackgroundSubtitleGenChange={(backgroundSubtitleGen) =>
                 updateSettings({ backgroundSubtitleGen })
               }
@@ -1822,6 +1835,69 @@ export const App: React.FC = () => {
                 }}
               >
                 <span>{messages.clear}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isLocked && deleteQualityConfirmOpen && (
+        <div
+          className="passcode-backdrop"
+          onClick={() => setDeleteQualityConfirmOpen(false)}
+        >
+          <div
+            className="details-modal feedback-modal glass-floating"
+            style={{ width: 'min(430px, calc(100vw - 48px))' }}
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="details-modal-head">
+              <div className="feedback-modal-icon feedback-modal-icon--danger">
+                <Trash2 size={18} strokeWidth={2} />
+              </div>
+              <div className="details-modal-heading">
+                <h3 className="details-modal-title">{messages.deleteQualityConfirmTitle}</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setDeleteQualityConfirmOpen(false)}
+                aria-label={messages.cancel}
+              >
+                <X size={16} strokeWidth={2} />
+              </button>
+            </div>
+
+            <p
+              style={{
+                margin: 0,
+                fontSize: '13.5px',
+                lineHeight: 1.6,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {messages.deleteQualityConfirmDesc}
+            </p>
+
+            <div className="details-modal-footer">
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => setDeleteQualityConfirmOpen(false)}
+              >
+                <span>{messages.cancel}</span>
+              </button>
+              <button
+                type="button"
+                className="pill-btn pill-btn--danger"
+                onClick={() => {
+                  setDeleteQualityConfirmOpen(false);
+                  void handleDeleteQualityModels();
+                }}
+              >
+                <span>{messages.subtitleQualityRemove}</span>
               </button>
             </div>
           </div>

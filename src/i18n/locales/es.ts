@@ -50,6 +50,9 @@ export const ES: Messages = {
   subtitleQualityDownloading: 'Descargando modelos de precisión',
   subtitleQualityInstalled: 'Listo',
   subtitleQualityRemove: 'Eliminar',
+  deleteQualityConfirmTitle: 'Eliminar modelo de precisión',
+  deleteQualityConfirmDesc:
+    'Se eliminarán los modelos descargados de reconocimiento de voz y traducción de alta precisión (~2.1 GB) y se volverá al modelo ligero. Deberás descargarlos de nuevo para volver a usarlos. ¿Continuar?',
   subtitleQualityDownloadDone: 'Modelos de alta precisión descargados y activos',
   subtitleQualityDownloadFailed: 'Error de descarga — usando modelo ligero',
   subtitleVocalIsolation: 'Aislamiento de voz con música alta',

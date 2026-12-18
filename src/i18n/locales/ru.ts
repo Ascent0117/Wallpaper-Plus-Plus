@@ -50,6 +50,9 @@ export const RU: Messages = {
   subtitleQualityDownloading: 'Загрузка моделей высокого качества',
   subtitleQualityInstalled: 'Готово',
   subtitleQualityRemove: 'Удалить',
+  deleteQualityConfirmTitle: 'Удалить точную модель',
+  deleteQualityConfirmDesc:
+    'Загруженные высокоточные модели распознавания речи и перевода (~2.1 ГБ) будут удалены, а приложение переключится на быструю модель. Для повторного использования потребуется загрузка. Продолжить?',
   subtitleQualityDownloadDone: 'Модели высокого качества загружены и активны',
   subtitleQualityDownloadFailed: 'Ошибка загрузки — используется быстрая модель',
   subtitleVocalIsolation: 'Выделение голоса при громкой музыке',

@@ -50,6 +50,9 @@ export const KO: Messages = {
   subtitleQualityDownloading: '고정밀 모델 다운로드 중',
   subtitleQualityInstalled: '준비됨',
   subtitleQualityRemove: '삭제',
+  deleteQualityConfirmTitle: '고정밀 모델 삭제',
+  deleteQualityConfirmDesc:
+    '다운로드된 고정밀 음성 인식 및 번역 모델(약 2.1 GB)을 삭제하고 경량 모델로 전환합니다. 다시 사용하려면 재다운로드가 필요합니다. 계속하시겠습니까?',
   subtitleQualityDownloadDone: '고정밀 모델이 다운로드되어 적용되었습니다',
   subtitleQualityDownloadFailed: '다운로드 실패 — 경량 모델로 계속합니다',
   subtitleVocalIsolation: '강한 BGM 보컬 분리',

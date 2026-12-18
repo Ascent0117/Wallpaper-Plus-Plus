@@ -50,6 +50,9 @@ export const JA: Messages = {
   subtitleQualityDownloading: '高精度モデルをダウンロード中',
   subtitleQualityInstalled: '準備完了',
   subtitleQualityRemove: '削除',
+  deleteQualityConfirmTitle: '高精度モデルを削除',
+  deleteQualityConfirmDesc:
+    'ダウンロード済みの高精度音声認識・翻訳モデル（約 2.1 GB）を削除し、軽量モデルへ切り替えます。再度利用する場合は再ダウンロードが必要です。続行しますか？',
   subtitleQualityDownloadDone: '高精度モデルのダウンロードが完了しました',
   subtitleQualityDownloadFailed: 'ダウンロードに失敗しました（軽量モデルを使用）',
   subtitleVocalIsolation: '強BGMボーカル分離',

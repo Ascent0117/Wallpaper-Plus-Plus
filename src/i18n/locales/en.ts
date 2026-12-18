@@ -50,6 +50,9 @@ export const EN: Messages = {
   subtitleQualityDownloading: 'Downloading quality models',
   subtitleQualityInstalled: 'Ready',
   subtitleQualityRemove: 'Delete',
+  deleteQualityConfirmTitle: 'Delete Quality Model',
+  deleteQualityConfirmDesc:
+    'This will remove the downloaded high-accuracy speech recognition and translation models (~2.1 GB) and switch back to the fast model. You will need to download them again to use Quality mode. Continue?',
   subtitleQualityDownloadDone: 'Quality models downloaded and active',
   subtitleQualityDownloadFailed: 'Download failed — continuing with fast models',
   subtitleVocalIsolation: 'Heavy BGM Vocal Isolation',

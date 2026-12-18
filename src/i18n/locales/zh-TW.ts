@@ -50,6 +50,9 @@ export const ZH_TW: Messages = {
   subtitleQualityDownloading: '正在下載高精度模型',
   subtitleQualityInstalled: '已就緒',
   subtitleQualityRemove: '刪除',
+  deleteQualityConfirmTitle: '刪除高精度模型',
+  deleteQualityConfirmDesc:
+    '此操作將刪除本機已下載的高精度字幕辨識與翻譯模型（約 2.1 GB）並切回輕量模型，如需再次使用需重新下載，是否繼續？',
   subtitleQualityDownloadDone: '高精度模型已下載並自動啟用',
   subtitleQualityDownloadFailed: '高精度模型下載失敗，繼續使用輕量模型',
   subtitleVocalIsolation: '重 BGM 人聲分離',

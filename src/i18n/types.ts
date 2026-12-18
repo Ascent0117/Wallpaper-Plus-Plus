@@ -67,6 +67,8 @@ export interface Messages {
   subtitleQualityDownloading: string;
   subtitleQualityInstalled: string;
   subtitleQualityRemove: string;
+  deleteQualityConfirmTitle: string;
+  deleteQualityConfirmDesc: string;
   subtitleQualityDownloadDone: string;
   subtitleQualityDownloadFailed: string;
   subtitleVocalIsolation: string;
