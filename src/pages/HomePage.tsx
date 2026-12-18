@@ -12,7 +12,6 @@ import {
   Image as ImageIcon,
   Info,
   MonitorPlay,
-  Play,
   RefreshCw,
   Search,
   X,
@@ -23,6 +22,7 @@ import { MediaItem, MediaKind } from '../types';
 
 interface HomePageProps {
   activeTab: MediaKind;
+  hasInitialScan: boolean;
   items: MediaItem[];
   totalInTab: number;
   searchQuery: string;
@@ -204,37 +204,41 @@ const MediaCardItem: React.FC<MediaCardItemProps> = React.memo(
         }}
       >
         <div className="media-thumb-wrap">
-          {item.kind === 'video' ? (
-            item.previewUrl ? (
+          <div className="media-thumb-surface">
+            {item.kind === 'video' ? (
+              item.previewUrl ? (
+                <img
+                  className="media-thumb"
+                  src={item.previewUrl}
+                  alt={item.title}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                />
+              ) : (
+                <LazyVideoThumb src={item.mediaUrl} />
+              )
+            ) : (
               <img
                 className="media-thumb"
-                src={item.previewUrl}
+                src={item.mediaUrl}
                 alt={item.title}
                 loading="lazy"
                 decoding="async"
                 draggable={false}
               />
-            ) : (
-              <LazyVideoThumb src={item.mediaUrl} />
-            )
-          ) : (
-            <img
-              className="media-thumb"
-              src={item.mediaUrl}
-              alt={item.title}
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-            />
-          )}
+            )}
 
-          {item.kind === 'video' && !selectionMode && (
-            <div className="media-play-badge">
-              <div className="media-play-circle">
-                <Play size={18} fill="currentColor" strokeWidth={2} style={{ marginLeft: 2 }} />
+            {item.kind === 'video' && !selectionMode && (
+              <div className="media-play-badge" aria-hidden="true">
+                <span className="media-play-icon">
+                  <svg className="media-play-svg" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8.4 6.6C8.4 5.45 9.65 4.74 10.64 5.33L18.45 10.73C19.28 11.31 19.28 12.69 18.45 13.27L10.64 18.67C9.65 19.26 8.4 18.55 8.4 17.4V6.6Z" />
+                  </svg>
+                </span>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           {isHidden && (
             <div className="card-hidden-badge">
@@ -267,6 +271,7 @@ const MediaCardItem: React.FC<MediaCardItemProps> = React.memo(
 
 export const HomePage: React.FC<HomePageProps> = ({
   activeTab,
+  hasInitialScan,
   items,
   totalInTab,
   searchQuery,
@@ -849,6 +854,9 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, []);
 
   if (items.length === 0) {
+    if (!hasInitialScan) {
+      return <div ref={pageRef} className="home-page" />;
+    }
     const isSearching = searchQuery.trim().length > 0;
     const hiddenByFilter = !isSearching && totalInTab > 0;
 

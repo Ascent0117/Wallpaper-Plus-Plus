@@ -1099,9 +1099,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       const cue = subtitleCues[i];
       const nextCue = subtitleCues[i + 1];
       const maxEnd = nextCue
-        ? Math.min(cue.endSec + 0.14, nextCue.startSec - 0.02)
-        : cue.endSec + 0.18;
-      if (currentTime >= cue.startSec - 0.08 && currentTime <= maxEnd) {
+        ? Math.min(cue.endSec + 0.06, nextCue.startSec - 0.02)
+        : cue.endSec + 0.06;
+      if (currentTime >= cue.startSec - 0.02 && currentTime <= maxEnd) {
         return cue;
       }
     }

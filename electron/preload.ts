@@ -3,6 +3,7 @@ import type {
   AppLocale,
   AppSettings,
   AutoStartState,
+  BackgroundSubtitleStatus,
   DesktopVisibilityState,
   LockMode,
   LockStatus,
@@ -22,6 +23,8 @@ import type {
 
 const api = {
   scanMedia: (): Promise<ScanResult> => ipcRenderer.invoke('media:scan'),
+  getCachedMediaScan: (): Promise<ScanResult | null> =>
+    ipcRenderer.invoke('media:getCachedScan'),
   addFolder: (): Promise<ScanResult | null> => ipcRenderer.invoke('media:addFolder'),
   removeFolder: (folderPath: string): Promise<ScanResult> =>
     ipcRenderer.invoke('media:removeFolder', folderPath),
@@ -156,6 +159,9 @@ const api = {
     ipcRenderer.on('window:miniHoverChanged', listener);
     return () => ipcRenderer.removeListener('window:miniHoverChanged', listener);
   },
+  notifyRendererReady: (): void => {
+    ipcRenderer.send('window:rendererReady');
+  },
   close: (): Promise<void> => ipcRenderer.invoke('window:close'),
   onMaximizeChanged: (cb: (isMaximized: boolean) => void): (() => void) => {
     const listener = (_evt: Electron.IpcRendererEvent, val: boolean) => cb(val);
@@ -220,6 +226,7 @@ const api = {
     sourceLang: SubtitleSourceLang;
     targetLang: AppLocale;
     needTranslate: boolean;
+    prompt?: string;
   }): Promise<{ ok: boolean; cues: SubtitleCue[]; detectedLang?: string; error?: string }> =>
     ipcRenderer.invoke('subtitle:transcribeChunk', payload),
   translateSubtitleText: (payload: {
@@ -257,6 +264,24 @@ const api = {
     const listener = (_evt: Electron.IpcRendererEvent, ev: SubtitleModelDownloadEvent) => cb(ev);
     ipcRenderer.on('subtitle:modelDownload', listener);
     return () => ipcRenderer.removeListener('subtitle:modelDownload', listener);
+  },
+  getBgSubtitleStatus: (): Promise<BackgroundSubtitleStatus> =>
+    ipcRenderer.invoke('subtitle:getBgStatus'),
+  onBgSubtitleStatus: (cb: (status: BackgroundSubtitleStatus) => void): (() => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, status: BackgroundSubtitleStatus) =>
+      cb(status);
+    ipcRenderer.on('subtitle:bgStatusChanged', listener);
+    return () => ipcRenderer.removeListener('subtitle:bgStatusChanged', listener);
+  },
+  onSubtitleCacheUpdated: (
+    cb: (stats: { count: number; totalBytes: number }) => void
+  ): (() => void) => {
+    const listener = (
+      _evt: Electron.IpcRendererEvent,
+      stats: { count: number; totalBytes: number }
+    ) => cb(stats);
+    ipcRenderer.on('subtitle:cacheUpdated', listener);
+    return () => ipcRenderer.removeListener('subtitle:cacheUpdated', listener);
   },
   getSystemIdleTime: (): Promise<number> => ipcRenderer.invoke('system:getIdleTime'),
   getTitleTranslations: (): Promise<{ locale: AppLocale; entries: Record<string, string> }> =>

@@ -22,6 +22,7 @@ import { extractMediaDetails, findProjectJsonPath } from './mediaMetadata';
 import { extractMediaEnergyProfile } from './mediaEnergy';
 import { getMainStrings, resolveEffectiveLocale } from './i18n';
 import { LocalSubtitleEngine } from './subtitleEngine';
+import { BackgroundSubtitleWorker } from './bgSubtitleWorker';
 import { TitleTranslationIndex } from './titleTranslationIndex';
 import {
   clearLockSecret,
@@ -44,11 +45,13 @@ import {
   isWindows11OrLater,
   nativeMaximizeWindow,
   nativeRestoreWindow,
+  prewarmWindowBackdrop,
   refreshNativeBackdropAfterStateChange,
   resizeWindowBackdrop,
   resolveBackgroundMaterial,
   shutdownWindowBackdrops,
   supportsNativeBackgroundMaterial,
+  trimCurrentProcessWorkingSet,
 } from './windowEffects';
 import {
   getAutoStartState,
@@ -133,8 +136,44 @@ const desktopBridge = new DesktopBridge();
 const subtitleEngine = new LocalSubtitleEngine();
 const titleTranslationIndex = new TitleTranslationIndex(subtitleEngine);
 let lastScannedTitles: string[] = [];
+let lastScannedVideos: Array<{ filePath: string; title: string }> = [];
 let isViewingMedia = false;
 let appUpdater: AppUpdater | null = null;
+
+const bgSubtitleWorker = new BackgroundSubtitleWorker(subtitleEngine, {
+  isWindowVisible: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()),
+  onStatus: (status) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('subtitle:bgStatusChanged', status);
+    }
+  },
+  onCacheUpdated: () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const sub = subtitleEngine.getCacheStats();
+      const titles = titleTranslationIndex.getCacheStats();
+      mainWindow.webContents.send('subtitle:cacheUpdated', {
+        count: sub.count + titles.count,
+        totalBytes: sub.totalBytes + titles.totalBytes,
+      });
+    }
+  },
+});
+
+function syncBgSubtitleWorker(forceRestart = false): void {
+  const s = loadSettings();
+  const enabled = Boolean(s.onboardingCompleted && s.backgroundSubtitleGen);
+  const targetLang = resolveEffectiveLocale(s.translationLanguage, app.getLocale());
+  bgSubtitleWorker.reconfigure(
+    {
+      enabled,
+      paused: isViewingMedia,
+      sourceLang: s.subtitleSourceLang || 'auto',
+      targetLang,
+      videos: lastScannedVideos,
+    },
+    forceRestart
+  );
+}
 let activeHotkeyAccelerator = '';
 let isRecordingHotkey = false;
 
@@ -268,41 +307,59 @@ function getBlankIconPath(): string {
   return fs.existsSync(unpacked) ? unpacked : raw;
 }
 
-function revealMainWindow(): void {
+function revealMainWindow(options?: { maximize?: boolean }): void {
   lastRevealedAt = Date.now();
   if (!mainWindow || mainWindow.isDestroyed()) {
     createWindow(true);
     return;
   }
 
+  const win = mainWindow;
   const settings = loadSettings();
   const isDark = resolveIsDark(settings.appearanceMode);
 
   // Clicking tray / waking app always disables mini auto-hide and restores taskbar visibility
   stopMiniAutoHideLoop(false);
-  mainWindow.setSkipTaskbar(false);
+  win.setSkipTaskbar(false);
   if (miniLayeredActive) {
-    mainWindow.setIgnoreMouseEvents(false);
+    win.setIgnoreMouseEvents(false);
     try {
-      mainWindow.setOpacity(1);
+      win.setOpacity(1);
     } catch {
       // Ignore
     }
-    clearLayeredWindowStyle(mainWindow);
+    clearLayeredWindowStyle(win);
     miniLayeredActive = false;
   }
-  if (mainWindow.isMinimized()) {
-    mainWindow.restore();
+  if (win.isMinimized()) {
+    win.restore();
   }
-  if (!mainWindow.isVisible()) {
-    mainWindow.show();
-  }
+
   if (!isWindowRevealed) {
+    // Pre-apply chrome & native Acrylic/Mica BEFORE win.show() without toggling WS_EX_LAYERED
+    // (stripping WS_EX_LAYERED on a visible window causes Windows DWM to flash white WM_ERASEBKGND!).
     isWindowRevealed = true;
-    initWindowChrome(mainWindow, isDark);
-    applyWindowMaterial(mainWindow, settings.materialMode, settings.materialLevel, isDark);
+    initWindowChrome(win, isDark);
+    prewarmWindowBackdrop(win, settings.materialMode, settings.materialLevel, isDark);
+    applyWindowMaterial(win, settings.materialMode, settings.materialLevel, isDark);
+    if (!win.isVisible()) {
+      win.show();
+    }
+    if (options?.maximize && !isNativeMaximized(win)) {
+      maximizeMainWindow();
+    }
+    win.focus();
+    desktopBridge.requestSync();
+    return;
   }
-  mainWindow.focus();
+
+  if (!win.isVisible()) {
+    win.show();
+  }
+  if (options?.maximize && !isNativeMaximized(win)) {
+    maximizeMainWindow();
+  }
+  win.focus();
   desktopBridge.requestSync();
 }
 
@@ -315,9 +372,11 @@ function hideToTray(): void {
   }
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
-  // Destroy BrowserWindow completely so Chromium frees Renderer + GPU RAM (~200MB -> ~30MB)
-  // while keeping Tray, globalShortcut, and wpp-desktop-helper.exe running.
+  // Destroy BrowserWindow completely so Chromium frees Renderer + GPU RAM (~450MB -> ~45MB)
+  // AND immediately release idle AI servers (~2-3GB -> 0MB) while keeping Tray,
+  // globalShortcut, and wpp-desktop-helper.exe 100% alive for desktop hide features.
   isHidingToTray = true;
+  isViewingMedia = false;
   stopMiniHoverPoll();
   const win = mainWindow;
   mainWindow = null;
@@ -328,6 +387,16 @@ function hideToTray(): void {
   } finally {
     isHidingToTray = false;
   }
+  bgSubtitleWorker.stop();
+  subtitleEngine.shutdownNow();
+  // Re-arm main-process idle subtitle worker so uncached videos still finish quietly in Tray
+  // when the computer is idle (if all videos are already cached, zero AI servers will start!)
+  syncBgSubtitleWorker(true);
+  setTimeout(() => {
+    if (!mainWindow) {
+      trimCurrentProcessWorkingSet();
+    }
+  }, 600);
 }
 
 function rebuildTrayMenu(): void {
@@ -828,6 +897,8 @@ function createWindow(showOnReady = true): void {
 
   mainWindow.setMenu(null);
   lastNormalBounds = mainWindow.getBounds();
+  // Pre-apply Win11 dark border, rounded corners, and DWM Acrylic/Mica while still hidden
+  prewarmWindowBackdrop(mainWindow, settings.materialMode, settings.materialLevel, isDarkInit);
 
   // Mouse side back button (XButton1) -> Navigate back
   mainWindow.on('app-command', (_evt, cmd) => {
@@ -840,15 +911,55 @@ function createWindow(showOnReady = true): void {
     ensureTray();
   }
 
-  mainWindow.once('ready-to-show', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+  let readyToShowFired = false;
+  let rendererPainted = false;
+  let revealFallbackTimer: NodeJS.Timeout | null = null;
+  let initialRevealDone = false;
+
+  const tryInitialReveal = () => {
+    if (initialRevealDone || !mainWindow || mainWindow.isDestroyed()) return;
+    initialRevealDone = true;
+    if (revealFallbackTimer) {
+      clearTimeout(revealFallbackTimer);
+      revealFallbackTimer = null;
+    }
     if (showOnReady) {
-      revealMainWindow();
-      if (shouldStartMaximized && !isNativeMaximized(mainWindow)) {
-        maximizeMainWindow();
-      }
+      revealMainWindow({ maximize: shouldStartMaximized });
     } else {
       ensureTray();
+    }
+  };
+
+  const onRendererReady = (evt: Electron.IpcMainEvent) => {
+    if (!mainWindow || mainWindow.isDestroyed() || evt.sender !== mainWindow.webContents) return;
+    rendererPainted = true;
+    if (readyToShowFired) {
+      tryInitialReveal();
+    }
+  };
+  ipcMain.on('window:rendererReady', onRendererReady);
+  mainWindow.once('closed', () => {
+    ipcMain.removeListener('window:rendererReady', onRendererReady);
+    if (revealFallbackTimer) {
+      clearTimeout(revealFallbackTimer);
+      revealFallbackTimer = null;
+    }
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    readyToShowFired = true;
+    if (!showOnReady) {
+      ensureTray();
+      return;
+    }
+    if (rendererPainted) {
+      tryInitialReveal();
+    } else {
+      // Wait for React bootReady + initial media scan + first real UI paint (safe 1200ms ceiling)
+      revealFallbackTimer = setTimeout(() => {
+        tryInitialReveal();
+      }, 1200);
     }
   });
 
@@ -958,11 +1069,20 @@ function registerIpcHandlers(): void {
     }
   };
 
-  const syncScannedTitles = (result: { videos: Array<{ title: string }>; images: Array<{ title: string }> }) => {
+  let lastScanResultCache: ReturnType<typeof scanAllMedia> | null = null;
+
+  const syncScannedTitles = (result: {
+    videos: Array<{ filePath: string; title: string }>;
+    images: Array<{ title: string }>;
+  }) => {
+    lastScannedVideos = result.videos
+      .filter((v) => Boolean(v.filePath))
+      .map((v) => ({ filePath: v.filePath, title: v.title }));
     lastScannedTitles = [
       ...result.videos.map((v) => v.title),
       ...result.images.map((img) => img.title),
     ];
+    syncBgSubtitleWorker();
     const current = loadSettings();
     if (!current.backgroundSubtitleGen) {
       titleTranslationIndex.stop();
@@ -972,9 +1092,14 @@ function registerIpcHandlers(): void {
     titleTranslationIndex.syncLibrary(lastScannedTitles, activeLocale, isTitleIndexingPaused);
   };
 
+  ipcMain.handle('media:getCachedScan', () => {
+    return lastScanResultCache;
+  });
+
   ipcMain.handle('media:scan', () => {
     const settings = loadSettings();
     const result = scanAllMedia(settings.customFolders);
+    lastScanResultCache = result;
     updateAllowedRoots(result.workshopPaths, result.customFolders);
     subtitleEngine.pruneDeletedSubtitleCaches();
     syncScannedTitles(result);
@@ -997,6 +1122,7 @@ function registerIpcHandlers(): void {
       : [...current.customFolders, chosen];
     saveSettings({ customFolders: nextFolders });
     const result = scanAllMedia(nextFolders);
+    lastScanResultCache = result;
     updateAllowedRoots(result.workshopPaths, result.customFolders);
     syncScannedTitles(result);
     return result;
@@ -1010,6 +1136,7 @@ function registerIpcHandlers(): void {
     );
     saveSettings({ customFolders: nextFolders });
     const result = scanAllMedia(nextFolders);
+    lastScanResultCache = result;
     updateAllowedRoots(result.workshopPaths, result.customFolders);
     syncScannedTitles(result);
     return result;
@@ -1058,23 +1185,43 @@ function registerIpcHandlers(): void {
     ) {
       subtitleEngine.setPreferredModelTier(safePartial.subtitleModelTier);
     }
+    if (
+      typeof safePartial.backgroundSubtitleGen === 'boolean' ||
+      typeof safePartial.subtitleSourceLang === 'string' ||
+      typeof safePartial.translationLanguage === 'string' ||
+      typeof safePartial.subtitleModelTier === 'string' ||
+      typeof safePartial.onboardingCompleted === 'boolean'
+    ) {
+      syncBgSubtitleWorker();
+    }
     return getPublicSettings();
   });
 
   // Offline Whisper + Qwen2.5 Subtitle & Translation IPC
   ipcMain.handle('subtitle:getStatus', () => subtitleEngine.getStatus());
+  ipcMain.handle('subtitle:getBgStatus', () => bgSubtitleWorker.getStatus());
   ipcMain.handle('subtitle:getModelInfo', () => subtitleEngine.getModelInfo());
   ipcMain.handle('subtitle:setModelTier', (_evt, tier: SubtitleModelTier) => {
     const safeTier: SubtitleModelTier =
       tier === 'quality' || tier === 'fast' ? tier : 'auto';
     saveSettings({ subtitleModelTier: safeTier });
-    return subtitleEngine.setPreferredModelTier(safeTier);
+    const info = subtitleEngine.setPreferredModelTier(safeTier);
+    syncBgSubtitleWorker(true);
+    return info;
   });
-  ipcMain.handle('subtitle:downloadQualityModels', () => subtitleEngine.downloadQualityModels());
+  ipcMain.handle('subtitle:downloadQualityModels', async () => {
+    const res = await subtitleEngine.downloadQualityModels();
+    if (res?.ok) syncBgSubtitleWorker(true);
+    return res;
+  });
   ipcMain.handle('subtitle:cancelQualityModelsDownload', () => {
     subtitleEngine.cancelQualityDownload();
   });
-  ipcMain.handle('subtitle:deleteQualityModels', () => subtitleEngine.deleteQualityModels());
+  ipcMain.handle('subtitle:deleteQualityModels', () => {
+    const info = subtitleEngine.deleteQualityModels();
+    syncBgSubtitleWorker(true);
+    return info;
+  });
   ipcMain.handle('system:getIdleTime', () => {
     try {
       return powerMonitor.getSystemIdleTime();
@@ -1091,6 +1238,7 @@ function registerIpcHandlers(): void {
     };
   });
   ipcMain.handle('subtitle:clearCache', () => {
+    bgSubtitleWorker.stop();
     const sub = subtitleEngine.clearAllCaches();
     const titles = titleTranslationIndex.clear();
     const activeLocale = resolveEffectiveLocale(loadSettings().language, app.getLocale());
@@ -1100,6 +1248,7 @@ function registerIpcHandlers(): void {
         entries: {},
       });
     }
+    syncBgSubtitleWorker(true);
     return {
       removed: sub.removed + titles.removed,
       freedBytes: sub.freedBytes + titles.freedBytes,
@@ -1125,8 +1274,8 @@ function registerIpcHandlers(): void {
     subtitleEngine.ensureStarted(Boolean(needTranslate))
   );
   ipcMain.handle('subtitle:stop', () => {
-    // Keep GPU engines warm for 10 min between videos so 8s Vulkan shader JIT never repeats!
-    subtitleEngine.scheduleIdleShutdown(10 * 60 * 1000);
+    // Release AI engines automatically after 15s of inactivity so idle RAM drops to 0 MB
+    subtitleEngine.scheduleIdleShutdown(15 * 1000);
   });
   ipcMain.handle(
     'subtitle:loadCache',
@@ -1174,7 +1323,7 @@ function registerIpcHandlers(): void {
     if (typeof filePath !== 'string' || !filePath) return { ok: false, windows: [] };
     const resolved = path.resolve(filePath);
     if (!isPathAllowed(resolved)) return { ok: false, windows: [] };
-    return subtitleEngine.prepareAudioSession(resolved);
+    return subtitleEngine.prepareAudioSession(resolved, false);
   });
   ipcMain.handle('subtitle:releaseAudio', (_evt, sessionId: string) => {
     if (typeof sessionId === 'string' && sessionId) {
@@ -1195,6 +1344,7 @@ function registerIpcHandlers(): void {
         sourceLang: SubtitleSourceLang;
         targetLang: AppLocale;
         needTranslate: boolean;
+        prompt?: string;
       }
     ) => {
       return subtitleEngine.transcribeChunk({
@@ -1207,6 +1357,7 @@ function registerIpcHandlers(): void {
         sourceLang: payload.sourceLang || 'auto',
         targetLang: payload.targetLang || 'zh-CN',
         needTranslate: Boolean(payload.needTranslate),
+        prompt: typeof payload.prompt === 'string' ? payload.prompt : undefined,
       });
     }
   );
@@ -1542,6 +1693,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('app:setViewingMedia', (_evt, viewing: boolean) => {
     isViewingMedia = Boolean(viewing);
     appUpdater?.setViewingMedia(isViewingMedia);
+    syncBgSubtitleWorker();
   });
 
   ipcMain.handle(
@@ -1717,15 +1869,21 @@ if (!gotLock) {
     if (isSilentLaunch) {
       // Zero-renderer silent boot: only Tray + Desktop Helper + Global Hotkey run (~25MB RAM)
       ensureTray();
+      if (initial.onboardingCompleted && initial.backgroundSubtitleGen) {
+        const res = scanAllMedia(initial.customFolders);
+        lastScannedVideos = res.videos
+          .filter((v) => Boolean(v.filePath))
+          .map((v) => ({ filePath: v.filePath, title: v.title }));
+        lastScannedTitles = [
+          ...res.videos.map((v) => v.title),
+          ...res.images.map((img) => img.title),
+        ];
+        syncBgSubtitleWorker(true);
+      }
     } else {
       createWindow(true);
-      // Warm up Whisper + Qwen2.5 Vulkan GPU shaders in the background shortly after launch
-      // so opening the very first video translates in ~0.3s instead of waiting ~16s for cold compile
-      setTimeout(() => {
-        if (!isQuitting) {
-          subtitleEngine.prewarm();
-        }
-      }, 2500);
+      // On-demand AI startup only: Whisper & Qwen load only when a video actually needs subtitles/translation
+      // and shut down automatically after 15s idle so resting RAM stays minimal.
     }
 
     nativeTheme.on('updated', () => {
@@ -1744,6 +1902,7 @@ if (!gotLock) {
     appUpdater?.applyPendingOnQuit();
     appUpdater?.stop();
     globalShortcut.unregisterAll();
+    bgSubtitleWorker.stop();
     titleTranslationIndex.stop();
     subtitleEngine.shutdownNow();
     desktopBridge.shutdown();

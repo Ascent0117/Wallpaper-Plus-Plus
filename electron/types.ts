@@ -41,6 +41,7 @@ export interface SubtitleModelInfo {
   activeTier: 'quality' | 'fast';
   recommendedTier: 'quality' | 'fast';
   qualityInstalled: boolean;
+  qualityUpgradeAvailable?: boolean;
   fastInstalled: boolean;
   vramMb: number;
   ramMb: number;
@@ -81,6 +82,14 @@ export interface SubtitleProgressEvent {
   asrTotal: number;
   translateDone: number;
   translateTotal: number;
+}
+
+export interface BackgroundSubtitleStatus {
+  state: 'off' | 'waiting' | 'running' | 'done';
+  done: number;
+  total: number;
+  currentTitle: string;
+  currentPct: number;
 }
 export type MaterialMode = 'off' | 'transparent' | 'blur';
 export type UiMaterialMode = 'off' | 'glass' | 'blur';
@@ -195,6 +204,7 @@ export interface AppSettings {
   lockTrigger: LockTrigger;
   sortBy: SortBy;
   sortOrder: SortOrder;
+  activeTab?: MediaKind;
   recentViews: Record<string, number>;
   hiddenIds: string[];
   desktopControl: DesktopControlConfig;

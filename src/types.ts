@@ -41,6 +41,7 @@ export interface SubtitleModelInfo {
   activeTier: 'quality' | 'fast';
   recommendedTier: 'quality' | 'fast';
   qualityInstalled: boolean;
+  qualityUpgradeAvailable?: boolean;
   fastInstalled: boolean;
   vramMb: number;
   ramMb: number;
@@ -81,6 +82,14 @@ export interface SubtitleProgressEvent {
   asrTotal: number;
   translateDone: number;
   translateTotal: number;
+}
+
+export interface BackgroundSubtitleStatus {
+  state: 'off' | 'waiting' | 'running' | 'done';
+  done: number;
+  total: number;
+  currentTitle: string;
+  currentPct: number;
 }
 export type MaterialMode = 'off' | 'transparent' | 'blur';
 export type UiMaterialMode = 'off' | 'glass' | 'blur';
@@ -181,6 +190,7 @@ export interface AppSettings {
   lockTrigger: LockTrigger;
   sortBy: SortBy;
   sortOrder: SortOrder;
+  activeTab?: MediaKind;
   recentViews: Record<string, number>;
   hiddenIds: string[];
   desktopControl: DesktopControlConfig;
@@ -188,6 +198,7 @@ export interface AppSettings {
 
 export interface WppApi {
   scanMedia: () => Promise<ScanResult>;
+  getCachedMediaScan: () => Promise<ScanResult | null>;
   addFolder: () => Promise<ScanResult | null>;
   removeFolder: (folderPath: string) => Promise<ScanResult>;
   recordMediaView: (itemId: string) => Promise<Record<string, number>>;
@@ -263,6 +274,7 @@ export interface WppApi {
   onMiniAutoHideChanged: (cb: (enabled: boolean) => void) => () => void;
   onMiniAutoHiddenChanged: (cb: (hidden: boolean) => void) => () => void;
   onMiniHoverChanged: (cb: (hovered: boolean) => void) => () => void;
+  notifyRendererReady: () => void;
   close: () => Promise<void>;
   onMaximizeChanged: (cb: (isMaximized: boolean) => void) => () => void;
   onFocusChanged: (cb: (isFocused: boolean) => void) => () => void;
@@ -290,7 +302,9 @@ export interface WppApi {
     complete: boolean;
     translatedComplete?: boolean;
   }) => Promise<boolean>;
-  prepareSubtitleAudio: (filePath: string) => Promise<{
+  prepareSubtitleAudio: (
+    filePath: string
+  ) => Promise<{
     ok: boolean;
     sessionId?: string;
     windows: Array<{ index: number; startSec: number; endSec: number }>;
@@ -306,6 +320,7 @@ export interface WppApi {
     sourceLang: SubtitleSourceLang;
     targetLang: AppLocale;
     needTranslate: boolean;
+    prompt?: string;
   }) => Promise<{ ok: boolean; cues: SubtitleCue[]; detectedLang?: string; error?: string }>;
   translateSubtitleText: (payload: {
     text: string;
@@ -326,6 +341,9 @@ export interface WppApi {
   cancelQualityModelsDownload: () => Promise<void>;
   deleteQualityModels: () => Promise<SubtitleModelInfo>;
   onSubtitleModelDownload: (cb: (ev: SubtitleModelDownloadEvent) => void) => () => void;
+  getBgSubtitleStatus: () => Promise<BackgroundSubtitleStatus>;
+  onBgSubtitleStatus: (cb: (status: BackgroundSubtitleStatus) => void) => () => void;
+  onSubtitleCacheUpdated: (cb: (stats: { count: number; totalBytes: number }) => void) => () => void;
   getSystemIdleTime: () => Promise<number>;
   getTitleTranslations: () => Promise<{ locale: AppLocale; entries: Record<string, string> }>;
   onTitleTranslationsUpdated: (

@@ -440,6 +440,38 @@ export function shutdownWindowBackdrops(): void {
   }
 }
 
+let trimWorkingSetFn: (() => void) | null | undefined = undefined;
+
+/**
+ * Releases unused pages from the Electron main process working set after hiding to tray
+ * (does NOT touch wpp-desktop-helper.exe, Tray, or global hotkeys).
+ */
+export function trimCurrentProcessWorkingSet(): void {
+  if (process.platform !== 'win32') return;
+  if (trimWorkingSetFn === undefined) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const koffi = require('koffi');
+      const kernel32 = koffi.load('kernel32.dll');
+      const getCurrentProcess = kernel32.func('uintptr_t __stdcall GetCurrentProcess()');
+      const setProcessWorkingSetSize = kernel32.func(
+        'int __stdcall SetProcessWorkingSetSize(uintptr_t hProcess, int64 dwMinimumWorkingSetSize, int64 dwMaximumWorkingSetSize)'
+      );
+      trimWorkingSetFn = () => {
+        const hProc = getCurrentProcess();
+        setProcessWorkingSetSize(hProc, -1, -1);
+      };
+    } catch {
+      trimWorkingSetFn = null;
+    }
+  }
+  try {
+    trimWorkingSetFn?.();
+  } catch {
+    // Non-fatal
+  }
+}
+
 export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
   const apis = loadWin32Apis();
   if (!apis || win.isDestroyed()) return;
@@ -455,6 +487,35 @@ export function initWindowChrome(win: BrowserWindow, isDark: boolean): void {
     // which causes re-entrant WM_SIZE / DirectComposition deadlocks & crashes during Aero Snap!).
     setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, isDark ? 1 : 0);
     installEdgeResizeDwell(win, 240);
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Applies dark border, rounded corners, full-frame glass extension, and native DWM Acrylic/Mica
+ * BEFORE win.show() so the very first visible frame on cold startup NEVER flashes a light-bordered
+ * clear unblurred empty rectangle.
+ */
+export function prewarmWindowBackdrop(
+  win: BrowserWindow,
+  mode: MaterialMode,
+  level: MaterialLevel,
+  isDark: boolean
+): void {
+  const apis = loadWin32Apis();
+  if (!apis || win.isDestroyed()) return;
+  try {
+    const hwnd = getHwnd(win);
+    if (isWindows11OrLater()) {
+      setDwmUInt32(apis, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
+    }
+    setDwmUInt32(apis, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, isDark ? 1 : 0);
+    const target = resolveBackgroundMaterial(mode);
+    if (supportsNativeBackgroundMaterial() && target !== 'none') {
+      apis.dwmExtendFrameFull(hwnd);
+      setDwmUInt32(apis, hwnd, DWMWA_SYSTEMBACKDROP_TYPE, resolveDwmBackdropType(target, level));
+    }
   } catch {
     // Non-fatal
   }

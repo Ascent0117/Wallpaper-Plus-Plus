@@ -19,6 +19,12 @@
   initial-value: 0;
 }
 
+@property --sb-alpha {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 :root {
   /* 1. Size tiers */
   --size-16: 16px;

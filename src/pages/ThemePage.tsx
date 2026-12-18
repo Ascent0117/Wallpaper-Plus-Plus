@@ -272,8 +272,10 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                     <span className="inline-label-icon">
                       <Download size={16} strokeWidth={2} />
                     </span>
-                    <span>{messages.subtitleTierQuality}</span>
-                    <span className="update-version-badge">1.6 GB</span>
+                    <span>{messages.subtitleQualityModel}</span>
+                    <span className="update-version-badge">
+                      {subtitleModelInfo.qualityUpgradeAvailable ? '1.0 GB' : '2.1 GB'}
+                    </span>
                   </span>
 
                   <div className="update-row-right">
@@ -316,10 +318,22 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                           <span>{messages.updateRetry}</span>
                         </span>
                       </button>
+                    ) : subtitleModelInfo.qualityInstalled &&
+                      subtitleModelInfo.qualityUpgradeAvailable ? (
+                      <button
+                        type="button"
+                        className="pill-btn pill-btn--accent"
+                        onClick={onDownloadQualityModels}
+                      >
+                        <span className="inline-label-icon">
+                          <RefreshCw size={13} strokeWidth={2.2} />
+                        </span>
+                        <span>{messages.subtitleQualityUpdate}</span>
+                      </button>
                     ) : subtitleModelInfo.qualityInstalled ? (
                       <button
                         type="button"
-                        className="pill-btn update-swap-btn"
+                        className="pill-btn update-swap-btn update-swap-btn--danger"
                         onClick={onDeleteQualityModels}
                         aria-label={messages.subtitleQualityRemove}
                       >
@@ -327,6 +341,7 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                           {messages.subtitleQualityInstalled}
                         </span>
                         <span className="update-swap-hover">
+                          <X size={13} strokeWidth={2.4} />
                           <span>{messages.subtitleQualityRemove}</span>
                         </span>
                       </button>
@@ -382,7 +397,7 @@ export const ThemePage: React.FC<ThemePageProps> = ({
                 {subtitleCacheStats.count > 0 ? (
                   <button
                     type="button"
-                    className="pill-btn update-swap-btn"
+                    className="pill-btn update-swap-btn update-swap-btn--danger"
                     onClick={onClearSubtitleCache}
                     aria-label={messages.clear}
                   >

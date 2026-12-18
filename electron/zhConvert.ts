@@ -186,11 +186,63 @@ for (const [trad, simp] of TRAD_PAIRS) {
   }
 }
 
+const LCMAP_SIMPLIFIED_CHINESE = 0x02000000;
+type LCMapStringExFn = (
+  lpLocaleName: string,
+  dwMapFlags: number,
+  lpSrcStr: string,
+  cchSrc: number,
+  lpDestStr: Uint16Array | null,
+  cchDest: number,
+  lpVersionInformation: null,
+  lpReserved: null,
+  sortHandle: number
+) => number;
+
+let winLCMapStringEx: LCMapStringExFn | null | undefined;
+
+function getWinLCMapStringEx(): LCMapStringExFn | null {
+  if (winLCMapStringEx !== undefined) return winLCMapStringEx;
+  if (process.platform !== 'win32') {
+    winLCMapStringEx = null;
+    return null;
+  }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const koffi = require('koffi');
+    const kernel32 = koffi.load('kernel32.dll');
+    winLCMapStringEx = kernel32.func(
+      'int __stdcall LCMapStringEx(const char16_t* lpLocaleName, uint32_t dwMapFlags, const char16_t* lpSrcStr, int cchSrc, uint16_t* lpDestStr, int cchDest, void* lpVersionInformation, void* lpReserved, intptr_t sortHandle)'
+    ) as LCMapStringExFn;
+  } catch {
+    winLCMapStringEx = null;
+  }
+  return winLCMapStringEx;
+}
+
+function winNativeToSimplified(text: string): string {
+  const fn = getWinLCMapStringEx();
+  if (!fn || !text) return text;
+  try {
+    const len = fn('zh-CN', LCMAP_SIMPLIFIED_CHINESE, text, text.length, null, 0, null, null, 0);
+    if (len <= 0) return text;
+    const buf = new Uint16Array(len);
+    const written = fn('zh-CN', LCMAP_SIMPLIFIED_CHINESE, text, text.length, buf, len, null, null, 0);
+    if (written <= 0) return text;
+    return Buffer.from(buf.buffer, 0, written * 2).toString('utf16le');
+  } catch {
+    return text;
+  }
+}
+
 export function toSimplifiedChinese(text: string): string {
   if (!text) return text;
+  // Pass 1: Windows kernel32 LCMapStringEx covers the full official Traditional -> Simplified table
+  const base = winNativeToSimplified(text);
+  // Pass 2: Deterministic map also normalizes Japanese Shinjitai/variant kanji & acts as non-Win32 fallback
   let changed = false;
   const out: string[] = [];
-  for (const ch of text) {
+  for (const ch of base) {
     const mapped = TRAD_TO_SIMP.get(ch);
     if (mapped) {
       out.push(mapped);
@@ -199,5 +251,5 @@ export function toSimplifiedChinese(text: string): string {
       out.push(ch);
     }
   }
-  return changed ? out.join('') : text;
+  return changed ? out.join('') : base;
 }

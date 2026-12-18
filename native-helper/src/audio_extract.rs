@@ -217,7 +217,194 @@ unsafe fn get_proc(dll: *mut c_void, sym: &[u8]) -> Option<*const c_void> {
     GetProcAddress(dll, sym.as_ptr()).map(|f| f as *const c_void)
 }
 
-pub fn run_extract_audio(input_path: &str, output_pcm_path: &str) -> i32 {
+const STFT_N: usize = 512;
+const STFT_HOP: usize = 128; // 75% overlap, Hann-squared COLA sum == 1.5 exactly
+const STFT_BINS: usize = STFT_N / 2 + 1;
+
+fn fft_radix2(re: &mut [f32; STFT_N], im: &mut [f32; STFT_N], inverse: bool) {
+    let mut j = 0usize;
+    for i in 1..STFT_N {
+        let mut bit = STFT_N >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if i < j {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+    let sign = if inverse { 1.0f32 } else { -1.0f32 };
+    let mut len = 2usize;
+    while len <= STFT_N {
+        let ang = sign * 2.0 * std::f32::consts::PI / (len as f32);
+        let wlen_re = ang.cos();
+        let wlen_im = ang.sin();
+        let half = len >> 1;
+        let mut i = 0usize;
+        while i < STFT_N {
+            let mut w_re = 1.0f32;
+            let mut w_im = 0.0f32;
+            for k in 0..half {
+                let u_re = re[i + k];
+                let u_im = im[i + k];
+                let v_re = re[i + k + half] * w_re - im[i + k + half] * w_im;
+                let v_im = re[i + k + half] * w_im + im[i + k + half] * w_re;
+                re[i + k] = u_re + v_re;
+                im[i + k] = u_im + v_im;
+                re[i + k + half] = u_re - v_re;
+                im[i + k + half] = u_im - v_im;
+                let next_re = w_re * wlen_re - w_im * wlen_im;
+                let next_im = w_re * wlen_im + w_im * wlen_re;
+                w_re = next_re;
+                w_im = next_im;
+            }
+            i += len;
+        }
+        len <<= 1;
+    }
+    if inverse {
+        let inv_n = 1.0f32 / (STFT_N as f32);
+        for i in 0..STFT_N {
+            re[i] *= inv_n;
+            im[i] *= inv_n;
+        }
+    }
+}
+
+struct VocalIsolator {
+    hann: [f32; STFT_N],
+    in_l: Vec<f32>,
+    in_r: Vec<f32>,
+    ola: [f32; STFT_N],
+    noise_floor: [f32; STFT_BINS],
+    prev_gain: [f32; STFT_BINS],
+    frame_count: u64,
+}
+
+impl VocalIsolator {
+    fn new() -> Self {
+        let mut hann = [0.0f32; STFT_N];
+        for i in 0..STFT_N {
+            let s = (std::f32::consts::PI * (i as f32) / (STFT_N as f32)).sin();
+            hann[i] = s;
+        }
+        Self {
+            hann,
+            in_l: Vec::with_capacity(STFT_N * 4),
+            in_r: Vec::with_capacity(STFT_N * 4),
+            ola: [0.0f32; STFT_N],
+            noise_floor: [0.0f32; STFT_BINS],
+            prev_gain: [1.0f32; STFT_BINS],
+            frame_count: 0,
+        }
+    }
+
+    fn process_stereo(&mut self, l: &[f32], r: &[f32], out_pcm: &mut Vec<u8>) -> u64 {
+        self.in_l.extend_from_slice(l);
+        self.in_r.extend_from_slice(r);
+        let mut emitted = 0u64;
+        let mut offset = 0usize;
+
+        let mut mid_re = [0.0f32; STFT_N];
+        let mut mid_im = [0.0f32; STFT_N];
+        let mut side_re = [0.0f32; STFT_N];
+        let mut side_im = [0.0f32; STFT_N];
+
+        while offset + STFT_N <= self.in_l.len() {
+            for i in 0..STFT_N {
+                let w = self.hann[i];
+                let lv = self.in_l[offset + i];
+                let rv = self.in_r[offset + i];
+                mid_re[i] = 0.5 * (lv + rv) * w;
+                mid_im[i] = 0.0;
+                side_re[i] = 0.5 * (lv - rv) * w;
+                side_im[i] = 0.0;
+            }
+
+            fft_radix2(&mut mid_re, &mut mid_im, false);
+            fft_radix2(&mut side_re, &mut side_im, false);
+
+            for k in 0..STFT_BINS {
+                let m_pow = mid_re[k] * mid_re[k] + mid_im[k] * mid_im[k];
+                let s_pow = side_re[k] * side_re[k] + side_im[k] * side_im[k];
+
+                // 1. Cut sub-bass BGM rumble (< 85Hz: bins 0..2 at 31.25Hz/bin)
+                let band_g = if k <= 2 {
+                    0.08f32
+                } else if k == 3 {
+                    0.55f32
+                } else {
+                    1.0f32
+                };
+
+                // 2. Stereo Mid/Side center-vocal Wiener mask (attenuates wide stereo BGM/reverb)
+                let center_g = (m_pow / (m_pow + 2.2 * s_pow + 1e-9)).clamp(0.08, 1.0);
+                let post_pow = m_pow * center_g * center_g;
+
+                // 3. Slow minimum-statistics stationary BGM/noise floor tracker
+                if self.frame_count == 0 {
+                    self.noise_floor[k] = post_pow;
+                } else if post_pow < self.noise_floor[k] {
+                    self.noise_floor[k] = 0.84 * self.noise_floor[k] + 0.16 * post_pow;
+                } else {
+                    // Gently rise (~1.5s tracking window) so fading BGM doesn't lock floor too low
+                    self.noise_floor[k] = (self.noise_floor[k] * 1.0045).min(post_pow);
+                }
+
+                let spec_g = ((post_pow - 0.82 * self.noise_floor[k]) / (post_pow + 1e-9))
+                    .clamp(0.18, 1.0);
+
+                // 4. Temporal smoothing to eliminate musical-noise warble
+                let target_g = band_g * center_g * spec_g;
+                let g = 0.42 * self.prev_gain[k] + 0.58 * target_g;
+                self.prev_gain[k] = g;
+
+                mid_re[k] *= g;
+                mid_im[k] *= g;
+                if k > 0 && k < STFT_N / 2 {
+                    let mirror = STFT_N - k;
+                    mid_re[mirror] *= g;
+                    mid_im[mirror] *= g;
+                }
+            }
+            self.frame_count += 1;
+
+            fft_radix2(&mut mid_re, &mut mid_im, true);
+
+            // Synthesis Hann window + overlap-add (COLA factor = 1.5 for 75% Hann-squared)
+            for i in 0..STFT_N {
+                self.ola[i] += mid_re[i] * self.hann[i];
+            }
+            for i in 0..STFT_HOP {
+                let v = (self.ola[i] / 1.5).clamp(-1.0, 1.0);
+                let s16 = (v * 32767.0).round().clamp(-32768.0, 32767.0) as i16;
+                out_pcm.extend_from_slice(&s16.to_le_bytes());
+                emitted += 1;
+            }
+            // Shift overlap-add buffer left by STFT_HOP
+            self.ola.copy_within(STFT_HOP..STFT_N, 0);
+            for i in (STFT_N - STFT_HOP)..STFT_N {
+                self.ola[i] = 0.0;
+            }
+            offset += STFT_HOP;
+        }
+
+        if offset > 0 {
+            self.in_l.drain(0..offset);
+            self.in_r.drain(0..offset);
+        }
+        emitted
+    }
+
+    fn flush(&mut self, out_pcm: &mut Vec<u8>) -> u64 {
+        let pad = [0.0f32; STFT_N];
+        self.process_stereo(&pad, &pad, out_pcm)
+    }
+}
+
+pub fn run_extract_audio(input_path: &str, output_pcm_path: &str, vocal_isolation: bool) -> i32 {
     unsafe {
         let ole32 = load_dll("ole32.dll");
         let mfplat = load_dll("mfplat.dll");
@@ -273,17 +460,20 @@ pub fn run_extract_audio(input_path: &str, output_pcm_path: &str) -> i32 {
             return 6;
         }
 
-        // First try requesting exact 16kHz Mono 16-bit PCM directly from Windows Media Foundation
+        // Request exact 16kHz PCM from Windows Media Foundation:
+        // - Standard mode: 1-channel Mono
+        // - Vocal isolation mode: 2-channel Stereo so STFT Mid/Side can separate center vocals from wide BGM
+        let want_ch: u32 = if vocal_isolation { 2 } else { 1 };
         let mut direct_16k = false;
         let mut req_type: *mut c_void = ptr::null_mut();
         if mf_create_media_type(&mut req_type) >= 0 && !req_type.is_null() {
             let _ = attr_set_guid(req_type, &MF_MT_MAJOR_TYPE, &MF_MEDIA_TYPE_AUDIO);
             let _ = attr_set_guid(req_type, &MF_MT_SUBTYPE, &MF_AUDIO_FORMAT_PCM);
-            let _ = attr_set_u32(req_type, &MF_MT_AUDIO_NUM_CHANNELS, 1);
+            let _ = attr_set_u32(req_type, &MF_MT_AUDIO_NUM_CHANNELS, want_ch);
             let _ = attr_set_u32(req_type, &MF_MT_AUDIO_SAMPLES_PER_SECOND, 16000);
             let _ = attr_set_u32(req_type, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
-            let _ = attr_set_u32(req_type, &MF_MT_AUDIO_BLOCK_ALIGNMENT, 2);
-            let _ = attr_set_u32(req_type, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 32000);
+            let _ = attr_set_u32(req_type, &MF_MT_AUDIO_BLOCK_ALIGNMENT, want_ch * 2);
+            let _ = attr_set_u32(req_type, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 16000 * want_ch * 2);
             if reader_set_current_media_type(
                 reader,
                 MF_SOURCE_READER_FIRST_AUDIO_STREAM,
@@ -372,7 +562,16 @@ pub fn run_extract_audio(input_path: &str, output_pcm_path: &str) -> i32 {
         let ratio = (src_rate as f64) / 16000.0;
         let mut resample_pos: f64 = 0.0;
         let mut mono_buf: Vec<i16> = Vec::with_capacity(16384);
+        let mut left_buf: Vec<f32> = Vec::with_capacity(16384);
+        let mut right_buf: Vec<f32> = Vec::with_capacity(16384);
+        let mut rs_left: Vec<f32> = Vec::with_capacity(16384);
+        let mut rs_right: Vec<f32> = Vec::with_capacity(16384);
         let mut out_bytes: Vec<u8> = Vec::with_capacity(16384);
+        let mut isolator = if vocal_isolation {
+            Some(VocalIsolator::new())
+        } else {
+            None
+        };
 
         loop {
             let mut flags = 0u32;
@@ -399,7 +598,52 @@ pub fn run_extract_audio(input_path: &str, output_pcm_path: &str) -> i32 {
                         && cur_len > 0
                     {
                         let slice = std::slice::from_raw_parts(raw_ptr, cur_len as usize);
-                        if src_rate == 16000 && src_ch == 1 && src_bits == 16 {
+                        if let Some(ref mut iso) = isolator {
+                            if src_bits == 16 {
+                                let ch = src_ch as usize;
+                                let frame_bytes = ch * 2;
+                                let frames = slice.len() / frame_bytes;
+                                left_buf.clear();
+                                right_buf.clear();
+                                left_buf.reserve(frames);
+                                right_buf.reserve(frames);
+                                for i in 0..frames {
+                                    let base = i * frame_bytes;
+                                    let l = i16::from_le_bytes([slice[base], slice[base + 1]]) as f32 / 32768.0;
+                                    let r = if ch >= 2 {
+                                        i16::from_le_bytes([slice[base + 2], slice[base + 3]]) as f32 / 32768.0
+                                    } else {
+                                        l
+                                    };
+                                    left_buf.push(l);
+                                    right_buf.push(r);
+                                }
+                                out_bytes.clear();
+                                if src_rate == 16000 {
+                                    total_out_samples += iso.process_stereo(&left_buf, &right_buf, &mut out_bytes);
+                                } else {
+                                    let n = left_buf.len();
+                                    rs_left.clear();
+                                    rs_right.clear();
+                                    while (resample_pos as usize) < n {
+                                        let idx = resample_pos as usize;
+                                        let frac = (resample_pos - (idx as f64)) as f32;
+                                        let next = (idx + 1).min(n - 1);
+                                        rs_left.push(left_buf[idx] + (left_buf[next] - left_buf[idx]) * frac);
+                                        rs_right.push(right_buf[idx] + (right_buf[next] - right_buf[idx]) * frac);
+                                        resample_pos += ratio;
+                                    }
+                                    resample_pos -= n as f64;
+                                    total_out_samples += iso.process_stereo(&rs_left, &rs_right, &mut out_bytes);
+                                }
+                                if !out_bytes.is_empty() && writer.write_all(&out_bytes).is_err() {
+                                    let _ = buffer_unlock(media_buf);
+                                    com_release(media_buf);
+                                    com_release(sample);
+                                    break;
+                                }
+                            }
+                        } else if src_rate == 16000 && src_ch == 1 && src_bits == 16 {
                             let even_len = slice.len() & !1;
                             if writer.write_all(&slice[..even_len]).is_err() {
                                 let _ = buffer_unlock(media_buf);
@@ -457,6 +701,14 @@ pub fn run_extract_audio(input_path: &str, output_pcm_path: &str) -> i32 {
             }
             if (flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0 {
                 break;
+            }
+        }
+
+        if let Some(ref mut iso) = isolator {
+            out_bytes.clear();
+            total_out_samples += iso.flush(&mut out_bytes);
+            if !out_bytes.is_empty() {
+                let _ = writer.write_all(&out_bytes);
             }
         }
 

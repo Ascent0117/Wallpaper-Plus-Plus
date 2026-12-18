@@ -29,6 +29,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   lockTrigger: 'app',
   sortBy: 'recent',
   sortOrder: 'asc',
+  activeTab: 'video',
   recentViews: {},
   hiddenIds: [],
   desktopControl: {

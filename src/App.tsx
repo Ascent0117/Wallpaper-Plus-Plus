@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Sparkles, X } from 'lucide-react';
+import { Sparkles, Trash2, X } from 'lucide-react';
 import { TitleBar, AppRoute } from './components/TitleBar';
+import { TitlebarBlurLayer } from './components/TitlebarBlurLayer';
 import { LockScreen } from './components/LockScreen';
 import { OnboardingView } from './components/OnboardingView';
 import { HomeTourOverlay } from './components/HomeTourOverlay';
@@ -19,7 +20,6 @@ import {
   scoreMediaSearch,
   setOfflineTitleTranslations,
 } from './utils/fuzzySearch';
-import { generateSubtitlesOneShot } from './utils/subtitleGenerator';
 import {
   AppearanceMode,
   AppSettings,
@@ -76,6 +76,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   lockTrigger: 'app',
   sortBy: 'recent',
   sortOrder: 'asc',
+  activeTab: 'video',
   recentViews: {},
   hiddenIds: [],
   desktopControl: {
@@ -120,7 +121,7 @@ export const App: React.FC = () => {
   });
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
-    currentVersion: '1.3.2',
+    currentVersion: '1.3.4',
     latestVersion: null,
     releaseNotes: null,
     progress: 0,
@@ -156,6 +157,7 @@ export const App: React.FC = () => {
   });
   const [shortcutArrowHidden, setShortcutArrowHidden] = useState<boolean>(false);
   const [shortcutArrowConfirmTarget, setShortcutArrowConfirmTarget] = useState<boolean | null>(null);
+  const [clearCacheConfirmOpen, setClearCacheConfirmOpen] = useState<boolean>(false);
   const [lockStatus, setLockStatus] = useState<LockStatus>({ enabled: false, mode: 'pin' });
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [bootReady, setBootReady] = useState<boolean>(false);
@@ -181,9 +183,6 @@ export const App: React.FC = () => {
     currentTitle: '',
     currentPct: 0,
   });
-  const [subtitleCacheClearNonce, setSubtitleCacheClearNonce] = useState(0);
-  const bgSubtitleAbortRef = useRef<AbortController | null>(null);
-  const lastUserActivityRef = useRef<number>(Date.now());
 
   const [scanResult, setScanResult] = useState<ScanResult>({
     videos: [],
@@ -193,6 +192,7 @@ export const App: React.FC = () => {
     scannedAt: 0,
   });
   const [isScanning, setIsScanning] = useState(false);
+  const [hasInitialScan, setHasInitialScan] = useState(false);
 
   const locale: Locale = useMemo(
     () => resolveEffectiveLocale(settings.language, systemLocaleRaw),
@@ -318,7 +318,11 @@ export const App: React.FC = () => {
       const now = performance.now();
       if (now - lastBackAt < 140) return;
       lastBackAt = now;
-      if (detailsItem) {
+      if (clearCacheConfirmOpen) {
+        setClearCacheConfirmOpen(false);
+      } else if (shortcutArrowConfirmTarget !== null) {
+        setShortcutArrowConfirmTarget(null);
+      } else if (detailsItem) {
         setDetailsItem(null);
         setDetailsData(null);
       } else if (hiddenModalOpen) {
@@ -352,7 +356,17 @@ export const App: React.FC = () => {
       cleanupIpc?.();
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, [isLocked, detailsItem, hiddenModalOpen, feedbackOpen, passcodeModal, homeTourActive, route]);
+  }, [
+    isLocked,
+    clearCacheConfirmOpen,
+    shortcutArrowConfirmTarget,
+    detailsItem,
+    hiddenModalOpen,
+    feedbackOpen,
+    passcodeModal,
+    homeTourActive,
+    route,
+  ]);
 
   // Reset multi-select and scroll shadow state when changing tab or route
   useEffect(() => {
@@ -393,20 +407,6 @@ export const App: React.FC = () => {
     showToast,
   ]);
 
-  useEffect(() => {
-    const touch = () => {
-      lastUserActivityRef.current = Date.now();
-    };
-    window.addEventListener('pointerdown', touch, { passive: true });
-    window.addEventListener('keydown', touch, { passive: true });
-    window.addEventListener('wheel', touch, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', touch);
-      window.removeEventListener('keydown', touch);
-      window.removeEventListener('wheel', touch);
-    };
-  }, []);
-
   const [titleTranslationRev, setTitleTranslationRev] = useState(0);
 
   useEffect(() => {
@@ -438,7 +438,10 @@ export const App: React.FC = () => {
     void window.wpp?.getSubtitleModelInfo().then((info) => {
       if (info) setSubtitleModelInfo(info);
     });
-    const unsub = window.wpp?.onSubtitleModelDownload((ev) => {
+    void window.wpp?.getBgSubtitleStatus().then((st) => {
+      if (st) setBgSubtitleStatus(st);
+    });
+    const unsubDl = window.wpp?.onSubtitleModelDownload((ev) => {
       setSubtitleModelDownload(ev);
       if (ev.state === 'done' || ev.state === 'error' || ev.state === 'canceled') {
         void window.wpp?.getSubtitleModelInfo().then((info) => {
@@ -446,7 +449,17 @@ export const App: React.FC = () => {
         });
       }
     });
-    return () => unsub?.();
+    const unsubBg = window.wpp?.onBgSubtitleStatus((st) => {
+      setBgSubtitleStatus(st);
+    });
+    const unsubCache = window.wpp?.onSubtitleCacheUpdated((stats) => {
+      setSubtitleCacheStats(stats);
+    });
+    return () => {
+      unsubDl?.();
+      unsubBg?.();
+      unsubCache?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -457,31 +470,21 @@ export const App: React.FC = () => {
       void window.wpp?.getSubtitleModelInfo().then((info) => {
         if (info) setSubtitleModelInfo(info);
       });
+      void window.wpp?.getBgSubtitleStatus().then((st) => {
+        if (st) setBgSubtitleStatus(st);
+      });
     }
   }, [route, settingsTab, titleTranslationRev]);
 
   const handleClearSubtitleCache = useCallback(async () => {
     if (!window.wpp) return;
-    // Immediately abort any running idle background subtitle worker so it cannot race and re-write cache
-    bgSubtitleAbortRef.current?.abort();
-    bgSubtitleAbortRef.current = null;
     await window.wpp.clearSubtitleCache();
     setSubtitleCacheStats({ count: 0, totalBytes: 0 });
-    const videoTotal = scanResult.videos.filter((v) => Boolean(v.filePath)).length;
-    setBgSubtitleStatus(
-      settingsRef.current.backgroundSubtitleGen
-        ? {
-            state: videoTotal > 0 ? 'waiting' : 'done',
-            done: 0,
-            total: videoTotal,
-            currentTitle: '',
-            currentPct: 0,
-          }
-        : { state: 'off', done: 0, total: 0, currentTitle: '', currentPct: 0 }
-    );
-    setSubtitleCacheClearNonce((n) => n + 1);
+    void window.wpp.getBgSubtitleStatus().then((st) => {
+      if (st) setBgSubtitleStatus(st);
+    });
     showToast(messages.subtitleCacheCleared);
-  }, [messages.subtitleCacheCleared, scanResult.videos, showToast]);
+  }, [messages.subtitleCacheCleared, showToast]);
 
   const handleDownloadQualityModels = useCallback(async () => {
     if (!window.wpp) return;
@@ -518,191 +521,6 @@ export const App: React.FC = () => {
     setSubtitleModelDownload(null);
     if (info) setSubtitleModelInfo(info);
   }, []);
-
-  // Idle Background Subtitle & Translation Worker:
-  // Silently pre-generates subtitles & translations for all library videos while idle on Home/Settings or in Tray;
-  // yields GPU/CPU IMMEDIATELY whenever the user plays a video!
-  useEffect(() => {
-    if (
-      !bootReady ||
-      !settings.onboardingCompleted ||
-      isLocked ||
-      !settings.backgroundSubtitleGen ||
-      route === 'player'
-    ) {
-      setBgSubtitleStatus((prev) =>
-        settings.backgroundSubtitleGen
-          ? { ...prev, state: 'waiting', currentTitle: '', currentPct: 0 }
-          : { state: 'off', done: 0, total: 0, currentTitle: '', currentPct: 0 }
-      );
-      return;
-    }
-
-    const videos = scanResult.videos.filter((v) => Boolean(v.filePath));
-    if (videos.length === 0) {
-      setBgSubtitleStatus({ state: 'done', done: 0, total: 0, currentTitle: '', currentPct: 0 });
-      return;
-    }
-
-    const abortCtrl = new AbortController();
-    bgSubtitleAbortRef.current = abortCtrl;
-    let disposed = false;
-
-    const sleep = (ms: number) =>
-      new Promise<void>((resolve) => {
-        const timer = window.setTimeout(resolve, ms);
-        abortCtrl.signal.addEventListener(
-          'abort',
-          () => {
-            window.clearTimeout(timer);
-            resolve();
-          },
-          { once: true }
-        );
-      });
-
-    const runIdleBatch = async () => {
-      if (!window.wpp) return;
-      const sourceLang = settings.subtitleSourceLang;
-      const targetLang = effectiveTranslationLang;
-
-      // 1. Quickly count already-cached videos so Settings badge is accurate immediately
-      const pending: MediaItem[] = [];
-      let doneCount = 0;
-      for (const vid of videos) {
-        if (disposed || abortCtrl.signal.aborted) return;
-        try {
-          const cached = await window.wpp.loadSubtitleCache({
-            filePath: vid.filePath,
-            sourceLang,
-            targetLang,
-          });
-          if (cached && cached.complete && cached.translatedComplete) {
-            doneCount++;
-            continue;
-          }
-        } catch {
-          // Treat unreadable cache as pending
-        }
-        pending.push(vid);
-      }
-
-      if (disposed || abortCtrl.signal.aborted) return;
-      if (pending.length === 0) {
-        setBgSubtitleStatus({
-          state: 'done',
-          done: doneCount,
-          total: videos.length,
-          currentTitle: '',
-          currentPct: 100,
-        });
-        return;
-      }
-
-      setBgSubtitleStatus({
-        state: 'waiting',
-        done: doneCount,
-        total: videos.length,
-        currentTitle: '',
-        currentPct: 0,
-      });
-
-      // 2. Wait for true idle (>= 15s system + renderer idle, or hidden in tray with >= 10s system idle)
-      while (!disposed && !abortCtrl.signal.aborted) {
-        const sysIdleSec = (await window.wpp.getSystemIdleTime()) ?? 0;
-        const rendererIdleSec = (Date.now() - lastUserActivityRef.current) / 1000;
-        const isIdle = document.hidden
-          ? sysIdleSec >= 10
-          : sysIdleSec >= 15 && rendererIdleSec >= 15;
-        if (isIdle) break;
-        await sleep(4000);
-      }
-
-      if (disposed || abortCtrl.signal.aborted) return;
-
-      // 3. Process pending videos sequentially in the background
-      for (const vid of pending) {
-        if (disposed || abortCtrl.signal.aborted) return;
-        setBgSubtitleStatus({
-          state: 'running',
-          done: doneCount,
-          total: videos.length,
-          currentTitle: vid.title,
-          currentPct: 0,
-        });
-
-        const res = await generateSubtitlesOneShot({
-          filePath: vid.filePath,
-          mediaUrl: vid.mediaUrl,
-          sizeBytes: vid.sizeBytes,
-          sourceLang,
-          targetLang,
-          needTranslate: true,
-          signal: abortCtrl.signal,
-          onProgress: (p) => {
-            if (disposed || abortCtrl.signal.aborted) return;
-            const combined = Math.round(p.asrPct * 0.55 + p.transPct * 0.45);
-            setBgSubtitleStatus({
-              state: 'running',
-              done: doneCount,
-              total: videos.length,
-              currentTitle: vid.title,
-              currentPct: combined,
-            });
-          },
-        });
-
-        if (disposed || abortCtrl.signal.aborted) return;
-        if (res.status === 'unavailable') {
-          setBgSubtitleStatus({
-            state: 'waiting',
-            done: doneCount,
-            total: videos.length,
-            currentTitle: '',
-            currentPct: 0,
-          });
-          return;
-        }
-        if (res.status === 'ready') {
-          doneCount++;
-          void window.wpp.getSubtitleCacheStats().then((st) => {
-            if (st) setSubtitleCacheStats(st);
-          });
-        }
-      }
-
-      if (!disposed && !abortCtrl.signal.aborted) {
-        setBgSubtitleStatus({
-          state: 'done',
-          done: doneCount,
-          total: videos.length,
-          currentTitle: '',
-          currentPct: 100,
-        });
-      }
-    };
-
-    void runIdleBatch();
-
-    return () => {
-      disposed = true;
-      abortCtrl.abort();
-      if (bgSubtitleAbortRef.current === abortCtrl) {
-        bgSubtitleAbortRef.current = null;
-      }
-    };
-  }, [
-    bootReady,
-    settings.onboardingCompleted,
-    settings.backgroundSubtitleGen,
-    settings.subtitleSourceLang,
-    settings.subtitleModelTier,
-    effectiveTranslationLang,
-    isLocked,
-    route,
-    scanResult.videos,
-    subtitleCacheClearNonce,
-  ]);
 
   const isDark = useMemo(() => {
     if (settings.appearanceMode === 'dark') return true;
@@ -749,6 +567,7 @@ export const App: React.FC = () => {
     try {
       const res = await window.wpp.scanMedia();
       setScanResult(res);
+      setHasInitialScan(true);
     } finally {
       setTimeout(() => setIsScanning(false), 320);
     }
@@ -795,6 +614,7 @@ export const App: React.FC = () => {
         savedDesktopVis,
         savedShortcutArrowHidden,
         maxState,
+        cachedScan,
       ] = await Promise.all([
         window.wpp.getLocale(),
         window.wpp.getSystemTheme(),
@@ -804,7 +624,12 @@ export const App: React.FC = () => {
         window.wpp.getDesktopVisibility(),
         window.wpp.getShortcutArrowHidden(),
         window.wpp.isMaximized(),
+        window.wpp.getCachedMediaScan(),
       ]);
+
+      // On cold start (no in-memory tray cache yet), finish initial media scan BEFORE
+      // revealing UI so HomePage NEVER flashes "暂无视频" for even a single frame.
+      const initialScan = cachedScan ?? (await window.wpp.scanMedia());
 
       const mergedSettings: AppSettings = {
         ...DEFAULT_SETTINGS,
@@ -824,6 +649,13 @@ export const App: React.FC = () => {
       setSystemLocaleRaw(rawLocale || navigator.language || 'en');
       setSystemDark(sysTheme.isDark);
       setSettings(mergedSettings);
+      if (mergedSettings.activeTab === 'image' || mergedSettings.activeTab === 'video') {
+        setActiveTab(mergedSettings.activeTab);
+      }
+      if (initialScan) {
+        setScanResult(initialScan);
+        setHasInitialScan(true);
+      }
       setAutoStartState(savedAutoStart);
       setLockStatus(savedLock);
       // Respect lockTrigger ('window' vs 'app') tracked by main process sessionUnlocked
@@ -849,7 +681,10 @@ export const App: React.FC = () => {
         setUpdateState(nextUpdate);
       });
 
-      await scanMedia();
+      // When waking from tray with instant cached scan, refresh silently in background
+      if (cachedScan) {
+        void scanMedia();
+      }
     };
 
     init();
@@ -975,14 +810,18 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    if (shortcutArrowConfirmTarget === null) return;
+    if (shortcutArrowConfirmTarget === null && !clearCacheConfirmOpen) return;
     const onEsc = (e: Event) => {
       e.preventDefault();
-      setShortcutArrowConfirmTarget(null);
+      if (clearCacheConfirmOpen) {
+        setClearCacheConfirmOpen(false);
+      } else {
+        setShortcutArrowConfirmTarget(null);
+      }
     };
     window.addEventListener('wpp:single-escape', onEsc);
     return () => window.removeEventListener('wpp:single-escape', onEsc);
-  }, [shortcutArrowConfirmTarget]);
+  }, [shortcutArrowConfirmTarget, clearCacheConfirmOpen]);
 
   const handleShortcutArrowHiddenChange = async (hide: boolean) => {
     const res = await window.wpp?.setShortcutArrowHidden(hide);
@@ -1431,11 +1270,57 @@ export const App: React.FC = () => {
     }
   }, [alwaysOnTop, handleSetMiniMode, isLocked, miniMode, route, showOnboarding]);
 
+  const shellRef = useRef<HTMLDivElement>(null);
+  const scrollAreaRef = useRef<HTMLElement>(null);
+  const blurScrollSyncRef = useRef<((scrollTop: number) => void) | null>(null);
+  const scrollHideTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollHideTimerRef.current !== null) {
+        window.clearTimeout(scrollHideTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Notify Electron main process after bootReady + 2 animation frames so window.show() reveals
+  // a fully rendered UI with dark DWM border & Acrylic/Mica on frame 0 (zero empty white-frame flash!)
+  useEffect(() => {
+    if (!bootReady) return;
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        window.wpp?.notifyRendererReady();
+      });
+    });
+    return () => {
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [bootReady]);
+
   const isPlayerMiniActive =
     miniMode && route === 'player' && !isLocked && !showOnboarding;
 
   const hasFloatingTitlebar =
     bootReady && !isLocked && !showOnboarding && (route === 'home' || route === 'theme');
+
+  const hasOpenModal =
+    !isLocked &&
+    Boolean(
+      passcodeModal ||
+        detailsItem ||
+        hiddenModalOpen ||
+        feedbackOpen ||
+        shortcutArrowConfirmTarget !== null ||
+        clearCacheConfirmOpen
+    );
+
+  const enableTitlebarPillBlur =
+    hasFloatingTitlebar && settings.uiMaterialMode === 'blur';
+
+  const titlebarMirrorSyncKey = `${route}:${activeTab}:${settingsTab}:${searchQuery}:${selectionMode ? 1 : 0}:${homeDisplayItems.length}:${settings.sortBy}:${settings.sortOrder}:${settings.contentFilter}:${showHidden ? 1 : 0}:${settings.presetId}:${isDark ? 1 : 0}:${settings.uiMaterialMode}:${settings.uiMaterialLevel}:${settings.materialMode}:${settings.materialLevel}`;
 
   // Keep empty window regions & translucent cards natural so live Acrylic/Mica color always
   // harmonizes, while smoothly boosting dense card/thumbnail blur so sharp edges never leak.
@@ -1443,18 +1328,21 @@ export const App: React.FC = () => {
     settings.materialMode === 'off'
       ? '0 0.14 0.28 0.44 0.62 0.92 1 1'
       : settings.materialLevel === 'high'
-        ? '0 0.06 0.22 0.68 0.92 0.99 1 1 1 1 1'
+        ? '0 0.06 0.14 0.34 0.78 0.96 1 1 1 1 1'
         : settings.materialLevel === 'medium'
-          ? '0 0.08 0.18 0.42 0.80 0.96 1 1 1 1 1'
-          : '0 0.10 0.20 0.30 0.42 0.78 0.96 1 1 1 1';
+          ? '0 0.07 0.16 0.30 0.68 0.94 1 1 1 1 1'
+          : '0 0.08 0.18 0.28 0.44 0.80 0.96 1 1 1 1';
 
   return (
     <div
+      ref={shellRef}
       className={`app-shell${isMaximized ? ' is-maximized' : ''}${
         route === 'player' && !isLocked && !showOnboarding ? ' is-player-route' : ''
       }${isPlayerMiniActive ? ' is-mini-mode' : ''}${
         hasFloatingTitlebar ? ' has-floating-titlebar' : ''
-      }${hasFloatingTitlebar && isScrolled ? ' is-scrolled' : ''}`}
+      }${hasFloatingTitlebar && isScrolled ? ' is-scrolled' : ''}${
+        hasOpenModal ? ' has-open-modal' : ''
+      }`}
     >
       {/* Hidden SVG alpha-curve filter: prevents Chromium backdrop-filter from leaking unblurred
        * card/text edges over semi-transparent Windows 11 Acrylic/Mica backgrounds! */}
@@ -1484,6 +1372,7 @@ export const App: React.FC = () => {
           onTabChange={(tab) => {
             setActiveTab(tab);
             setPlayerQueue([]);
+            updateSettings({ activeTab: tab });
           }}
           settingsTab={settingsTab}
           onSettingsTabChange={setSettingsTab}
@@ -1603,15 +1492,37 @@ export const App: React.FC = () => {
         />
       ) : (
         <main
+          ref={scrollAreaRef}
           className="scroll-area"
           onScroll={(e) => {
-            const scrolled = e.currentTarget.scrollTop > 4;
+            const el = e.currentTarget;
+            const top = el.scrollTop;
+            blurScrollSyncRef.current?.(top);
+            const scrolled = top > 4;
             setIsScrolled((prev) => (prev === scrolled ? prev : scrolled));
+            el.classList.add('is-scrolling');
+            if (scrollHideTimerRef.current !== null) {
+              window.clearTimeout(scrollHideTimerRef.current);
+            }
+            scrollHideTimerRef.current = window.setTimeout(() => {
+              el.classList.remove('is-scrolling');
+              scrollHideTimerRef.current = null;
+            }, 900);
+          }}
+          onPointerMove={(e) => {
+            const el = e.currentTarget;
+            const rect = el.getBoundingClientRect();
+            const nearRightRail = rect.right - e.clientX <= 16;
+            el.classList.toggle('is-scrollbar-hover', nearRightRail);
+          }}
+          onPointerLeave={(e) => {
+            e.currentTarget.classList.remove('is-scrollbar-hover');
           }}
         >
           {route === 'home' ? (
             <HomePage
               activeTab={activeTab}
+              hasInitialScan={hasInitialScan}
               items={homeDisplayItems}
               totalInTab={tourDemoItems.length > 0 ? tourDemoItems.length : visibleRawTabItems.length}
               searchQuery={searchQuery}
@@ -1663,7 +1574,7 @@ export const App: React.FC = () => {
               updateState={updateState}
               messages={messages}
               onOpenHiddenManager={() => setHiddenModalOpen(true)}
-              onClearSubtitleCache={() => void handleClearSubtitleCache()}
+              onClearSubtitleCache={() => setClearCacheConfirmOpen(true)}
               onSubtitleModelTierChange={(tier) => void handleSubtitleModelTierChange(tier)}
               onDownloadQualityModels={() => void handleDownloadQualityModels()}
               onCancelQualityModelsDownload={handleCancelQualityModelsDownload}
@@ -1720,6 +1631,17 @@ export const App: React.FC = () => {
             />
           )}
         </main>
+      )}
+
+      {hasFloatingTitlebar && (
+        <TitlebarBlurLayer
+          enabled={hasFloatingTitlebar}
+          pillBlurEnabled={enableTitlebarPillBlur}
+          shellRef={shellRef}
+          scrollAreaRef={scrollAreaRef}
+          scrollSyncRef={blurScrollSyncRef}
+          syncKey={titlebarMirrorSyncKey}
+        />
       )}
 
       {!isLocked && passcodeModal && (
@@ -1837,6 +1759,69 @@ export const App: React.FC = () => {
                 }}
               >
                 <span>{messages.confirmContinue}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isLocked && clearCacheConfirmOpen && (
+        <div
+          className="passcode-backdrop"
+          onClick={() => setClearCacheConfirmOpen(false)}
+        >
+          <div
+            className="details-modal feedback-modal glass-floating"
+            style={{ width: 'min(430px, calc(100vw - 48px))' }}
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="details-modal-head">
+              <div className="feedback-modal-icon feedback-modal-icon--danger">
+                <Trash2 size={18} strokeWidth={2} />
+              </div>
+              <div className="details-modal-heading">
+                <h3 className="details-modal-title">{messages.clearCacheConfirmTitle}</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setClearCacheConfirmOpen(false)}
+                aria-label={messages.cancel}
+              >
+                <X size={16} strokeWidth={2} />
+              </button>
+            </div>
+
+            <p
+              style={{
+                margin: 0,
+                fontSize: '13.5px',
+                lineHeight: 1.6,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {messages.clearCacheConfirmDesc}
+            </p>
+
+            <div className="details-modal-footer">
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => setClearCacheConfirmOpen(false)}
+              >
+                <span>{messages.cancel}</span>
+              </button>
+              <button
+                type="button"
+                className="pill-btn pill-btn--danger"
+                onClick={() => {
+                  setClearCacheConfirmOpen(false);
+                  void handleClearSubtitleCache();
+                }}
+              >
+                <span>{messages.clear}</span>
               </button>
             </div>
           </div>

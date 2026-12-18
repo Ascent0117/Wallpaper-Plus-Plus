@@ -34,16 +34,18 @@ interface QualityModelSpec {
   urls: string[];
 }
 
+const LEGACY_QUALITY_WHISPER_FILE = 'ggml-large-v3-turbo-q5_0.bin';
+const LEGACY_QUALITY_WHISPER_MIN_BYTES = 450 * 1024 * 1024;
+
 const QUALITY_MODEL_SPECS: QualityModelSpec[] = [
   {
-    fileName: 'ggml-large-v3-turbo-q5_0.bin',
-    minBytes: 450 * 1024 * 1024,
-    approxBytes: 574041195,
+    fileName: 'ggml-large-v3-q5_0.bin',
+    minBytes: 900 * 1024 * 1024,
+    approxBytes: 1081140203,
     urls: [
-      'https://www.modelscope.cn/models/OllmOne/whisper.cpp/resolve/master/ggml-large-v3-turbo-q5_0.bin',
-      'https://www.modelscope.cn/models/iceCream2025/whisper.cpp/resolve/master/ggml-large-v3-turbo-q5_0.bin',
-      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
-      'https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
+      'https://www.modelscope.cn/models/iceCream2025/whisper.cpp/resolve/master/ggml-large-v3-q5_0.bin',
+      'https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin',
+      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin',
     ],
   },
   {
@@ -148,7 +150,7 @@ function resolveSafeCliPath(cwd: string, targetPath: string): string {
   return targetPath;
 }
 
-const CACHE_SCHEMA_VERSION = 9;
+const CACHE_SCHEMA_VERSION = 13;
 
 const ALLOWED_MULTILINGUAL_LANGS = new Set(['zh', 'en', 'ja', 'ko', 'ru', 'es', 'fr', 'de']);
 
@@ -215,6 +217,7 @@ export interface TranscribeChunkRequest {
   sourceLang: SubtitleSourceLang;
   targetLang: AppLocale;
   needTranslate: boolean;
+  prompt?: string;
 }
 
 export interface PreparedAudioWindow {
@@ -409,6 +412,11 @@ const HALLUCINATION_PATTERNS: RegExp[] = [
 function isLikelyHallucination(raw: string): boolean {
   const cleaned = raw.trim();
   if (!cleaned || cleaned.length <= 1) return true;
+  if (RE_PUNCT_ONLY.test(cleaned)) return true;
+  if (/[♪♫♬♩]/.test(cleaned)) return true;
+  if (/^[\[\(（【].*(?:music|bgm|song|singing|instrumental|applause|laughter|音楽|音乐|歌声|背景音|掌声|拍手|笑声|効果音|音效).*[\]\)）】]$/i.test(cleaned)) {
+    return true;
+  }
   if (HALLUCINATION_PATTERNS.some((re) => re.test(cleaned))) return true;
   if (/(.)\1{5,}/.test(cleaned)) return true;
   // Detect CJK/Japanese/multilingual phrase repetition loops (no spaces required!)
@@ -420,6 +428,100 @@ function isLikelyHallucination(raw: string): boolean {
     if (uniq.size <= 2) return true;
   }
   return false;
+}
+
+/**
+ * Tightens a Whisper segment's [relStart, relEnd] against the actual 16kHz PCM energy envelope
+ * inside wavBuf so subtitles never appear early during silence/BGM intros or linger after speech ends.
+ */
+function tightenCueBoundsFromWav(
+  wavBuf: Buffer,
+  relStart: number,
+  relEnd: number,
+  text: string,
+  chunkDur: number
+): { start: number; end: number } {
+  const SR = 16000;
+  const totalSamples = Math.max(0, Math.floor((wavBuf.length - 44) / 2));
+  if (totalSamples < SR * 0.2) {
+    return { start: relStart, end: relEnd };
+  }
+
+  const clampedStart = Math.max(0, Math.min(chunkDur, relStart));
+  const clampedEnd = Math.max(clampedStart + 0.25, Math.min(chunkDur, relEnd));
+
+  const frameSec = 0.05; // 50ms frames
+  const frameSamples = Math.floor(SR * frameSec);
+  const startFrame = Math.max(0, Math.floor(clampedStart / frameSec));
+  const endFrame = Math.min(
+    Math.floor(totalSamples / frameSamples) - 1,
+    Math.ceil(clampedEnd / frameSec)
+  );
+  const frameCount = endFrame - startFrame + 1;
+  if (frameCount < 3) {
+    return { start: clampedStart, end: clampedEnd };
+  }
+
+  const rmsArr = new Float32Array(frameCount);
+  let peakRms = 0;
+  for (let f = 0; f < frameCount; f++) {
+    const baseSample = (startFrame + f) * frameSamples;
+    let sumSq = 0;
+    const n = Math.min(frameSamples, totalSamples - baseSample);
+    for (let i = 0; i < n; i++) {
+      const s = wavBuf.readInt16LE(44 + (baseSample + i) * 2) / 32768;
+      sumSq += s * s;
+    }
+    const r = n > 0 ? Math.sqrt(sumSq / n) : 0;
+    rmsArr[f] = r;
+    if (r > peakRms) peakRms = r;
+  }
+
+  // Trim leading and trailing quiet/silence frames gently so soft endings stay intact
+  // while clear silent gaps before/after speech are cleanly removed
+  const energyThresh = Math.max(0.006, peakRms * 0.12);
+  let firstActive = 0;
+  while (firstActive < frameCount - 1 && rmsArr[firstActive] < energyThresh) {
+    firstActive++;
+  }
+  let lastActive = frameCount - 1;
+  while (lastActive > firstActive && rmsArr[lastActive] < energyThresh) {
+    lastActive--;
+  }
+
+  let tightStart = Math.max(clampedStart, (startFrame + firstActive) * frameSec - 0.06);
+  let tightEnd = Math.min(clampedEnd, (startFrame + lastActive + 1) * frameSec + 0.11);
+  if (tightEnd < tightStart + 0.35) {
+    tightEnd = Math.min(chunkDur, tightStart + 0.35);
+  }
+
+  // Prevent Whisper from stretching short utterances across long musical/silent pauses
+  const contentLen = text.replace(/[\s.,!?;:'"()\[\]{}…—–\-~·、。，！？；：「」『』（）【】]/g, '').length;
+  const isLatin = RE_LATIN.test(text) && !RE_CJK.test(text) && !RE_KANA.test(text);
+  const wordCount = isLatin ? text.trim().split(/\s+/).length : contentLen;
+  const maxReasonableDur = isLatin
+    ? Math.max(2.6, wordCount * 0.62 + 1.3)
+    : Math.max(2.4, contentLen * 0.38 + 1.2);
+
+  if (tightEnd - tightStart > maxReasonableDur && frameCount >= 6) {
+    // Pick the highest-energy contiguous sub-window of length maxReasonableDur
+    const winFrames = Math.max(4, Math.min(frameCount, Math.round(maxReasonableDur / frameSec)));
+    let bestStart = 0;
+    let curSum = 0;
+    for (let i = 0; i < winFrames; i++) curSum += rmsArr[i];
+    let bestSum = curSum;
+    for (let i = winFrames; i < frameCount; i++) {
+      curSum += rmsArr[i] - rmsArr[i - winFrames];
+      if (curSum > bestSum) {
+        bestSum = curSum;
+        bestStart = i - winFrames + 1;
+      }
+    }
+    tightStart = Math.max(tightStart, (startFrame + bestStart) * frameSec - 0.04);
+    tightEnd = Math.min(tightEnd, (startFrame + bestStart + winFrames) * frameSec + 0.08);
+  }
+
+  return { start: tightStart, end: Math.max(tightStart + 0.3, tightEnd) };
 }
 
 function buildSilentWarmupWav(): Buffer {
@@ -612,6 +714,7 @@ export class LocalSubtitleEngine {
   private llamaStarting: Promise<boolean> | null = null;
 
   private idleTimer: NodeJS.Timeout | null = null;
+  private activeRequests = 0;
   private pruneInterval: NodeJS.Timeout | null = null;
   private translationCache = new Map<string, string>();
   private videoLangVotes = new Map<string, Map<string, number>>();
@@ -640,7 +743,10 @@ export class LocalSubtitleEngine {
    * file using Windows Media Foundation inside wpp-desktop-helper.exe (< 15MB RAM, zero FFmpeg),
    * then computes 30-second quiet-valley window slices on disk.
    */
-  public async prepareAudioSession(filePath: string): Promise<{
+  public async prepareAudioSession(
+    filePath: string,
+    vocalIsolation = false
+  ): Promise<{
     ok: boolean;
     sessionId?: string;
     windows: PreparedAudioWindow[];
@@ -655,10 +761,11 @@ export class LocalSubtitleEngine {
 
     const sessionId = crypto.randomBytes(8).toString('hex');
     const pcmPath = path.join(os.tmpdir(), `wpp-audio-${process.pid}-${sessionId}.pcm`);
+    const extractFlag = vocalIsolation ? '--extract-audio-vocal' : '--extract-audio';
 
     const exitCode = await new Promise<number>((resolve) => {
       try {
-        const proc = spawn(helperExe, ['--extract-audio', path.resolve(filePath), pcmPath], {
+        const proc = spawn(helperExe, [extractFlag, path.resolve(filePath), pcmPath], {
           windowsHide: true,
           stdio: 'ignore',
         });
@@ -730,9 +837,11 @@ export class LocalSubtitleEngine {
         fs.closeSync(fd);
       }
 
-      const targetFrames = Math.floor(30 / 0.05);
-      const minFrames = Math.floor(24 / 0.05);
-      const maxFrames = Math.floor(30 / 0.05);
+      // 28s target window with 2.0s overlap so speech crossing chunk boundaries is NEVER sliced in half!
+      const targetFrames = Math.floor(28 / 0.05);
+      const minFrames = Math.floor(22 / 0.05);
+      const maxFrames = Math.floor(28 / 0.05);
+      const overlapFrames = Math.floor(2.0 / 0.05);
       const windows: AudioExtractSession['windows'] = [];
 
       let cursor = 0;
@@ -761,7 +870,12 @@ export class LocalSubtitleEngine {
         }
         const startSample = startFrame * frameSamples;
         const endSample = Math.min(totalSamples, endFrame * frameSamples);
-        cursor = endFrame;
+        if (endFrame >= frameCount) {
+          cursor = frameCount;
+        } else {
+          const nextCursor = endFrame - overlapFrames;
+          cursor = nextCursor > startFrame ? nextCursor : endFrame;
+        }
         if (endSample - startSample < SR * 0.15 && windows.length > 0) continue;
         windows.push({
           startSec: startSample / SR,
@@ -827,20 +941,41 @@ export class LocalSubtitleEngine {
       fs.closeSync(fd);
     }
 
-    // Gentle whole-block peak normalization for quiet tracks (identical to normalizeBlockClean)
+    // Clean Audio Preprocessing:
+    // 1. First-order 75Hz high-pass filter (removes DC offset & sub-bass rumble without hurting voices)
+    // 2. Gentle peak-safe loudness normalization (<=2.6x only above speech floor 0.008 so quiet BGM
+    //    or silence is NEVER amplified into false-positive speech!)
+    const hpAlpha = 0.971; // fc ~= 75Hz at 16kHz
+    const floatSamples = new Float32Array(sampleCount);
+    let prevX = 0;
+    let prevY = 0;
+    let sumSq = 0;
     let peak = 0;
     for (let i = 0; i < sampleCount; i++) {
-      const a = Math.abs(wav.readInt16LE(44 + i * 2));
-      if (a > peak) peak = a;
+      const x = wav.readInt16LE(44 + i * 2) / 32768;
+      const y = hpAlpha * (prevY + x - prevX);
+      prevX = x;
+      prevY = y;
+      floatSamples[i] = y;
+      sumSq += y * y;
+      const ay = Math.abs(y);
+      if (ay > peak) peak = ay;
     }
-    const peakNorm = peak / 32768;
-    if (peakNorm >= 0.008 && peakNorm < 0.45) {
-      const gain = Math.min(2.5, 0.72 / peakNorm);
-      for (let i = 0; i < sampleCount; i++) {
-        const off = 44 + i * 2;
-        const scaled = Math.max(-32768, Math.min(32767, Math.round(wav.readInt16LE(off) * gain)));
-        wav.writeInt16LE(scaled, off);
+    const rms = sampleCount > 0 ? Math.sqrt(sumSq / sampleCount) : 0;
+    let gain = 1.0;
+    if (rms >= 0.007 && peak >= 0.02) {
+      if (rms < 0.068) {
+        gain = Math.min(3.0, 0.068 / rms);
+      } else if (peak > 0.96) {
+        gain = 0.92 / peak;
       }
+    }
+    for (let i = 0; i < sampleCount; i++) {
+      const v = floatSamples[i] * gain;
+      // Soft knee limiter above 0.85 so dynamic peaks stay clean
+      const limited = Math.abs(v) > 0.85 ? Math.sign(v) * (0.85 + 0.14 * Math.tanh((Math.abs(v) - 0.85) * 4.5)) : v;
+      const s16 = Math.max(-32768, Math.min(32767, Math.round(limited * 32767)));
+      wav.writeInt16LE(s16, 44 + i * 2);
     }
     return wav;
   }
@@ -1116,14 +1251,20 @@ export class LocalSubtitleEngine {
   public getModelInfo(): SubtitleModelInfo {
     const hw = this.getHardwareProfile();
     const userModelsDir = this.getQualityModelsDir();
-    const qWhisper = this.findModelInRoots(QUALITY_MODEL_SPECS[0].fileName, [userModelsDir]);
+    const qWhisperLatest = this.findModelInRoots(QUALITY_MODEL_SPECS[0].fileName, [userModelsDir]);
+    const qWhisperLegacy = this.findModelInRoots(LEGACY_QUALITY_WHISPER_FILE, [userModelsDir]);
     const qLlama = this.findModelInRoots(QUALITY_MODEL_SPECS[1].fileName, [userModelsDir]);
-    const qualityInstalled = Boolean(
-      qWhisper &&
-        qLlama &&
-        fs.statSync(qWhisper).size >= QUALITY_MODEL_SPECS[0].minBytes &&
-        fs.statSync(qLlama).size >= QUALITY_MODEL_SPECS[1].minBytes
+    const latestWhisperOk = Boolean(
+      qWhisperLatest && fs.statSync(qWhisperLatest).size >= QUALITY_MODEL_SPECS[0].minBytes
     );
+    const legacyWhisperOk = Boolean(
+      qWhisperLegacy && fs.statSync(qWhisperLegacy).size >= LEGACY_QUALITY_WHISPER_MIN_BYTES
+    );
+    const qLlamaOk = Boolean(
+      qLlama && fs.statSync(qLlama).size >= QUALITY_MODEL_SPECS[1].minBytes
+    );
+    const qualityInstalled = Boolean((latestWhisperOk || legacyWhisperOk) && qLlamaOk);
+    const qualityUpgradeAvailable = Boolean(!latestWhisperOk && legacyWhisperOk && qLlamaOk);
     const fWhisper = this.findModelInRoots('ggml-small-q5_1.bin');
     const fLlama = this.findModelInRoots('qwen2.5-0.5b-instruct-q4_k_m.gguf');
     const fastInstalled = Boolean(fWhisper && fLlama);
@@ -1144,11 +1285,14 @@ export class LocalSubtitleEngine {
       activeTier,
       recommendedTier: hw.recommendedTier,
       qualityInstalled,
+      qualityUpgradeAvailable,
       fastInstalled,
       vramMb: hw.vramMb,
       ramMb: hw.ramMb,
       gpuName: hw.gpuName,
-      qualityTotalBytes: QUALITY_TOTAL_APPROX_BYTES,
+      qualityTotalBytes: qualityUpgradeAvailable
+        ? QUALITY_MODEL_SPECS[0].approxBytes
+        : QUALITY_TOTAL_APPROX_BYTES,
     };
   }
 
@@ -1172,8 +1316,12 @@ export class LocalSubtitleEngine {
     this.cancelQualityDownload();
     const dir = this.getQualityModelsDir();
     if (fs.existsSync(dir)) {
-      for (const spec of QUALITY_MODEL_SPECS) {
-        for (const p of [path.join(dir, spec.fileName), path.join(dir, `${spec.fileName}.part`)]) {
+      const filesToDelete = [
+        ...QUALITY_MODEL_SPECS.map((s) => s.fileName),
+        LEGACY_QUALITY_WHISPER_FILE,
+      ];
+      for (const fileName of filesToDelete) {
+        for (const p of [path.join(dir, fileName), path.join(dir, `${fileName}.part`)]) {
           try {
             if (fs.existsSync(p)) fs.unlinkSync(p);
           } catch {
@@ -1450,7 +1598,7 @@ export class LocalSubtitleEngine {
       return { ok: false, error: 'Download already in progress', info: this.getModelInfo() };
     }
     const existingInfo = this.getModelInfo();
-    if (existingInfo.qualityInstalled) {
+    if (existingInfo.qualityInstalled && !existingInfo.qualityUpgradeAvailable) {
       return { ok: true, info: existingInfo };
     }
 
@@ -1460,23 +1608,33 @@ export class LocalSubtitleEngine {
     const dir = this.getQualityModelsDir();
     fs.mkdirSync(dir, { recursive: true });
 
+    const missingSpecs = QUALITY_MODEL_SPECS.filter((spec) => {
+      const finalPath = path.join(dir, spec.fileName);
+      return !(fs.existsSync(finalPath) && fs.statSync(finalPath).size >= spec.minBytes);
+    });
+    if (missingSpecs.length === 0) {
+      this.downloadInProgress = false;
+      this.downloadAbort = null;
+      return { ok: true, info: this.getModelInfo() };
+    }
+
     let completedBytesBeforeFile = 0;
-    const totalAllBytes = QUALITY_TOTAL_APPROX_BYTES;
+    const totalAllBytes = missingSpecs.reduce((sum, s) => sum + s.approxBytes, 0);
 
     // Emit immediate 0% downloading state so UI flips to progress pill right away
     this.emitModelDownload({
       state: 'downloading',
       fileIndex: 1,
-      fileTotal: QUALITY_MODEL_SPECS.length,
-      fileName: QUALITY_MODEL_SPECS[0].fileName,
+      fileTotal: missingSpecs.length,
+      fileName: missingSpecs[0].fileName,
       downloadedBytes: 0,
       totalBytes: totalAllBytes,
       pct: 0,
     });
 
     try {
-      for (let idx = 0; idx < QUALITY_MODEL_SPECS.length; idx++) {
-        const spec = QUALITY_MODEL_SPECS[idx];
+      for (let idx = 0; idx < missingSpecs.length; idx++) {
+        const spec = missingSpecs[idx];
         const finalPath = path.join(dir, spec.fileName);
         if (fs.existsSync(finalPath) && fs.statSync(finalPath).size >= spec.minBytes) {
           completedBytesBeforeFile += fs.statSync(finalPath).size;
@@ -1504,7 +1662,7 @@ export class LocalSubtitleEngine {
                 this.emitModelDownload({
                   state: 'downloading',
                   fileIndex: idx + 1,
-                  fileTotal: QUALITY_MODEL_SPECS.length,
+                  fileTotal: missingSpecs.length,
                   fileName: spec.fileName,
                   downloadedBytes: overallDone,
                   totalBytes: totalAllBytes,
@@ -1581,7 +1739,7 @@ export class LocalSubtitleEngine {
           this.emitModelDownload({
             state: 'canceled',
             fileIndex: idx + 1,
-            fileTotal: QUALITY_MODEL_SPECS.length,
+            fileTotal: missingSpecs.length,
             fileName: spec.fileName,
             downloadedBytes: completedBytesBeforeFile,
             totalBytes: totalAllBytes,
@@ -1593,7 +1751,7 @@ export class LocalSubtitleEngine {
           this.emitModelDownload({
             state: 'error',
             fileIndex: idx + 1,
-            fileTotal: QUALITY_MODEL_SPECS.length,
+            fileTotal: missingSpecs.length,
             fileName: spec.fileName,
             downloadedBytes: completedBytesBeforeFile,
             totalBytes: totalAllBytes,
@@ -1604,11 +1762,25 @@ export class LocalSubtitleEngine {
         }
       }
 
+      // Clean up legacy large-v3-turbo file after successfully upgrading to full large-v3
+      for (const oldPath of [
+        path.join(dir, LEGACY_QUALITY_WHISPER_FILE),
+        path.join(dir, `${LEGACY_QUALITY_WHISPER_FILE}.part`),
+      ]) {
+        try {
+          if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+        } catch {
+          // Ignore locked legacy file
+        }
+      }
+      if (this.runningTier === 'quality') {
+        this.shutdownNow();
+      }
       const nextInfo = this.setPreferredModelTier(this.preferredTier);
       this.emitModelDownload({
         state: 'done',
-        fileIndex: QUALITY_MODEL_SPECS.length,
-        fileTotal: QUALITY_MODEL_SPECS.length,
+        fileIndex: missingSpecs.length,
+        fileTotal: missingSpecs.length,
         fileName: '',
         downloadedBytes: totalAllBytes,
         totalBytes: totalAllBytes,
@@ -1640,10 +1812,13 @@ export class LocalSubtitleEngine {
     const info = this.getModelInfo();
     const userModelsDir = this.getQualityModelsDir();
     const useQuality = info.activeTier === 'quality' && info.qualityInstalled;
+    const qualityWhisperPath =
+      this.findModelInRoots(QUALITY_MODEL_SPECS[0].fileName, [userModelsDir]) ||
+      this.findModelInRoots(LEGACY_QUALITY_WHISPER_FILE, [userModelsDir]);
     return {
       whisperExe: findExe(path.join('whisper', 'whisper-server.exe')),
       whisperModel: useQuality
-        ? this.findModelInRoots(QUALITY_MODEL_SPECS[0].fileName, [userModelsDir])
+        ? qualityWhisperPath
         : this.findModelInRoots('ggml-small-q5_1.bin'),
       vadModel: this.findModelInRoots('ggml-silero-v5.1.2.bin'),
       llamaExe: findExe(path.join('llama', 'llama-server.exe')),
@@ -1708,11 +1883,25 @@ export class LocalSubtitleEngine {
     }
   }
 
-  public scheduleIdleShutdown(delayMs = 20 * 60 * 1000): void {
+  private beginActiveWork(): void {
+    this.activeRequests += 1;
+    this.clearIdleTimer();
+  }
+
+  private endActiveWork(): void {
+    this.activeRequests = Math.max(0, this.activeRequests - 1);
+    if (this.activeRequests === 0) {
+      this.scheduleIdleShutdown(15 * 1000);
+    }
+  }
+
+  public scheduleIdleShutdown(delayMs = 15 * 1000): void {
     this.clearIdleTimer();
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
-      this.shutdownNow();
+      if (this.activeRequests === 0) {
+        this.shutdownNow();
+      }
     }, delayMs);
   }
 
@@ -1792,17 +1981,38 @@ export class LocalSubtitleEngine {
       '-t',
       String(threads),
       '-bs',
-      '1',
+      '5',
       '-bo',
-      '1',
+      '5',
       '-mc',
-      '0',
+      '64',
       '-et',
-      '2.2',
+      '2.4',
+      '-lpt',
+      '-1.15',
+      '-nth',
+      '0.64',
+      '-sns',
     ];
     if (vadModelPath) {
       const relVad = resolveSafeCliPath(cwd, vadModelPath);
-      args.push('--vad', '-vm', relVad, '-vt', '0.38', '-vspd', '200', '-vsd', '180', '-vp', '120');
+      // Balanced Silero VAD: catches soft & multi-speaker dialogue while rejecting pure music/BGM
+      // and keeping tight padding (-vp 130ms) for accurate speech start/end alignment.
+      args.push(
+        '--vad',
+        '-vm',
+        relVad,
+        '-vt',
+        '0.34',
+        '-vspd',
+        '140',
+        '-vsd',
+        '290',
+        '-vp',
+        '130',
+        '-vo',
+        '0.14'
+      );
     }
     if (!useGpu) {
       args.push('--no-gpu');
@@ -1991,7 +2201,7 @@ export class LocalSubtitleEngine {
 
     const normDetected = detectCueSourceLang(clean, detectedSourceLang);
     if (isSameLanguage(normDetected, targetLang)) {
-      return clean;
+      return targetLang === 'zh-CN' ? toSimplifiedChinese(clean) : clean;
     }
 
     const cacheKey = `${normDetected || 'auto'}>${targetLang}::${clean}`;
@@ -2194,28 +2404,28 @@ export class LocalSubtitleEngine {
     const assets = this.resolveAssets();
     if (!assets.llamaExe || !assets.translateModel) return results;
 
-    this.clearIdleTimer();
-    const ok = await this.ensureLlamaRunning(assets.llamaExe, assets.translateModel);
-    if (!ok || !this.llamaPort) return results;
-
-    const langName = TARGET_LANG_NAME[targetLang] || targetLang;
-    const cleaned = titles.map((t) => t.replace(/\s+/g, ' ').trim());
-    const numberedInput = cleaned.map((t, i) => `[${i + 1}] ${t}`).join('\n');
-
-    const systemPrompt = [
-      `You are a wallpaper title translator. Translate each numbered wallpaper title into natural ${langName}.`,
-      `Rules:`,
-      `1. Preserve the exact [1]..[${cleaned.length}] numbering, one line per item.`,
-      `2. Output ONLY the translated title on each line — no quotes, no explanations, no original text appended.`,
-      `3. Translate anime/game/character/scene names naturally into ${langName}; keep resolution tags like 4K/60fps intact.`,
-      targetLang === 'zh-CN'
-        ? `4. Strictly use Simplified Chinese (简体中文) only.`
-        : targetLang === 'zh-TW'
-          ? `4. Strictly use Traditional Chinese (繁體中文) only.`
-          : `4. Output strictly in ${langName} only.`,
-    ].join('\n');
-
+    this.beginActiveWork();
     try {
+      const ok = await this.ensureLlamaRunning(assets.llamaExe, assets.translateModel);
+      if (!ok || !this.llamaPort) return results;
+
+      const langName = TARGET_LANG_NAME[targetLang] || targetLang;
+      const cleaned = titles.map((t) => t.replace(/\s+/g, ' ').trim());
+      const numberedInput = cleaned.map((t, i) => `[${i + 1}] ${t}`).join('\n');
+
+      const systemPrompt = [
+        `You are a wallpaper title translator. Translate each numbered wallpaper title into natural ${langName}.`,
+        `Rules:`,
+        `1. Preserve the exact [1]..[${cleaned.length}] numbering, one line per item.`,
+        `2. Output ONLY the translated title on each line — no quotes, no explanations, no original text appended.`,
+        `3. Translate anime/game/character/scene names naturally into ${langName}; keep resolution tags like 4K/60fps intact.`,
+        targetLang === 'zh-CN'
+          ? `4. Strictly use Simplified Chinese (简体中文) only.`
+          : targetLang === 'zh-TW'
+            ? `4. Strictly use Traditional Chinese (繁體中文) only.`
+            : `4. Output strictly in ${langName} only.`,
+      ].join('\n');
+
       const resp = await httpPostJson<{
         choices?: Array<{ message?: { content?: string } }>;
       }>(
@@ -2235,7 +2445,6 @@ export class LocalSubtitleEngine {
         24000
       );
 
-      this.scheduleIdleShutdown(5 * 60 * 1000);
       const rawOut = (resp?.choices?.[0]?.message?.content || '').trim();
       const nonEmptyLines = rawOut
         .split('\n')
@@ -2272,6 +2481,8 @@ export class LocalSubtitleEngine {
       }
     } catch {
       // Non-fatal: partial results or empty array returned cleanly
+    } finally {
+      this.endActiveWork();
     }
 
     return results;
@@ -2288,18 +2499,23 @@ export class LocalSubtitleEngine {
     filePath?: string
   ): Promise<SubtitleCue[]> {
     if (cues.length === 0) return cues;
-    const cloned = cues.map((c) => ({ ...c }));
-    await this.translateBatch(cloned, targetLang, detectedSourceLang, (done, total) => {
-      this.emitProgress({
-        filePath,
-        stage: done >= total ? 'done' : 'translating',
-        asrDone: 1,
-        asrTotal: 1,
-        translateDone: done,
-        translateTotal: total,
+    this.beginActiveWork();
+    try {
+      const cloned = cues.map((c) => ({ ...c }));
+      await this.translateBatch(cloned, targetLang, detectedSourceLang, (done, total) => {
+        this.emitProgress({
+          filePath,
+          stage: done >= total ? 'done' : 'translating',
+          asrDone: 1,
+          asrTotal: 1,
+          translateDone: done,
+          translateTotal: total,
+        });
       });
-    });
-    return cloned;
+      return cloned;
+    } finally {
+      this.endActiveWork();
+    }
   }
 
   private async translateBatch(
@@ -2327,7 +2543,7 @@ export class LocalSubtitleEngine {
       }
       const cueLang = detectCueSourceLang(clean, detectedSourceLang);
       if (isSameLanguage(cueLang, targetLang)) {
-        c.translated = c.text;
+        c.translated = targetLang === 'zh-CN' ? toSimplifiedChinese(c.text) : c.text;
         doneCount++;
         continue;
       }
@@ -2369,7 +2585,9 @@ export class LocalSubtitleEngine {
 
     for (const c of cues) {
       if (typeof c.translated !== 'string' || !c.translated.trim()) {
-        c.translated = c.text;
+        c.translated = targetLang === 'zh-CN' ? toSimplifiedChinese(c.text) : c.text;
+      } else if (targetLang === 'zh-CN') {
+        c.translated = toSimplifiedChinese(c.translated);
       }
     }
   }
@@ -2400,37 +2618,37 @@ export class LocalSubtitleEngine {
   }
 
   public async transcribeChunk(req: TranscribeChunkRequest): Promise<TranscribeChunkResponse> {
-    this.clearIdleTimer();
-    const status = await this.ensureStarted(req.needTranslate);
-    if (status.state !== 'ready' || !this.whisperPort) {
-      return {
-        ok: false,
-        cues: [],
-        error: status.message || 'Subtitle engine unavailable',
-      };
-    }
+    this.beginActiveWork();
+    try {
+      const status = await this.ensureStarted(req.needTranslate);
+      if (status.state !== 'ready' || !this.whisperPort) {
+        return {
+          ok: false,
+          cues: [],
+          error: status.message || 'Subtitle engine unavailable',
+        };
+      }
 
-    type WhisperVerboseResp = {
-      text?: string;
-      language?: string;
-      detected_language?: string;
-      detected_language_probability?: number;
-      segments?: Array<{
-        start?: number;
-        end?: number;
+      type WhisperVerboseResp = {
         text?: string;
-        avg_logprob?: number;
-        no_speech_prob?: number;
-        words?: Array<{
-          word?: string;
+        language?: string;
+        detected_language?: string;
+        detected_language_probability?: number;
+        segments?: Array<{
           start?: number;
           end?: number;
-          probability?: number;
+          text?: string;
+          avg_logprob?: number;
+          no_speech_prob?: number;
+          words?: Array<{
+            word?: string;
+            start?: number;
+            end?: number;
+            probability?: number;
+          }>;
         }>;
-      }>;
-    };
+      };
 
-    try {
       this.emitProgress({
         filePath: req.filePath,
         stage: 'asr',
@@ -2450,19 +2668,29 @@ export class LocalSubtitleEngine {
         return { ok: true, cues: [] };
       }
       const fileKey = req.filePath ? path.resolve(req.filePath).toLowerCase() : '';
-      const runWhisper = (langParam: string): Promise<WhisperVerboseResp> =>
-        httpPostMultipartWav<WhisperVerboseResp>(
+      const buildPrompt = (langParam: string): string => {
+        const prev = (req.prompt || '').trim().slice(-120);
+        if (prev) return prev;
+        if (langParam === 'zh') return '以下是普通话的简体中文字幕，包含标点符号。';
+        return '';
+      };
+      const runWhisper = (langParam: string): Promise<WhisperVerboseResp> => {
+        const fields: Record<string, string> = {
+          response_format: 'verbose_json',
+          temperature: '0.0',
+          temperature_inc: '0.0',
+          no_speech_threshold: '0.64',
+          language: langParam,
+        };
+        const p = buildPrompt(langParam);
+        if (p) fields.prompt = p;
+        return httpPostMultipartWav<WhisperVerboseResp>(
           `http://127.0.0.1:${this.whisperPort}/inference`,
-          wavBuf,
-          {
-            response_format: 'verbose_json',
-            temperature: '0.0',
-            temperature_inc: '0.0',
-            no_speech_threshold: '0.68',
-            language: langParam,
-          },
+          wavBuf!,
+          fields,
           300000
         );
+      };
 
       const initialLang = req.sourceLang === 'auto' ? 'auto' : req.sourceLang;
       let res = await runWhisper(initialLang);
@@ -2513,21 +2741,25 @@ export class LocalSubtitleEngine {
       if (Array.isArray(res.segments) && res.segments.length > 0) {
         for (let i = 0; i < res.segments.length; i++) {
           const seg = res.segments[i];
-          // Relaxed threshold (0.82) so quieter secondary speakers in multi-speaker dialogue are preserved!
-          if ((seg.no_speech_prob ?? 0) >= 0.82) continue;
+          const noSpeech = seg.no_speech_prob ?? 0;
+          const avgLogProb = typeof seg.avg_logprob === 'number' ? seg.avg_logprob : 0;
+          // Balanced filtering: preserves quiet/multi-speaker lines over ambient BGM while
+          // rejecting pure instrumental music and low-confidence Whisper hallucinations.
+          if (noSpeech >= 0.68) continue;
+          if (noSpeech >= 0.48 && avgLogProb < -1.0) continue;
+          if (avgLogProb < -1.3) continue;
           const rawText = (seg.text || '').replace(/\s+/g, ' ').trim();
           if (!rawText || isLikelyHallucination(rawText)) continue;
-          const text = collapseRepetition(rawText);
+          let text = collapseRepetition(rawText);
           if (!text || isLikelyHallucination(text)) continue;
-          // Only reject extreme gibberish (<-1.65) so softer secondary speakers aren't dropped
-          if (typeof seg.avg_logprob === 'number' && seg.avg_logprob < -1.65 && text.length <= 8) {
-            continue;
-          }
           // Reject wrong-script hallucinations when video spoken language is known (e.g. Korean Hangul inside Japanese audio)
           if (detectedLang === 'ja' && RE_HANGUL.test(text)) continue;
           if (detectedLang === 'zh' && (RE_HANGUL.test(text) || RE_KANA.test(text))) continue;
           if (detectedLang === 'en' && (RE_HANGUL.test(text) || RE_KANA.test(text) || RE_CJK.test(text))) {
             continue;
+          }
+          if (req.targetLang === 'zh-CN' && detectedLang === 'zh') {
+            text = toSimplifiedChinese(text);
           }
 
           let relStart =
@@ -2560,10 +2792,16 @@ export class LocalSubtitleEngine {
             }
           }
 
+          // Tighten start/end boundaries against the actual 16kHz PCM energy envelope so
+          // subtitles neither pop in early before speech nor linger after speech ends.
+          const tightened = tightenCueBoundsFromWav(wavBuf, relStart, relEnd, text, chunkDur);
+          relStart = tightened.start;
+          relEnd = tightened.end;
+
           const startSec = Math.max(0, req.startSec + Math.max(0, relStart));
           const endSec = Math.min(
-            req.endSec + 0.2,
-            Math.max(startSec + 0.35, req.startSec + relEnd)
+            req.endSec + 0.12,
+            Math.max(startSec + 0.3, req.startSec + relEnd)
           );
           rawCues.push({
             id: `${Math.round(startSec * 100)}_${i}`,
@@ -2573,7 +2811,10 @@ export class LocalSubtitleEngine {
           });
         }
       } else {
-        const text = rawTextCombined.replace(/\s+/g, ' ').trim();
+        let text = rawTextCombined.replace(/\s+/g, ' ').trim();
+        if (req.targetLang === 'zh-CN' && detectedLang === 'zh' && text) {
+          text = toSimplifiedChinese(text);
+        }
         if (text && !isLikelyHallucination(text)) {
           rawCues.push({
             id: `${Math.round(req.startSec * 100)}_0`,
@@ -2636,6 +2877,8 @@ export class LocalSubtitleEngine {
         cues: [],
         error: err instanceof Error ? err.message : String(err),
       };
+    } finally {
+      this.endActiveWork();
     }
   }
 

@@ -69,8 +69,9 @@ fn emit(
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() >= 4 && args[1] == "--extract-audio" {
-        let code = audio_extract::run_extract_audio(&args[2], &args[3]);
+    if args.len() >= 4 && (args[1] == "--extract-audio" || args[1] == "--extract-audio-vocal") {
+        let vocal = args[1] == "--extract-audio-vocal";
+        let code = audio_extract::run_extract_audio(&args[2], &args[3], vocal);
         std::process::exit(code);
     }
 

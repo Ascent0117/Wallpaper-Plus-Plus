@@ -173,28 +173,222 @@ button {
   overflow-y: auto;
   overflow-x: hidden;
   padding: var(--space-16) var(--page-rail) var(--space-32);
+  --sb-rgb: 18, 20, 24;
+  --sb-alpha: 0;
+  transition: --sb-alpha 360ms var(--ease-apple);
 }
 
-/* Floating titlebar with consistent soft top-edge fade-out (eliminates hard cut line without
- * shifting when toggling between Glass and Blur, while keeping cards vivid behind the capsules) */
+:root[data-theme='dark'] .scroll-area {
+  --sb-rgb: 255, 255, 255;
+}
+
+.scroll-area.is-scrolling,
+.scroll-area.is-scrollbar-hover {
+  --sb-alpha: 0.28;
+  transition: --sb-alpha 140ms var(--ease-apple);
+}
+
+/* Floating titlebar: scrolled content melts into a smooth top progressive Gaussian blur (y=0..84px)
+ * via TitlebarBlurLayer instead of abruptly fading into transparency. */
 .app-shell.has-floating-titlebar .scroll-area {
   padding-top: calc(var(--titlebar-height) + var(--space-16));
+}
+
+/* Cut out sharp pixels behind the top progressive blur strip & floating overlays so the
+ * in-place filter:blur() mirror renders with ZERO sharp-text leak and 100% live Acrylic/Mica. */
+.app-shell.has-floating-titlebar .scroll-area.has-pill-cutout-mask {
+  -webkit-mask-image: url(#wpp-scroll-cutout-mask);
+  mask-image: url(#wpp-scroll-cutout-mask);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+/* 4-stage wide-tail optical progressive Gaussian blur:
+ * golden 2.5x decay ratio (12px -> 7px -> 3.5px -> 1.2px -> 0px across y=22..54px) with generous
+ * 84px unclipped band containers so Gaussian kernels NEVER hit an overflow clip edge! */
+.titlebar-progressive-blur {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 84px;
+  z-index: 18;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.titlebar-pblur-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 84px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Band 1: Sub-pixel feather (1.2px) tapering smoothly over 12px to y=54px */
+.titlebar-pblur-band--1 {
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0px,
-    rgba(0, 0, 0, 0.22) 12px,
-    rgba(0, 0, 0, 0.86) 28px,
-    #000 46px,
-    #000 100%
+    transparent 26px,
+    rgba(0, 0, 0, 0.36) 34px,
+    rgba(0, 0, 0, 0.72) 42px,
+    rgba(0, 0, 0, 0.38) 48px,
+    transparent 54px
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0px,
-    rgba(0, 0, 0, 0.22) 12px,
-    rgba(0, 0, 0, 0.86) 28px,
-    #000 46px,
-    #000 100%
+    transparent 26px,
+    rgba(0, 0, 0, 0.36) 34px,
+    rgba(0, 0, 0, 0.72) 42px,
+    rgba(0, 0, 0, 0.38) 48px,
+    transparent 54px
   );
+}
+
+.titlebar-pblur-band--1 .titlebar-blur-mirror-inner {
+  filter: blur(1.2px) saturate(1.02);
+}
+
+/* Band 2: Gentle defocus (3.5px) tapering smoothly over 15px to y=50px */
+.titlebar-pblur-band--2 {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 20px,
+    rgba(0, 0, 0, 0.42) 28px,
+    rgba(0, 0, 0, 0.78) 35px,
+    rgba(0, 0, 0, 0.32) 43px,
+    transparent 50px
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 20px,
+    rgba(0, 0, 0, 0.42) 28px,
+    rgba(0, 0, 0, 0.78) 35px,
+    rgba(0, 0, 0, 0.32) 43px,
+    transparent 50px
+  );
+}
+
+.titlebar-pblur-band--2 .titlebar-blur-mirror-inner {
+  filter: blur(3.5px) saturate(1.07);
+}
+
+/* Band 3: Medium frosted blur (7px) tapering smoothly over 17px to y=45px */
+.titlebar-pblur-band--3 {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 12px,
+    rgba(0, 0, 0, 0.45) 21px,
+    rgba(0, 0, 0, 0.82) 28px,
+    rgba(0, 0, 0, 0.30) 37px,
+    transparent 45px
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 12px,
+    rgba(0, 0, 0, 0.45) 21px,
+    rgba(0, 0, 0, 0.82) 28px,
+    rgba(0, 0, 0, 0.30) 37px,
+    transparent 45px
+  );
+}
+
+.titlebar-pblur-band--3 .titlebar-blur-mirror-inner {
+  filter: blur(7px) saturate(1.13);
+}
+
+/* Band 4: Top titlebar blur (12px) tapering smoothly over 20px from y=22px down to y=42px */
+.titlebar-pblur-band--4 {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.96) 0px,
+    #000 10px,
+    #000 22px,
+    rgba(0, 0, 0, 0.68) 29px,
+    rgba(0, 0, 0, 0.22) 36px,
+    transparent 42px
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.96) 0px,
+    #000 10px,
+    #000 22px,
+    rgba(0, 0, 0, 0.68) 29px,
+    rgba(0, 0, 0, 0.22) 36px,
+    transparent 42px
+  );
+}
+
+.titlebar-pblur-band--4 .titlebar-blur-mirror-inner {
+  filter: blur(12px) saturate(1.2);
+}
+
+.titlebar-blur-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  clip-path: url(#wpp-titlebar-pills-clip);
+  -webkit-clip-path: url(#wpp-titlebar-pills-clip);
+}
+
+.overlay-blur-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  clip-path: url(#wpp-overlay-blur-clip);
+  -webkit-clip-path: url(#wpp-overlay-blur-clip);
+}
+
+/* When in-place overlay blur mirror is active, floating menus, dropdowns, toasts & batch bar drop
+ * redundant backdrop-filter so they NEVER leak sharp UI/text and preserve 100% live Acrylic/Mica! */
+:root.has-overlay-blur-mirror .batch-bar::before,
+:root.has-overlay-blur-mirror .context-menu,
+:root.has-overlay-blur-mirror .sort-popover.is-open,
+:root.has-overlay-blur-mirror .glass-select-menu,
+:root.has-overlay-blur-mirror .app-toast {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.titlebar-blur-mirror-viewport {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.titlebar-blur-mirror-inner {
+  width: 100%;
+  box-sizing: border-box;
+  padding: calc(var(--titlebar-height) + var(--space-16)) var(--page-rail) var(--space-32);
+  filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate));
+  will-change: transform;
+}
+
+.titlebar-blur-mirror-inner,
+.titlebar-blur-mirror-inner * {
+  pointer-events: none !important;
+  transition: none !important;
+  animation: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .scroll-area::-webkit-scrollbar {
@@ -206,14 +400,14 @@ button {
 }
 
 .scroll-area::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
+  background: rgba(var(--sb-rgb), var(--sb-alpha));
   border-radius: var(--radius-pill);
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 .scroll-area::-webkit-scrollbar-thumb:hover {
-  background: var(--text-tertiary);
+  background: rgba(var(--sb-rgb), 0.48);
   background-clip: content-box;
 }
 
@@ -238,14 +432,13 @@ button {
   right: 0;
 }
 
-/* TitleBar capsules & buttons in Blur mode use pure CSS Gaussian blur (NO #wpp-blur-alpha-fix)
- * so scrolled thumbnails blur silkily without ever turning into muddy/dark opaque slabs over
- * translucent settings cards or the live Acrylic/Mica window! Glass/Off modes stay blur-free. */
-:root[data-ui-material='blur'] .app-shell .titlebar .capsule-tabs,
-:root[data-ui-material='blur'] .app-shell .titlebar .pill-btn:not(.pill-btn--accent),
-:root[data-ui-material='blur'] .app-shell .titlebar .search-pill.is-open {
-  backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur-floating)) saturate(var(--glass-saturate));
+/* Floating TitleBar pills get their true in-place Gaussian blur from .titlebar-blur-mirror
+ * underneath (preserving 100% live Layer-1 Acrylic/Mica color without SRC_OVER dark slabs). */
+.app-shell.has-floating-titlebar .titlebar .capsule-tabs,
+.app-shell.has-floating-titlebar .titlebar .pill-btn:not(.pill-btn--accent),
+.app-shell.has-floating-titlebar .titlebar .search-pill.is-open {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .titlebar-left,

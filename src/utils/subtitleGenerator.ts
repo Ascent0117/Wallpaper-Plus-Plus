@@ -1,26 +1,64 @@
 import { AppLocale, SubtitleCue, SubtitleSourceLang } from '../types';
 import { extractPreloadSpeechWindows } from './subtitleAudio';
 
+function normalizeForOverlapDedup(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\s.,!?;:'"()\[\]{}…—–\-~·、。，！？；：「」『』（）【】]/g, '');
+}
+
 export function mergeSubtitleCues(existing: SubtitleCue[], incoming: SubtitleCue[]): SubtitleCue[] {
   if (incoming.length === 0) return existing;
-  const map = new Map<string, SubtitleCue>();
-  for (const c of existing) {
-    map.set(`${Math.round(c.startSec * 10)}:${c.text}`, { ...c });
-  }
-  for (const c of incoming) {
-    const key = `${Math.round(c.startSec * 10)}:${c.text}`;
-    const prev = map.get(key);
-    if (!prev || (!prev.translated && c.translated)) {
-      map.set(key, { ...c });
+  const combined: SubtitleCue[] = [
+    ...existing.map((c) => ({ ...c })),
+    ...incoming.map((c) => ({ ...c })),
+  ].sort((a, b) => a.startSec - b.startSec);
+
+  const deduped: SubtitleCue[] = [];
+  for (const cue of combined) {
+    const norm = normalizeForOverlapDedup(cue.text);
+    let merged = false;
+    for (let j = deduped.length - 1; j >= 0; j--) {
+      const prev = deduped[j];
+      if (cue.startSec - prev.endSec > 1.8) break;
+      const prevNorm = normalizeForOverlapDedup(prev.text);
+      const timeNear =
+        Math.abs(cue.startSec - prev.startSec) <= 1.6 ||
+        (cue.startSec < prev.endSec - 0.15 && cue.endSec > prev.startSec + 0.15);
+      const textMatch =
+        norm.length > 0 &&
+        prevNorm.length > 0 &&
+        (norm === prevNorm ||
+          (norm.length >= 4 && prevNorm.includes(norm)) ||
+          (prevNorm.length >= 4 && norm.includes(prevNorm)));
+      if (timeNear && textMatch) {
+        // Keep the longer/more complete text and preserve any existing translation
+        const keepNew =
+          norm.length > prevNorm.length ||
+          (norm.length === prevNorm.length && !prev.translated && Boolean(cue.translated));
+        if (keepNew) {
+          deduped[j] = {
+            ...cue,
+            translated: cue.translated || prev.translated,
+          };
+        } else if (!prev.translated && cue.translated) {
+          deduped[j] = { ...prev, translated: cue.translated };
+        }
+        merged = true;
+        break;
+      }
+    }
+    if (!merged) {
+      deduped.push(cue);
     }
   }
-  const sorted = Array.from(map.values()).sort((a, b) => a.startSec - b.startSec);
-  for (let i = 0; i < sorted.length - 1; i++) {
-    if (sorted[i].endSec > sorted[i + 1].startSec - 0.02) {
-      sorted[i].endSec = Math.max(sorted[i].startSec + 0.25, sorted[i + 1].startSec - 0.02);
+
+  for (let i = 0; i < deduped.length - 1; i++) {
+    if (deduped[i].endSec > deduped[i + 1].startSec - 0.02) {
+      deduped[i].endSec = Math.max(deduped[i].startSec + 0.25, deduped[i + 1].startSec - 0.02);
     }
   }
-  return sorted;
+  return deduped;
 }
 
 export interface OneShotSubtitleProgress {
@@ -336,6 +374,7 @@ export async function generateSubtitlesOneShot(opts: {
 
   try {
     const asrLoop = async () => {
+      let prevPrompt = '';
       for (let i = 0; i < totalBlocks; i++) {
         if (signal.aborted) break;
         if (doneAsrIndices.has(i)) continue;
@@ -353,9 +392,17 @@ export async function generateSubtitlesOneShot(opts: {
             sourceLang,
             targetLang,
             needTranslate: false,
+            prompt: prevPrompt || undefined,
           });
           if (signal.aborted) break;
           if (res.ok && res.cues.length > 0) {
+            const tailText = res.cues
+              .slice(-2)
+              .map((c) => c.text.trim())
+              .filter(Boolean)
+              .join(' ')
+              .slice(-110);
+            if (tailText) prevPrompt = tailText;
             cuesAcc = mergeSubtitleCues(cuesAcc, res.cues);
             onCues?.(cuesAcc);
             if (needTranslate) {

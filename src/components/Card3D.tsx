@@ -83,7 +83,7 @@ export const Card3D: React.FC<Card3DProps> = ({
         el.style.willChange = 'auto';
       } else {
         el.style.willChange = 'transform';
-        el.style.transform = `perspective(920px) rotateX(${s.rx.value.toFixed(
+        el.style.transform = `perspective(720px) rotateX(${s.rx.value.toFixed(
           2
         )}deg) rotateY(${s.ry.value.toFixed(2)}deg) scale3d(${s.sc.value.toFixed(
           4

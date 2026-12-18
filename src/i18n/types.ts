@@ -49,6 +49,8 @@ export interface Messages {
   subtitleCache: string;
   subtitleCacheCleared: string;
   subtitleCacheEmpty: string;
+  clearCacheConfirmTitle: string;
+  clearCacheConfirmDesc: string;
   subtitleDecoding: string;
   subtitleRecognizing: string;
   subtitleDone: string;
@@ -59,12 +61,15 @@ export interface Messages {
   subtitleTierAuto: string;
   subtitleTierQuality: string;
   subtitleTierFast: string;
+  subtitleQualityModel: string;
   subtitleQualityDownload: string;
+  subtitleQualityUpdate: string;
   subtitleQualityDownloading: string;
   subtitleQualityInstalled: string;
   subtitleQualityRemove: string;
   subtitleQualityDownloadDone: string;
   subtitleQualityDownloadFailed: string;
+  subtitleVocalIsolation: string;
   subtitleBgGen: string;
   subtitleBgWaiting: string;
   subtitleBgRunning: string;
