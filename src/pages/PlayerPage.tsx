@@ -1197,17 +1197,10 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     };
 
     const onTransition = (e: Event) => {
-      const te = e as TransitionEvent;
-      // Ignore pure transform hover micro-scales on already-visible edge arrows (prevents playlist twitch!)
-      if (
-        te.propertyName === 'transform' &&
-        te.target instanceof HTMLElement &&
-        te.target.classList.contains('edge-arrow') &&
-        te.target.classList.contains('is-visible')
-      ) {
-        return;
+      if (isBlurRelevantTarget(e.target)) {
+        collectAndSend();
+        kick(360);
       }
-      if (isBlurRelevantTarget(e.target)) kick(360);
     };
     let tipDelayTimer: number | null = null;
     const onPointerOver = (e: MouseEvent) => {
@@ -1258,9 +1251,16 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         subtree: true,
       });
     }
+    const onTransitionCancel = (e: Event) => {
+      if (isBlurRelevantTarget(e.target)) {
+        collectAndSend();
+        kick(240);
+      }
+    };
     stage.addEventListener('transitionrun', onTransition, true);
     stage.addEventListener('transitionstart', onTransition, true);
     stage.addEventListener('transitionend', onTransition, true);
+    stage.addEventListener('transitioncancel', onTransitionCancel, true);
     stage.addEventListener('animationstart', onTransition, true);
     stage.addEventListener('mouseover', onPointerOver, true);
     stage.addEventListener('mouseout', onPointerOut, true);
@@ -1278,6 +1278,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       stage.removeEventListener('transitionrun', onTransition, true);
       stage.removeEventListener('transitionstart', onTransition, true);
       stage.removeEventListener('transitionend', onTransition, true);
+      stage.removeEventListener('transitioncancel', onTransitionCancel, true);
       stage.removeEventListener('animationstart', onTransition, true);
       stage.removeEventListener('mouseover', onPointerOver, true);
       stage.removeEventListener('mouseout', onPointerOut, true);

@@ -302,7 +302,7 @@
   position: absolute;
   top: clamp(12px, 1.6vh, 24px);
   right: clamp(12px, 1.5vw, 24px);
-  bottom: clamp(106px, 13.5vh, 178px);
+  bottom: clamp(128px, 16vh, 192px);
   width: clamp(240px, 24vw, 480px);
   border-radius: clamp(16px, 1.3vw, 24px);
   display: flex;
