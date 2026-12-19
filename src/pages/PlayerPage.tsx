@@ -201,9 +201,21 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   playlistOpenRef.current = playlistOpen;
   const activePlaylistItemRef = useRef<HTMLButtonElement | null>(null);
 
-  // Timeline drag state
+  // Timeline drag state & zero-rerender 60fps progress bar refs
   const [isTimelineDragging, setIsTimelineDragging] = useState(false);
   const timelineDraggingRef = useRef(false);
+  const timelineWasPlayingRef = useRef(false);
+  const videoScrubWasPlayingRef = useRef(false);
+  const wavePlayedRef = useRef<SVGSVGElement>(null);
+  const bottomTrackFillRef = useRef<HTMLDivElement>(null);
+  const bottomThumbRef = useRef<HTMLDivElement>(null);
+  const miniTrackFillRef = useRef<HTMLDivElement>(null);
+  const lastSeekWriteTsRef = useRef(0);
+  const lastSeekWrittenTimeRef = useRef(-1);
+  const pendingSeekTimeRef = useRef<number | null>(null);
+  const lastDisplayedSecRef = useRef(-1);
+  const lastSubtitleCueIdxRef = useRef(-2);
+  const durationRef = useRef(0);
 
   // Top floating pill (rate / loop / zoom + animated speed-up HUD)
   const [topHudText, setTopHudText] = useState<string | null>(null);
@@ -240,6 +252,10 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const subtitlePopoverOpenRef = useRef(false);
   subtitlePopoverOpenRef.current = subtitlePopoverOpen;
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
+  const subtitleCuesRef = useRef<SubtitleCue[]>([]);
+  subtitleCuesRef.current = subtitleCues;
+  const subtitleModeRef = useRef<SubtitleMode>(subtitleMode);
+  subtitleModeRef.current = subtitleMode;
   const [subtitleUiState, setSubtitleUiState] = useState<
     'idle' | 'starting' | 'decoding' | 'asr' | 'translating' | 'ready' | 'unavailable'
   >('idle');
@@ -462,6 +478,121 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
   }, []);
 
+  const findActiveSubtitleCueIndex = useCallback(
+    (cues: SubtitleCue[], mode: SubtitleMode, t: number): number => {
+      if (mode === 'off' || cues.length === 0) return -1;
+      for (let i = cues.length - 1; i >= 0; i--) {
+        const cue = cues[i];
+        const nextCue = cues[i + 1];
+        const maxEnd = nextCue
+          ? Math.min(cue.endSec + 0.06, nextCue.startSec - 0.02)
+          : cue.endSec + 0.06;
+        if (t >= cue.startSec - 0.02 && t <= maxEnd) {
+          return i;
+        }
+      }
+      return -1;
+    },
+    []
+  );
+
+  const applyProgressVisual = useCallback(
+    (timeSec: number, durSec: number, forceState = false) => {
+      const safeDur = Number.isFinite(durSec) && durSec > 0 ? durSec : 0;
+      const clampedT = safeDur > 0 ? Math.max(0, Math.min(safeDur, timeSec)) : Math.max(0, timeSec);
+      const pct = safeDur > 0 ? Math.max(0, Math.min(100, (clampedT / safeDur) * 100)) : 0;
+      const clipValue = `inset(0 ${(100 - pct).toFixed(4)}% 0 0)`;
+
+      if (wavePlayedRef.current) {
+        wavePlayedRef.current.style.clipPath = clipValue;
+      }
+      if (bottomTrackFillRef.current) {
+        bottomTrackFillRef.current.style.clipPath = clipValue;
+      }
+      if (bottomThumbRef.current) {
+        bottomThumbRef.current.style.left = `${pct.toFixed(4)}%`;
+      }
+      if (miniTrackFillRef.current) {
+        miniTrackFillRef.current.style.width = `${pct.toFixed(4)}%`;
+      }
+
+      const wholeSec = Math.floor(clampedT);
+      const cueIdx = findActiveSubtitleCueIndex(
+        subtitleCuesRef.current,
+        subtitleModeRef.current,
+        clampedT
+      );
+      if (
+        forceState ||
+        wholeSec !== lastDisplayedSecRef.current ||
+        cueIdx !== lastSubtitleCueIdxRef.current
+      ) {
+        lastDisplayedSecRef.current = wholeSec;
+        lastSubtitleCueIdxRef.current = cueIdx;
+        setCurrentTime(clampedT);
+      }
+    },
+    [findActiveSubtitleCueIndex]
+  );
+
+  const requestVideoSeek = useCallback(
+    (v: HTMLVideoElement, targetTime: number, durSec: number, force = false) => {
+      const clamped = durSec > 0 ? Math.max(0, Math.min(durSec, targetTime)) : Math.max(0, targetTime);
+      // Skip duplicate seeks (e.g. mouse jiggling while clamped at 0:00 or end of track)
+      if (
+        !force &&
+        lastSeekWrittenTimeRef.current >= 0 &&
+        Math.abs(clamped - lastSeekWrittenTimeRef.current) < 0.015
+      ) {
+        pendingSeekTimeRef.current = null;
+        return;
+      }
+      if (
+        force &&
+        lastSeekWrittenTimeRef.current >= 0 &&
+        Math.abs(clamped - lastSeekWrittenTimeRef.current) < 0.005
+      ) {
+        pendingSeekTimeRef.current = null;
+        return;
+      }
+
+      const now = performance.now();
+      if (!force && (v.seeking || now - lastSeekWriteTsRef.current < 48)) {
+        pendingSeekTimeRef.current = clamped;
+        return;
+      }
+
+      pendingSeekTimeRef.current = null;
+      lastSeekWrittenTimeRef.current = clamped;
+      lastSeekWriteTsRef.current = now;
+      fallbackVirtualTimeRef.current = clamped;
+      v.currentTime = clamped;
+    },
+    []
+  );
+
+  const flushPendingSeek = useCallback(
+    (v: HTMLVideoElement, force = false) => {
+      const pending = pendingSeekTimeRef.current;
+      if (pending === null) return;
+      if (!force && (v.seeking || performance.now() - lastSeekWriteTsRef.current < 40)) {
+        return;
+      }
+      pendingSeekTimeRef.current = null;
+      if (
+        lastSeekWrittenTimeRef.current >= 0 &&
+        Math.abs(pending - lastSeekWrittenTimeRef.current) < 0.01
+      ) {
+        return;
+      }
+      lastSeekWrittenTimeRef.current = pending;
+      lastSeekWriteTsRef.current = performance.now();
+      fallbackVirtualTimeRef.current = pending;
+      v.currentTime = pending;
+    },
+    []
+  );
+
   const runFallbackLoop = useCallback(() => {
     stopFallbackRaf();
     fallbackLastTsRef.current = performance.now();
@@ -504,8 +635,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         !videoGestureRef.current.scrubbing &&
         !holdSeekActiveRef.current
       ) {
-        setCurrentTime(nextT);
-        if (!vid.seeking && now - fallbackLastWriteTsRef.current >= 26) {
+        applyProgressVisual(nextT, dur);
+        if (!vid.seeking && now - fallbackLastWriteTsRef.current >= 60) {
           vid.currentTime = nextT;
           fallbackLastWriteTsRef.current = now;
         }
@@ -515,7 +646,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     };
 
     fallbackRafRef.current = requestAnimationFrame(step);
-  }, [stopFallbackRaf]);
+  }, [applyProgressVisual, stopFallbackRaf]);
 
   const stopSeekFallback = useCallback(
     (resumeNative: boolean) => {
@@ -615,13 +746,19 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
     const ctrl = new AbortController();
     setWaveformPeaks(null);
-    void extractAudioWaveform(item.id, item.mediaUrl, item.filePath, ctrl.signal).then((peaks) => {
+    void extractAudioWaveform(
+      item.id,
+      item.mediaUrl,
+      item.filePath,
+      ctrl.signal,
+      item.sizeBytes
+    ).then((peaks) => {
       if (!ctrl.signal.aborted) {
         setWaveformPeaks(peaks);
       }
     });
     return () => ctrl.abort();
-  }, [item?.id, item?.kind, item?.mediaUrl, item?.filePath]);
+  }, [item?.id, item?.kind, item?.mediaUrl, item?.filePath, item?.sizeBytes]);
 
   // Sync Mini-Window auto-hide (full hide + skip taskbar + auto-pause) cleanly with Electron main process
   useEffect(() => {
@@ -672,12 +809,20 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     videoGestureRef.current.active = false;
     videoGestureRef.current.scrubbing = false;
     timelineDraggingRef.current = false;
+    timelineWasPlayingRef.current = false;
+    videoScrubWasPlayingRef.current = false;
+    lastSeekWrittenTimeRef.current = -1;
+    pendingSeekTimeRef.current = null;
+    lastDisplayedSecRef.current = -1;
+    lastSubtitleCueIdxRef.current = -2;
+    durationRef.current = 0;
     setIsTimelineDragging(false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setCurrentTime(0);
     setDuration(0);
     setIsPlaying(true);
+    applyProgressVisual(0, 0);
     if (!capsuleHoverRef.current && !nearBottomRef.current) {
       setControlsVisible(false);
     }
@@ -752,7 +897,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         v.paused ||
         v.ended ||
         v.seeking ||
-        v.playbackRate <= 1 ||
+        v.playbackRate < 2 ||
         !Number.isFinite(v.duration) ||
         v.duration <= 0
       ) {
@@ -784,7 +929,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       }
 
       const stuckMs = now - stallStartTs;
-      if (isBufferedAhead && ((v.readyState <= 2 && stuckMs >= 280) || stuckMs >= 650)) {
+      if (isBufferedAhead && ((v.readyState <= 1 && stuckMs >= 900) || stuckMs >= 1200)) {
         stallStartTs = 0;
         startSeekFallback(v.playbackRate, t);
       }
@@ -855,10 +1000,10 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       const nextT = Math.max(0, Math.min(maxT, baseT + delta));
       v.currentTime = nextT;
       fallbackVirtualTimeRef.current = nextT;
-      setCurrentTime(nextT);
+      applyProgressVisual(nextT, Number.isFinite(v.duration) ? v.duration : durationRef.current, true);
       revealControlsBriefly();
     },
-    [revealControlsBriefly]
+    [applyProgressVisual, revealControlsBriefly]
   );
 
   const toggleFullscreen = useCallback(() => {
@@ -1050,8 +1195,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     setSubtitleRegenNonce((n) => n + 1);
   }, [item?.filePath, subtitleMode, subtitleSourceLang, translationLanguage]);
 
-  // Smooth 60fps playhead sync while timeline controls are visible (exact lockstep between
-  // bottom progress bar & high-energy waveform), plus lightweight 80ms sync when subtitles are active
+  // Zero-rerender 60fps playhead sync while timeline controls are visible (direct DOM mutation on
+  // progress bar & waveform), updating React state only when whole second or subtitle cue changes.
   useEffect(() => {
     if (!isPlaying || item?.kind !== 'video') return;
     const timelineVisible = miniMode ? miniHovered : controlsVisible;
@@ -1064,12 +1209,14 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         if (
           v &&
           !v.paused &&
+          !v.seeking &&
           !fallbackActiveRef.current &&
           !videoGestureRef.current.scrubbing &&
           !timelineDraggingRef.current &&
           !holdSeekActiveRef.current
         ) {
-          setCurrentTime(v.currentTime);
+          const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : durationRef.current;
+          applyProgressVisual(v.currentTime, dur);
         }
         rafId = window.requestAnimationFrame(tick);
       };
@@ -1082,16 +1229,18 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       if (
         v &&
         !v.paused &&
+        !v.seeking &&
         !fallbackActiveRef.current &&
         !videoGestureRef.current.scrubbing &&
         !timelineDraggingRef.current &&
         !holdSeekActiveRef.current
       ) {
-        setCurrentTime(v.currentTime);
+        const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : durationRef.current;
+        applyProgressVisual(v.currentTime, dur);
       }
     }, 80);
     return () => window.clearInterval(id);
-  }, [controlsVisible, miniMode, miniHovered, subtitleMode, isPlaying, item?.kind]);
+  }, [applyProgressVisual, controlsVisible, miniMode, miniHovered, subtitleMode, isPlaying, item?.kind]);
 
   const activeSubtitleCue = useMemo<SubtitleCue | null>(() => {
     if (subtitleMode === 'off' || subtitleCues.length === 0) return null;
@@ -1431,6 +1580,20 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         window.clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
       }
+      const vPause = videoRef.current;
+      if (vPause) {
+        videoScrubWasPlayingRef.current = fallbackActiveRef.current
+          ? !fallbackPausedRef.current
+          : !vPause.paused;
+        lastSeekWrittenTimeRef.current = -1;
+        pendingSeekTimeRef.current = null;
+        if (fallbackActiveRef.current) {
+          fallbackPausedRef.current = true;
+          stopFallbackRaf();
+        } else {
+          vPause.pause();
+        }
+      }
       revealControls();
     }
 
@@ -1445,9 +1608,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     const deltaSeconds = (dx / (stageWidth * 0.7)) * spanSeconds;
     const targetTime = Math.max(0, Math.min(dur, g.originTime + deltaSeconds));
 
-    v.currentTime = targetTime;
-    fallbackVirtualTimeRef.current = targetTime;
-    setCurrentTime(targetTime);
+    applyProgressVisual(targetTime, dur);
+    requestVideoSeek(v, targetTime, dur, false);
   };
 
   const finishVideoSurfacePointer = (
@@ -1470,24 +1632,44 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       // Ignore
     }
 
-    if (!cancelled && !wasScrubbing && !wasLong) {
+    if (wasScrubbing) {
+      const v = videoRef.current;
+      if (v) {
+        flushPendingSeek(v, true);
+        if (videoScrubWasPlayingRef.current) {
+          if (fallbackActiveRef.current) {
+            fallbackPausedRef.current = false;
+            runFallbackLoop();
+            setIsPlaying(true);
+          } else {
+            v.play().catch(() => {});
+            setIsPlaying(true);
+          }
+        }
+      }
+      videoScrubWasPlayingRef.current = false;
+      lastSeekWrittenTimeRef.current = -1;
+      return;
+    }
+
+    if (!cancelled && !wasLong) {
       togglePlay();
     }
   };
 
-  // Custom precision timeline scrubbing (never glitches when rate changes; played track colored)
-  const scrubTimelineFromClientX = (clientX: number) => {
+  // Custom precision timeline scrubbing (pauses while dragging & deduplicates seeks so
+  // dragging to 0:00 or rapidly across GOPs never twitches or deadlocks the decoder)
+  const scrubTimelineFromClientX = (clientX: number, forceSeek = false) => {
     const track = timelineTrackRef.current;
     const v = videoRef.current;
     if (!track || !v) return;
     const rect = track.getBoundingClientRect();
-    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : durationRef.current;
     if (rect.width <= 0 || dur <= 0) return;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const nextTime = ratio * dur;
-    v.currentTime = nextTime;
-    fallbackVirtualTimeRef.current = nextTime;
-    setCurrentTime(nextTime);
+    applyProgressVisual(nextTime, dur);
+    requestVideoSeek(v, nextTime, dur, forceSeek);
   };
 
   const handleTimelinePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1499,20 +1681,41 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     } catch {
       // Ignore synthetic events
     }
+    const v = videoRef.current;
+    if (v) {
+      timelineWasPlayingRef.current = fallbackActiveRef.current
+        ? !fallbackPausedRef.current
+        : !v.paused;
+      lastSeekWrittenTimeRef.current = -1;
+      pendingSeekTimeRef.current = null;
+      if (fallbackActiveRef.current) {
+        fallbackPausedRef.current = true;
+        stopFallbackRaf();
+      } else {
+        v.pause();
+      }
+    } else {
+      timelineWasPlayingRef.current = false;
+    }
     timelineDraggingRef.current = true;
     setIsTimelineDragging(true);
-    scrubTimelineFromClientX(e.clientX);
+    scrubTimelineFromClientX(e.clientX, true);
   };
 
   const handleTimelinePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!timelineDraggingRef.current) return;
     e.stopPropagation();
-    scrubTimelineFromClientX(e.clientX);
+    scrubTimelineFromClientX(e.clientX, false);
   };
 
   const handleTimelinePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!timelineDraggingRef.current) return;
     e.stopPropagation();
+    const v = videoRef.current;
+    if (v) {
+      scrubTimelineFromClientX(e.clientX, true);
+      flushPendingSeek(v, true);
+    }
     timelineDraggingRef.current = false;
     setIsTimelineDragging(false);
     try {
@@ -1520,6 +1723,18 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     } catch {
       // Ignore
     }
+    if (v && timelineWasPlayingRef.current) {
+      if (fallbackActiveRef.current) {
+        fallbackPausedRef.current = false;
+        runFallbackLoop();
+        setIsPlaying(true);
+      } else {
+        v.play().catch(() => {});
+        setIsPlaying(true);
+      }
+    }
+    timelineWasPlayingRef.current = false;
+    lastSeekWrittenTimeRef.current = -1;
     scheduleHideControls();
   };
 
@@ -1725,30 +1940,47 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
             onPause={() => {
               if (
                 !(fallbackActiveRef.current && !fallbackPausedRef.current) &&
-                !holdSeekActiveRef.current
+                !holdSeekActiveRef.current &&
+                !timelineDraggingRef.current &&
+                !videoGestureRef.current.scrubbing
               ) {
                 setIsPlaying(false);
+              }
+            }}
+            onSeeked={(e) => {
+              const v = e.currentTarget;
+              if (timelineDraggingRef.current || videoGestureRef.current.scrubbing) {
+                flushPendingSeek(v, false);
+              } else {
+                const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : durationRef.current;
+                applyProgressVisual(v.currentTime, dur);
               }
             }}
             onEnded={handleVideoEnded}
             onLoadedMetadata={(e) => {
               const v = e.currentTarget;
+              const dur = Number.isFinite(v.duration) ? v.duration : 0;
+              durationRef.current = dur;
               v.volume = volume;
               v.muted = muted;
               v.playbackRate = playbackRate;
-              setDuration(v.duration || 0);
+              setDuration(dur);
+              applyProgressVisual(v.currentTime, dur, true);
             }}
             onTimeUpdate={(e) => {
               const v = e.currentTarget;
-              if (duration === 0 && Number.isFinite(v.duration) && v.duration > 0) {
+              if (durationRef.current === 0 && Number.isFinite(v.duration) && v.duration > 0) {
+                durationRef.current = v.duration;
                 setDuration(v.duration);
               }
               if (
+                !v.seeking &&
                 !videoGestureRef.current.scrubbing &&
                 !timelineDraggingRef.current &&
                 !holdSeekActiveRef.current
               ) {
-                setCurrentTime(v.currentTime);
+                const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : durationRef.current;
+                applyProgressVisual(v.currentTime, dur);
               }
             }}
             onPointerDown={handleVideoSurfacePointerDown}
@@ -2310,6 +2542,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                     <path d={wavePath} fill="var(--wave-unplayed)" stroke="none" />
                   </svg>
                   <svg
+                    ref={wavePlayedRef}
                     className="player-waveform-svg player-waveform-svg--played"
                     viewBox="0 0 480 22"
                     preserveAspectRatio="none"
@@ -2321,13 +2554,15 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
               )}
               <div className="player-bottom-track">
                 <div
+                  ref={bottomTrackFillRef}
                   className="player-bottom-track-fill"
                   style={{ clipPath: `inset(0 ${(100 - progressPct).toFixed(4)}% 0 0)` }}
                 />
               </div>
               <div
+                ref={bottomThumbRef}
                 className="player-bottom-thumb"
-                style={{ left: `${progressPct}%` }}
+                style={{ left: `${progressPct.toFixed(4)}%` }}
               />
             </div>
           </div>
@@ -2516,7 +2751,11 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="mini-track">
-                  <div className="mini-track-fill" style={{ width: `${progressPct}%` }} />
+                  <div
+                    ref={miniTrackFillRef}
+                    className="mini-track-fill"
+                    style={{ width: `${progressPct.toFixed(4)}%` }}
+                  />
                 </div>
               </div>
             </div>

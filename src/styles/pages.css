@@ -954,16 +954,17 @@
   background: #ffffff;
   border: 2px solid var(--accent);
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
-  transform: translate(-50%, 50%) scale(0.5);
+  transform: translate3d(-50%, 50%, 0) scale(0.5);
   opacity: 0;
   pointer-events: none;
+  will-change: left, transform, opacity;
   transition: opacity 140ms var(--ease-apple), transform 160ms var(--ease-spring);
 }
 
 .player-wave-timeline:hover .player-bottom-thumb,
 .player-wave-timeline.is-dragging .player-bottom-thumb {
   opacity: 1;
-  transform: translate(-50%, 50%) scale(1);
+  transform: translate3d(-50%, 50%, 0) scale(1);
 }
 
 /* ==================== Dedicated Mini-Window Overlay ==================== */

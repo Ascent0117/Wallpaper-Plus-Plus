@@ -121,7 +121,7 @@ export const App: React.FC = () => {
   });
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
-    currentVersion: '1.3.4',
+    currentVersion: '1.3.5',
     latestVersion: null,
     releaseNotes: null,
     progress: 0,

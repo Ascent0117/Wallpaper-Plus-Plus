@@ -255,7 +255,19 @@ function registerMediaProtocol(): void {
           }
 
           const chunkSize = end - start + 1;
-          const nodeStream = fs.createReadStream(resolved, { start, end });
+          const nodeStream = fs.createReadStream(resolved, {
+            start,
+            end,
+            highWaterMark: 512 * 1024,
+          });
+          const onAbort = () => {
+            if (!nodeStream.destroyed) nodeStream.destroy();
+          };
+          request.signal.addEventListener('abort', onAbort, { once: true });
+          nodeStream.once('close', () => request.signal.removeEventListener('abort', onAbort));
+          nodeStream.on('error', () => {
+            if (!nodeStream.destroyed) nodeStream.destroy();
+          });
           const webStream = Readable.toWeb(nodeStream) as unknown as ReadableStream;
 
           return new Response(webStream, {
@@ -271,7 +283,15 @@ function registerMediaProtocol(): void {
         }
       }
 
-      const nodeStream = fs.createReadStream(resolved);
+      const nodeStream = fs.createReadStream(resolved, { highWaterMark: 512 * 1024 });
+      const onAbort = () => {
+        if (!nodeStream.destroyed) nodeStream.destroy();
+      };
+      request.signal.addEventListener('abort', onAbort, { once: true });
+      nodeStream.once('close', () => request.signal.removeEventListener('abort', onAbort));
+      nodeStream.on('error', () => {
+        if (!nodeStream.destroyed) nodeStream.destroy();
+      });
       const webStream = Readable.toWeb(nodeStream) as unknown as ReadableStream;
       return new Response(webStream, {
         status: 200,

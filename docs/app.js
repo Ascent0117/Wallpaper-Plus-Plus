@@ -136,7 +136,7 @@
   }
 
   let currentLang = resolveInitialLang();
-  let latestReleaseVer = '1.3.4';
+  let latestReleaseVer = '1.3.5';
 
   function getUiStr(key) {
     const pack = WPP_I18N.ui?.[currentLang] || WPP_I18N.ui?.['zh-CN'] || {};
@@ -1758,7 +1758,7 @@
       const meta = map[selectedType] || map.bug;
       const rawTitle = (titleInput?.value || '').trim();
       const rawBody = (bodyInput?.value || '').trim();
-      const ver = ddVersion?.dataset.value || 'v1.3.4 (安装版 Setup)';
+      const ver = ddVersion?.dataset.value || 'v1.3.5 (安装版 Setup)';
       const os = ddOs?.dataset.value || 'Windows 11 (x64)';
 
       return {
@@ -2220,10 +2220,10 @@
 
     let officialSetupUrl =
       setupLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.4/Wallpaper++-1.3.4-Setup.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.5/Wallpaper++-1.3.5-Setup.exe`;
     let officialPortableUrl =
       portableLink?.getAttribute('href') ||
-      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.4/Wallpaper++-1.3.4-Portable.exe`;
+      `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.3.5/Wallpaper++-1.3.5-Portable.exe`;
     let autoUseOfficial = null; // null = pending, false = GitHub direct, true = Official CF CDN
     let autoProbePromise = null;
 

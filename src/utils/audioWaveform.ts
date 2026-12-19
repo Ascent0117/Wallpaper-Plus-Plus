@@ -9,7 +9,7 @@
  */
 
 const WAVEFORM_BUCKETS = 96;
-const MAX_AUDIO_FILE_BYTES = 600 * 1024 * 1024; // 600 MB ceiling for exact PCM loudness waveform
+const MAX_AUDIO_FILE_BYTES = 80 * 1024 * 1024; // 80 MB ceiling so big HD/4K videos never double-fetch & stutter playback
 const MAX_CACHE_ENTRIES = 48;
 
 const waveformCache = new Map<string, number[] | null>();
@@ -150,18 +150,23 @@ export async function extractAudioWaveform(
   itemId: string,
   mediaUrl: string,
   filePath?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sizeBytes?: number
 ): Promise<number[] | null> {
   if (waveformCache.has(itemId)) {
     return waveformCache.get(itemId) ?? null;
   }
 
-  // 1) Try exact decoded PCM audio loudness scored against the video's average volume
-  const pcmCurve = await decodePcmLoudness(mediaUrl, signal);
-  if (signal?.aborted) return null;
-  if (pcmCurve) {
-    rememberCache(itemId, pcmCurve);
-    return pcmCurve;
+  // 1) Try exact decoded PCM audio loudness ONLY for compact files so large videos never
+  //    compete with real-time playback for disk I/O, IPC bandwidth, RAM, or renderer CPU.
+  const canDecodeInRenderer = !(typeof sizeBytes === 'number' && sizeBytes > MAX_AUDIO_FILE_BYTES);
+  if (canDecodeInRenderer) {
+    const pcmCurve = await decodePcmLoudness(mediaUrl, signal);
+    if (signal?.aborted) return null;
+    if (pcmCurve) {
+      rememberCache(itemId, pcmCurve);
+      return pcmCurve;
+    }
   }
 
   // 2) Fallback: fast main-process MP4 moov/stsz (or container stream) energy profile
