@@ -8,6 +8,7 @@ export interface MediaItem {
   title: string;
   filePath: string;
   mediaUrl: string;
+  streamUrl?: string;
   previewUrl: string | null;
   source: 'workshop' | 'custom';
   workshopId?: string;
@@ -352,6 +353,61 @@ export interface WppApi {
   onTitleTranslationsReplaced: (
     cb: (data: { locale: AppLocale; entries: Record<string, string> }) => void
   ) => () => void;
+  nativeVideo?: {
+    isAvailable: () => Promise<boolean>;
+    attach: () => Promise<boolean>;
+    load: (payload: {
+      filePath: string;
+      autoplay: boolean;
+      loop: boolean;
+      rate: number;
+      volume: number;
+      muted: boolean;
+    }) => Promise<boolean>;
+    setBounds: (rect: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      radiusPx: number;
+    }) => Promise<void>;
+    setTheme: (isDark: boolean) => Promise<void>;
+    isDCompBlurActive: () => Promise<boolean>;
+    setBlurStyle: (payload: { blurPx: number; saturate: number }) => Promise<void>;
+    setBlurRects: (
+      rects: Array<{
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        radiusPx: number;
+        opacity: number;
+      }>
+    ) => Promise<void>;
+    hide: () => Promise<void>;
+    play: () => Promise<void>;
+    pause: () => Promise<void>;
+    seek: (timeSec: number) => Promise<void>;
+    setRate: (rate: number) => Promise<void>;
+    setVolume: (payload: { volume: number; muted: boolean }) => Promise<void>;
+    setLoop: (loop: boolean) => Promise<void>;
+    setHiddenForModal: (hidden: boolean) => Promise<void>;
+    grabFrameDataUrl: (maxWidth?: number) => Promise<string | null>;
+    getState: () => Promise<{
+      currentTime: number;
+      duration: number;
+      paused: boolean;
+      ended: boolean;
+      seeking: boolean;
+      loadedMeta: boolean;
+      firstFrame: boolean;
+      hasError: boolean;
+      errorCode: number;
+      width: number;
+      height: number;
+    } | null>;
+    destroy: () => Promise<void>;
+  };
 }
 
 declare global {

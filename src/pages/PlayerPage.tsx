@@ -32,6 +32,7 @@ import {
 } from '../types';
 import { buildSmoothWaveformPath, extractAudioWaveform } from '../utils/audioWaveform';
 import { generateSubtitlesOneShot } from '../utils/subtitleGenerator';
+import { NativeVideoAdapter } from '../utils/nativeVideoAdapter';
 
 interface PlayerPageProps {
   items: MediaItem[];
@@ -46,6 +47,7 @@ interface PlayerPageProps {
   muted: boolean;
   onVolumeChange: (volume: number, muted: boolean) => void;
   externalPaused?: boolean;
+  isDark?: boolean;
   miniMode?: boolean;
   alwaysOnTop?: boolean;
   onToggleAlwaysOnTop?: () => void;
@@ -132,6 +134,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   muted,
   onVolumeChange,
   externalPaused = false,
+  isDark = false,
   miniMode = false,
   alwaysOnTop = false,
   onToggleAlwaysOnTop,
@@ -147,7 +150,32 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const hasMultiple = items.length > 1;
 
   const stageRef = useRef<HTMLDivElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const subtitleSharpLayerRef = useRef<HTMLDivElement>(null);
+  const subtitleBlurLayerRef = useRef<HTMLDivElement>(null);
+  const subtitleMaskGroupRef = useRef<SVGGElement>(null);
+  const subtitleClipRef = useRef<SVGClipPathElement>(null);
+  const videoRef = useRef<HTMLVideoElement | NativeVideoAdapter | null>(null);
+  const htmlVideoRef = useRef<HTMLVideoElement | null>(null);
+  const nativeAdapterRef = useRef<NativeVideoAdapter | null>(null);
+  const [nativeAvailable, setNativeAvailable] = useState<boolean>(() =>
+    Boolean(window.wpp?.nativeVideo)
+  );
+  const nativeFallbackIdsRef = useRef<Set<string>>(new Set());
+  const [nativeFallbackNonce, setNativeFallbackNonce] = useState(0);
+  const [nativeReady, setNativeReady] = useState(false);
+  const [dcompBlurActive, setDcompBlurActive] = useState(false);
+  const [modalSnapshotUrl, setModalSnapshotUrl] = useState<string | null>(null);
+  const [modalSnapshotActive, setModalSnapshotActive] = useState(false);
+  const modalSnapshotActiveRef = useRef(false);
+  modalSnapshotActiveRef.current = modalSnapshotActive;
+  const useNativeVideo = Boolean(
+    item?.kind === 'video' &&
+      item.filePath &&
+      nativeAvailable &&
+      !nativeFallbackIdsRef.current.has(item.id)
+  );
+  const useNativeVideoRef = useRef(useNativeVideo);
+  useNativeVideoRef.current = useNativeVideo;
   const timelineTrackRef = useRef<HTMLDivElement>(null);
   const volumeTrackRef = useRef<HTMLDivElement>(null);
   const playbackRateRef = useRef<number>(playbackRate);
@@ -536,7 +564,12 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   );
 
   const requestVideoSeek = useCallback(
-    (v: HTMLVideoElement, targetTime: number, durSec: number, force = false) => {
+    (
+      v: HTMLVideoElement | NativeVideoAdapter,
+      targetTime: number,
+      durSec: number,
+      force = false
+    ) => {
       const clamped = durSec > 0 ? Math.max(0, Math.min(durSec, targetTime)) : Math.max(0, targetTime);
       // Skip duplicate seeks (e.g. mouse jiggling while clamped at 0:00 or end of track)
       if (
@@ -572,7 +605,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   );
 
   const flushPendingSeek = useCallback(
-    (v: HTMLVideoElement, force = false) => {
+    (v: HTMLVideoElement | NativeVideoAdapter, force = false) => {
       const pending = pendingSeekTimeRef.current;
       if (pending === null) return;
       if (!force && (v.seeking || performance.now() - lastSeekWriteTsRef.current < 40)) {
@@ -705,7 +738,8 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
         const finalTarget = holdSeekTargetTimeRef.current;
         if (Number.isFinite(finalTarget)) {
           v.currentTime = finalTarget;
-          setCurrentTime(finalTarget);
+          const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : durationRef.current;
+          applyProgressVisual(finalTarget, dur, true);
           fallbackVirtualTimeRef.current = finalTarget;
         }
         if (fallbackActiveRef.current) {
@@ -746,18 +780,25 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }
     const ctrl = new AbortController();
     setWaveformPeaks(null);
-    void extractAudioWaveform(
-      item.id,
-      item.mediaUrl,
-      item.filePath,
-      ctrl.signal,
-      item.sizeBytes
-    ).then((peaks) => {
-      if (!ctrl.signal.aborted) {
-        setWaveformPeaks(peaks);
-      }
-    });
-    return () => ctrl.abort();
+    // Delay waveform decoding slightly so disk I/O & CPU never compete with video switching/decoder startup
+    const timer = window.setTimeout(() => {
+      if (ctrl.signal.aborted) return;
+      void extractAudioWaveform(
+        item.id,
+        item.mediaUrl,
+        item.filePath,
+        ctrl.signal,
+        item.sizeBytes
+      ).then((peaks) => {
+        if (!ctrl.signal.aborted) {
+          setWaveformPeaks(peaks);
+        }
+      });
+    }, 380);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
   }, [item?.id, item?.kind, item?.mediaUrl, item?.filePath, item?.sizeBytes]);
 
   // Sync Mini-Window auto-hide (full hide + skip taskbar + auto-pause) cleanly with Electron main process
@@ -801,6 +842,715 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       void window.wpp?.setMiniAutoHide(false);
     };
   }, []);
+
+  // Check once on mount whether Windows native Media Foundation video DLL is available
+  useEffect(() => {
+    let alive = true;
+    if (!window.wpp?.nativeVideo) {
+      setNativeAvailable(false);
+      return;
+    }
+    void window.wpp.nativeVideo.isAvailable().then((ok) => {
+      if (alive && !ok) setNativeAvailable(false);
+    });
+    return () => {
+      alive = false;
+      nativeAdapterRef.current?.stopPolling();
+      void window.wpp?.nativeVideo?.hide();
+    };
+  }, []);
+
+  // Keep Windows native Media Foundation stage background synced with Light/Dark theme
+  useEffect(() => {
+    if (!nativeAvailable) return;
+    void window.wpp?.nativeVideo?.setTheme?.(isDark);
+  }, [nativeAvailable, isDark]);
+
+  // Sync real-time DirectComposition GPU Gaussian blur patches behind player overlays
+  // so controls use the exact original translucent material over live hardware video (0 Chromium cost).
+  useEffect(() => {
+    if (!useNativeVideo || !dcompBlurActive) {
+      void window.wpp?.nativeVideo?.setBlurRects?.([]);
+      return;
+    }
+    const stage = stageRef.current;
+    if (!stage || !window.wpp?.nativeVideo?.setBlurRects) return;
+
+    let cancelled = false;
+    let rafId: number | null = null;
+    let animateUntil = 0;
+    let lastSig = '';
+
+    const shell = stage.closest<HTMLElement>('.app-shell');
+
+    const syncBlurStyle = (modalOpen = false) => {
+      const rootCs = window.getComputedStyle(document.documentElement);
+      const baseBlurPx = parseFloat(rootCs.getPropertyValue('--glass-blur-floating')) || 20;
+      const modalBlurPx = parseFloat(rootCs.getPropertyValue('--modal-backdrop-blur')) || 10;
+      // DirectComposition uses sigma = blurPx * 0.5; boost modal blur to match CSS filter feel
+      const blurPx = modalOpen ? Math.max(baseBlurPx, modalBlurPx * 2) : baseBlurPx;
+      const saturate = parseFloat(rootCs.getPropertyValue('--glass-saturate')) || 1.38;
+      void window.wpp?.nativeVideo?.setBlurStyle?.({ blurPx, saturate });
+    };
+
+    const OVERLAY_SELECTORS = [
+      '.player-capsule',
+      '.player-playlist-drawer',
+      '.player-status-pill:not(.is-mini-boost)',
+      '.player-center-hud',
+      '.edge-arrow--left',
+      '.edge-arrow--right',
+      '.volume-popover',
+      '.rate-popover',
+      '.subtitle-popover',
+    ];
+    // Fixed slot map (0..12) keeps every DComp visual permanently bound to its own overlay element
+    // so appearing/disappearing tooltips, pills, or arrows never shift another overlay's slot index.
+    const TOAST_SLOT_IDX = 9;
+    const TOOLTIP_SLOT_IDX = 10;
+    const MODAL_SLOT_IDX = 11;
+    const MODAL_CARD_SLOT_IDX = 12;
+    const TOTAL_BLUR_SLOTS = 13;
+    const EMPTY_SLOT = { x: 0, y: 0, width: 0, height: 0, radiusPx: 0, opacity: 0 };
+
+    let lastModalOpen = false;
+    let lastSubSig = '';
+
+    const collectAndSend = () => {
+      if (cancelled) return;
+      const uiMat = document.documentElement.dataset.uiMaterial || 'blur';
+      if (uiMat !== 'blur') {
+        if (lastSig !== '') {
+          lastSig = '';
+          lastSubSig = '';
+          void window.wpp?.nativeVideo?.setBlurRects?.([]);
+          subtitleMaskGroupRef.current?.replaceChildren();
+          subtitleClipRef.current?.replaceChildren();
+          subtitleSharpLayerRef.current?.classList.remove('has-sub-cutout');
+          if (subtitleBlurLayerRef.current) {
+            subtitleBlurLayerRef.current.style.opacity = '0';
+            subtitleBlurLayerRef.current.style.visibility = 'hidden';
+          }
+        }
+        return;
+      }
+
+      const stageRect = stage.getBoundingClientRect();
+      const stageCs = window.getComputedStyle(stage);
+      const isFlush = Boolean(document.fullscreenElement) || miniMode;
+      const bl = isFlush ? 0 : parseFloat(stageCs.borderLeftWidth) || 0;
+      const bt = isFlush ? 0 : parseFloat(stageCs.borderTopWidth) || 0;
+      const originX = stageRect.left + bl;
+      const originY = stageRect.top + bt;
+      const maxW = Math.max(1, stageRect.width - bl - (isFlush ? 0 : parseFloat(stageCs.borderRightWidth) || 0));
+      const maxH = Math.max(1, stageRect.height - bt - (isFlush ? 0 : parseFloat(stageCs.borderBottomWidth) || 0));
+      const rawStageRadius = isFlush ? 0 : parseFloat(stageCs.borderTopLeftRadius) || 0;
+      const stageRadius = Math.max(0, rawStageRadius - Math.max(bl, bt));
+
+      const modalOpen = Boolean(shell?.classList.contains('has-open-modal'));
+      if (modalOpen !== lastModalOpen) {
+        lastModalOpen = modalOpen;
+        syncBlurStyle(modalOpen);
+      }
+
+      // When any modal is open and the frame snapshot <img> is active in DOM, g_videoHwnd is hidden
+      // and Chromium's real CSS filter: blur() + backdrop-filter blur the ENTIRE window seamlessly
+      // (titlebar, outer 8px border, video, and modal card) with ZERO sharp edge cliffs.
+      if (modalOpen) {
+        if (modalSnapshotActiveRef.current) {
+          if (lastSig !== '') {
+            lastSig = '';
+            void window.wpp?.nativeVideo?.setBlurRects?.([]);
+          }
+          return;
+        }
+        const modalSig = `MODAL:${Math.round(maxW * 2)},${Math.round(maxH * 2)},${Math.round(stageRadius * 2)}`;
+        if (modalSig !== lastSig) {
+          lastSig = modalSig;
+          const modalSlots = Array.from({ length: TOTAL_BLUR_SLOTS }, () => EMPTY_SLOT);
+          modalSlots[MODAL_SLOT_IDX] = { x: 0, y: 0, width: maxW, height: maxH, radiusPx: stageRadius, opacity: 1 };
+          void window.wpp?.nativeVideo?.setBlurRects?.(modalSlots);
+        }
+        return;
+      }
+
+      const slots = Array.from({ length: TOTAL_BLUR_SLOTS }, () => EMPTY_SLOT);
+      const activeRects: Array<{
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        radiusPx: number;
+        opacity: number;
+      }> = [];
+
+      let sig = '';
+      let subSig = '';
+      const capsuleEl = stage.querySelector<HTMLElement>('.player-capsule');
+      const capsuleVisible = capsuleEl
+        ? window.getComputedStyle(capsuleEl).visibility !== 'hidden'
+        : false;
+
+      const setSlotFromEl = (slotIdx: number, el: HTMLElement | null, isCapsule = false) => {
+        if (!el) return;
+        const cs = window.getComputedStyle(el);
+        if (cs.visibility === 'hidden' || cs.display === 'none') return;
+
+        const opacity = isCapsule
+          ? parseFloat(window.getComputedStyle(el, '::before').opacity) || 0
+          : parseFloat(cs.opacity) || 0;
+        if (opacity <= 0.015) return;
+
+        const r = el.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) return;
+
+        // Snap to whole integer pixels so hover micro-scales never spam DComp commits (zero drawer twitch)
+        const x1 = Math.max(0, Math.round(r.left - originX));
+        const y1 = Math.max(0, Math.round(r.top - originY));
+        const x2 = Math.min(Math.round(maxW), Math.round(r.right - originX));
+        const y2 = Math.min(Math.round(maxH), Math.round(r.bottom - originY));
+        const w = x2 - x1;
+        const h = y2 - y1;
+        if (w < 1 || h < 1) return;
+
+        const radiusPx = Math.round(Math.min(parseFloat(cs.borderTopLeftRadius) || 0, Math.min(w, h) * 0.5));
+        const snappedOp = opacity >= 0.98 ? 1 : Math.round(opacity * 25) / 25;
+        const rectObj = { x: x1, y: y1, width: w, height: h, radiusPx, opacity: snappedOp };
+        slots[slotIdx] = rectObj;
+        activeRects.push(rectObj);
+        const key = `${slotIdx}:${x1},${y1},${w},${h},${radiusPx},${Math.round(snappedOp * 25)};`;
+        sig += key;
+        if (slotIdx !== TOOLTIP_SLOT_IDX) subSig += key;
+      };
+
+      for (let i = 0; i < OVERLAY_SELECTORS.length; i++) {
+        const sel = OVERLAY_SELECTORS[i];
+        const el = stage.querySelector<HTMLElement>(sel);
+        if (!el) continue;
+        const isPopover =
+          sel === '.volume-popover' || sel === '.rate-popover' || sel === '.subtitle-popover';
+        if (isPopover && !capsuleVisible) continue;
+        setSlotFromEl(i, el, sel === '.player-capsule');
+      }
+
+      // Include floating toast notifications (.app-toast) rendered as siblings inside .app-shell
+      const toastEl = shell?.querySelector<HTMLElement>('.app-toast') ?? null;
+      setSlotFromEl(TOAST_SLOT_IDX, toastEl, false);
+
+      // Include hovered custom tooltip pill ([data-tooltip]:hover::after) in BOTH Player & Mini-Window
+      // so tooltip bubbles get genuine real-time DirectComposition GPU blur over live video!
+      const tipHost = stage.querySelector<HTMLElement>('[data-tooltip]:hover');
+      if (tipHost) {
+        const hostCs = window.getComputedStyle(tipHost);
+        const miniOverlay = tipHost.closest<HTMLElement>('.mini-overlay');
+        const hostVisible =
+          hostCs.visibility !== 'hidden' &&
+          hostCs.display !== 'none' &&
+          (!miniOverlay || (parseFloat(window.getComputedStyle(miniOverlay).opacity) || 0) > 0.05);
+        if (hostVisible) {
+          const tipCs = window.getComputedStyle(tipHost, '::after');
+          const tipOp = parseFloat(tipCs.opacity) || 0;
+          const tw = parseFloat(tipCs.width) || 0;
+          const th = parseFloat(tipCs.height) || 0;
+          if (tipOp > 0.015 && tw >= 1 && th >= 1) {
+            const hr = tipHost.getBoundingClientRect();
+            const pos = tipHost.dataset.tooltipPos;
+            const align = tipHost.dataset.tooltipAlign;
+            let tx = hr.left + (hr.width - tw) / 2;
+            if (align === 'right') tx = hr.right - tw;
+            else if (align === 'left') tx = hr.left;
+            const ty = pos === 'top' ? hr.top - 10 - th : hr.bottom + 8;
+            const x1 = Math.max(0, Math.round(tx - originX));
+            const y1 = Math.max(0, Math.round(ty - originY));
+            const x2 = Math.min(Math.round(maxW), Math.round(tx + tw - originX));
+            const y2 = Math.min(Math.round(maxH), Math.round(ty + th - originY));
+            const w = x2 - x1;
+            const h = y2 - y1;
+            if (w >= 1 && h >= 1) {
+              const radiusPx = Math.round(Math.min(w, h) * 0.5);
+              const snappedOp = tipOp >= 0.98 ? 1 : Math.round(Math.min(1, Math.max(0, tipOp)) * 25) / 25;
+              const rectObj = { x: x1, y: y1, width: w, height: h, radiusPx, opacity: snappedOp };
+              slots[TOOLTIP_SLOT_IDX] = rectObj;
+              sig += `T${x1},${y1},${w},${h},${Math.round(snappedOp * 25)};`;
+            }
+          }
+        }
+      }
+
+      const updateSubtitleBlurMirror = (
+        mirrorRects: Array<{
+          x: number;
+          y: number;
+          width: number;
+          height: number;
+          radiusPx: number;
+          opacity: number;
+        }>
+      ) => {
+        const maskG = subtitleMaskGroupRef.current;
+        const clipEl = subtitleClipRef.current;
+        const sharpEl = subtitleSharpLayerRef.current;
+        const blurEl = subtitleBlurLayerRef.current;
+        if (!maskG || !clipEl || !sharpEl || !blurEl) return;
+
+        const SVG_NS = 'http://www.w3.org/2000/svg';
+        maskG.replaceChildren();
+        clipEl.replaceChildren();
+
+        if (mirrorRects.length === 0) {
+          sharpEl.classList.remove('has-sub-cutout');
+          blurEl.style.opacity = '0';
+          blurEl.style.visibility = 'hidden';
+          return;
+        }
+
+        let maxOp = 0;
+        for (const r of mirrorRects) {
+          if (r.opacity > maxOp) maxOp = r.opacity;
+          const mRect = document.createElementNS(SVG_NS, 'rect');
+          mRect.setAttribute('x', String(r.x));
+          mRect.setAttribute('y', String(r.y));
+          mRect.setAttribute('width', String(r.width));
+          mRect.setAttribute('height', String(r.height));
+          mRect.setAttribute('rx', String(r.radiusPx));
+          mRect.setAttribute('ry', String(r.radiusPx));
+          const cutGray = Math.round(255 * (1 - r.opacity));
+          mRect.setAttribute('fill', `rgb(${cutGray},${cutGray},${cutGray})`);
+          maskG.appendChild(mRect);
+
+          const cRect = document.createElementNS(SVG_NS, 'rect');
+          cRect.setAttribute('x', String(r.x));
+          cRect.setAttribute('y', String(r.y));
+          cRect.setAttribute('width', String(r.width));
+          cRect.setAttribute('height', String(r.height));
+          cRect.setAttribute('rx', String(r.radiusPx));
+          cRect.setAttribute('ry', String(r.radiusPx));
+          clipEl.appendChild(cRect);
+        }
+
+        sharpEl.classList.add('has-sub-cutout');
+        blurEl.style.visibility = maxOp > 0.015 ? 'visible' : 'hidden';
+        blurEl.style.opacity = String(Math.min(1, Math.max(0, maxOp)));
+      };
+
+      if (sig !== lastSig) {
+        lastSig = sig;
+        void window.wpp?.nativeVideo?.setBlurRects?.(activeRects.length > 0 || slots[TOOLTIP_SLOT_IDX].opacity > 0 ? slots : []);
+      }
+      if (subSig !== lastSubSig) {
+        lastSubSig = subSig;
+        updateSubtitleBlurMirror(activeRects);
+      }
+    };
+
+    const tick = () => {
+      rafId = null;
+      if (cancelled) return;
+      collectAndSend();
+      if (performance.now() < animateUntil) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const kick = (durationMs = 340) => {
+      if (cancelled) return;
+      const until = performance.now() + durationMs;
+      if (until > animateUntil) animateUntil = until;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    lastModalOpen = Boolean(shell?.classList.contains('has-open-modal'));
+    syncBlurStyle(lastModalOpen);
+    collectAndSend();
+    kick(360);
+
+    const mo = new MutationObserver(() => {
+      syncBlurStyle(Boolean(shell?.classList.contains('has-open-modal')));
+      kick(220);
+    });
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-ui-material', 'data-theme', 'style'],
+    });
+
+    const shellMo = new MutationObserver(() => {
+      kick(360);
+    });
+    if (shell) {
+      shellMo.observe(shell, {
+        attributes: true,
+        attributeFilter: ['class'],
+        childList: true,
+      });
+    }
+
+    // Only kick rAF sync when an actual blur target (or tooltip host) transitions — avoids spamming DComp commits
+    const isBlurRelevantTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      if (target.hasAttribute('data-tooltip')) return true;
+      for (const sel of OVERLAY_SELECTORS) {
+        if (target.matches(sel)) return true;
+      }
+      return target.classList.contains('mini-overlay') || target.classList.contains('app-toast');
+    };
+
+    const onTransition = (e: Event) => {
+      const te = e as TransitionEvent;
+      // Ignore pure transform hover micro-scales on already-visible edge arrows (prevents playlist twitch!)
+      if (
+        te.propertyName === 'transform' &&
+        te.target instanceof HTMLElement &&
+        te.target.classList.contains('edge-arrow') &&
+        te.target.classList.contains('is-visible')
+      ) {
+        return;
+      }
+      if (isBlurRelevantTarget(e.target)) kick(360);
+    };
+    let tipDelayTimer: number | null = null;
+    const onPointerOver = (e: MouseEvent) => {
+      const t = e.target instanceof HTMLElement ? e.target.closest('[data-tooltip]') : null;
+      if (!t) return;
+      if (tipDelayTimer !== null) window.clearTimeout(tipDelayTimer);
+      kick(120);
+      tipDelayTimer = window.setTimeout(() => {
+        tipDelayTimer = null;
+        kick(280);
+      }, 260);
+    };
+    const onPointerOut = (e: MouseEvent) => {
+      const t = e.target instanceof HTMLElement ? e.target.closest('[data-tooltip]') : null;
+      if (!t) return;
+      if (tipDelayTimer !== null) {
+        window.clearTimeout(tipDelayTimer);
+        tipDelayTimer = null;
+      }
+      kick(220);
+    };
+    const onResize = () => {
+      collectAndSend();
+      kick(240);
+    };
+    const ro = new ResizeObserver(() => {
+      // Sync immediately in the same frame so capsule height collapse (e.g. waveform reset on Next/Prev)
+      // never leaves a taller ghost blur box protruding above the capsule!
+      collectAndSend();
+      kick(240);
+    });
+    ro.observe(stage);
+    const capsuleNode = stage.querySelector<HTMLElement>('.player-capsule');
+    if (capsuleNode) ro.observe(capsuleNode);
+    const drawerNode = stage.querySelector<HTMLElement>('.player-playlist-drawer');
+    if (drawerNode) ro.observe(drawerNode);
+    const waveNode = stage.querySelector<HTMLElement>('.player-wave-timeline');
+    if (waveNode) ro.observe(waveNode);
+    const capsuleMo = new MutationObserver(() => {
+      collectAndSend();
+      kick(260);
+    });
+    if (capsuleNode) {
+      capsuleMo.observe(capsuleNode, {
+        attributes: true,
+        attributeFilter: ['class', 'style'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    stage.addEventListener('transitionrun', onTransition, true);
+    stage.addEventListener('transitionstart', onTransition, true);
+    stage.addEventListener('transitionend', onTransition, true);
+    stage.addEventListener('animationstart', onTransition, true);
+    stage.addEventListener('mouseover', onPointerOver, true);
+    stage.addEventListener('mouseout', onPointerOut, true);
+    window.addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onResize);
+
+    return () => {
+      cancelled = true;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (tipDelayTimer !== null) window.clearTimeout(tipDelayTimer);
+      mo.disconnect();
+      shellMo.disconnect();
+      capsuleMo.disconnect();
+      ro.disconnect();
+      stage.removeEventListener('transitionrun', onTransition, true);
+      stage.removeEventListener('transitionstart', onTransition, true);
+      stage.removeEventListener('transitionend', onTransition, true);
+      stage.removeEventListener('animationstart', onTransition, true);
+      stage.removeEventListener('mouseover', onPointerOver, true);
+      stage.removeEventListener('mouseout', onPointerOut, true);
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('fullscreenchange', onResize);
+      void window.wpp?.nativeVideo?.setBlurRects?.([]);
+      subtitleMaskGroupRef.current?.replaceChildren();
+      subtitleClipRef.current?.replaceChildren();
+      subtitleSharpLayerRef.current?.classList.remove('has-sub-cutout');
+      if (subtitleBlurLayerRef.current) {
+        subtitleBlurLayerRef.current.style.opacity = '0';
+        subtitleBlurLayerRef.current.style.visibility = 'hidden';
+      }
+    };
+  }, [useNativeVideo, dcompBlurActive, miniMode]);
+
+  const miniModeRef = useRef(miniMode);
+  miniModeRef.current = miniMode;
+  const wasNativeVideoRef = useRef(false);
+
+  // When any modal opens over native video, capture the current paused frame into a DOM <img>
+  // and hide g_videoHwnd so Chromium's native filter: blur() + backdrop-filter blur the ENTIRE
+  // window (titlebar, outer border, video, and modal card) with zero sharp HWND edge cliffs.
+  useEffect(() => {
+    const shell = stageRef.current?.closest<HTMLElement>('.app-shell') ?? null;
+    if (!useNativeVideo || !shell || !window.wpp?.nativeVideo?.grabFrameDataUrl) {
+      setModalSnapshotActive(false);
+      setModalSnapshotUrl(null);
+      void window.wpp?.nativeVideo?.setHiddenForModal?.(false);
+      return;
+    }
+
+    let cancelled = false;
+    let lastOpen = false;
+    let reqSeq = 0;
+
+    const syncModalSnapshot = () => {
+      const open = shell.classList.contains('has-open-modal');
+      if (open === lastOpen) return;
+      lastOpen = open;
+      const mySeq = ++reqSeq;
+      if (open) {
+        void window.wpp?.nativeVideo?.grabFrameDataUrl?.(1024).then((url) => {
+          if (cancelled || mySeq !== reqSeq || !shell.classList.contains('has-open-modal')) return;
+          if (url) {
+            setModalSnapshotUrl(url);
+          }
+        });
+      } else {
+        void window.wpp?.nativeVideo?.setHiddenForModal?.(false);
+        setModalSnapshotActive(false);
+        setModalSnapshotUrl(null);
+      }
+    };
+
+    syncModalSnapshot();
+    const mo = new MutationObserver(syncModalSnapshot);
+    mo.observe(shell, { attributes: true, attributeFilter: ['class'] });
+    return () => {
+      cancelled = true;
+      reqSeq++;
+      mo.disconnect();
+      void window.wpp?.nativeVideo?.setHiddenForModal?.(false);
+      setModalSnapshotActive(false);
+      setModalSnapshotUrl(null);
+    };
+  }, [useNativeVideo]);
+
+  // Load current video into Windows native libmpv engine + keep HWND bounds synced
+  useEffect(() => {
+    if (!useNativeVideo || !item || item.kind !== 'video' || !item.filePath) {
+      wasNativeVideoRef.current = false;
+      setNativeReady(false);
+      nativeAdapterRef.current?.stopPolling();
+      void window.wpp?.nativeVideo?.hide();
+      videoRef.current = htmlVideoRef.current;
+      return;
+    }
+
+    let cancelled = false;
+    // Keep nativeReady=true during native->native video switches so the stage NEVER flashes
+    // opaque white/black or pops .app-ambient back in between videos (instant seamless swap!).
+    if (!wasNativeVideoRef.current) {
+      setNativeReady(false);
+    }
+    wasNativeVideoRef.current = true;
+    if (!nativeAdapterRef.current) {
+      nativeAdapterRef.current = new NativeVideoAdapter({});
+    }
+    const adapter = nativeAdapterRef.current;
+    videoRef.current = adapter;
+
+    const syncBounds = () => {
+      const stage = stageRef.current;
+      if (!stage || cancelled) return;
+      const rect = stage.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const cs = window.getComputedStyle(stage);
+      const isFlush = Boolean(document.fullscreenElement) || miniModeRef.current;
+      const bl = isFlush ? 0 : parseFloat(cs.borderLeftWidth) || 0;
+      const bt = isFlush ? 0 : parseFloat(cs.borderTopWidth) || 0;
+      const br = isFlush ? 0 : parseFloat(cs.borderRightWidth) || 0;
+      const bb = isFlush ? 0 : parseFloat(cs.borderBottomWidth) || 0;
+      const rawRadius = isFlush ? 0 : parseFloat(cs.borderTopLeftRadius) || 0;
+      const radiusPx = Math.max(0, rawRadius - Math.max(bl, bt));
+      void window.wpp?.nativeVideo?.setBounds({
+        x: rect.left + bl,
+        y: rect.top + bt,
+        width: Math.max(1, rect.width - bl - br),
+        height: Math.max(1, rect.height - bt - bb),
+        radiusPx,
+      });
+    };
+
+    adapter.setCallbacks({
+      onLoadedMetadata: (dur) => {
+        if (cancelled) return;
+        durationRef.current = dur;
+        setDuration(dur);
+        applyProgressVisual(adapter.currentTime, dur, true);
+        syncBounds();
+      },
+      onFirstFrame: () => {
+        if (cancelled) return;
+        syncBounds();
+        setNativeReady(true);
+      },
+      onPlay: () => {
+        if (!cancelled) setIsPlaying(true);
+      },
+      onPause: () => {
+        if (
+          !cancelled &&
+          !(fallbackActiveRef.current && !fallbackPausedRef.current) &&
+          !holdSeekActiveRef.current &&
+          !timelineDraggingRef.current &&
+          !videoGestureRef.current.scrubbing
+        ) {
+          setIsPlaying(false);
+        }
+      },
+      onSeeked: () => {
+        if (cancelled) return;
+        if (holdSeekActiveRef.current) return;
+        if (timelineDraggingRef.current || videoGestureRef.current.scrubbing) {
+          flushPendingSeek(adapter, false);
+        } else {
+          const d = adapter.duration > 0 ? adapter.duration : durationRef.current;
+          applyProgressVisual(adapter.currentTime, d);
+        }
+      },
+      onEnded: () => {
+        if (cancelled) return;
+        if (loopModeRef.current === 'list') {
+          if (hasMultipleRef.current) {
+            goNextRef.current();
+          } else {
+            adapter.currentTime = 0;
+            void adapter.play();
+          }
+        }
+      },
+      onError: () => {
+        if (cancelled) return;
+        // Seamless fallback to HTML5 <video> for exotic formats libmpv cannot decode
+        wasNativeVideoRef.current = false;
+        setNativeReady(false);
+        adapter.stopPolling();
+        void window.wpp?.nativeVideo?.hide();
+        nativeFallbackIdsRef.current.add(item.id);
+        setNativeFallbackNonce((n) => n + 1);
+      },
+    });
+
+    adapter.resetForNewLoad({
+      autoplay: true,
+      loop: loopModeRef.current === 'single',
+      rate: playbackRateRef.current,
+      volume,
+      muted,
+    });
+
+    const loadNow = async () => {
+      syncBounds();
+      const ok = await window.wpp?.nativeVideo?.load({
+        filePath: item.filePath,
+        autoplay: true,
+        loop: loopModeRef.current === 'single',
+        rate: playbackRateRef.current,
+        volume,
+        muted,
+      });
+      if (cancelled) return;
+      if (!ok) {
+        wasNativeVideoRef.current = false;
+        setNativeReady(false);
+        setDcompBlurActive(false);
+        nativeFallbackIdsRef.current.add(item.id);
+        setNativeFallbackNonce((n) => n + 1);
+        return;
+      }
+      if (!dcompBlurActive) {
+        const dcompOk = await window.wpp?.nativeVideo?.isDCompBlurActive?.();
+        if (!cancelled) setDcompBlurActive(Boolean(dcompOk));
+      }
+      adapter.startPolling();
+    };
+    void loadNow();
+
+    const ro = new ResizeObserver(() => syncBounds());
+    if (stageRef.current) ro.observe(stageRef.current);
+    const rafId = window.requestAnimationFrame(syncBounds);
+    const settleTimers = [80, 260, 600].map((ms) => window.setTimeout(syncBounds, ms));
+    const onResize = () => syncBounds();
+    const onFs = () => {
+      syncBounds();
+      window.requestAnimationFrame(syncBounds);
+      window.setTimeout(syncBounds, 120);
+    };
+    window.addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onFs);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      settleTimers.forEach((t) => window.clearTimeout(t));
+      ro.disconnect();
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('fullscreenchange', onFs);
+      adapter.stopPolling();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useNativeVideo, item?.id, item?.kind, item?.filePath, nativeFallbackNonce]);
+
+  // Re-sync native video HWND bounds when toggling Mini-Window WITHOUT reloading playback from 0:00
+  useEffect(() => {
+    if (!useNativeVideo) return;
+    const syncNow = () => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const cs = window.getComputedStyle(stage);
+      const isFlush = Boolean(document.fullscreenElement) || miniMode;
+      const bl = isFlush ? 0 : parseFloat(cs.borderLeftWidth) || 0;
+      const bt = isFlush ? 0 : parseFloat(cs.borderTopWidth) || 0;
+      const br = isFlush ? 0 : parseFloat(cs.borderRightWidth) || 0;
+      const bb = isFlush ? 0 : parseFloat(cs.borderBottomWidth) || 0;
+      const rawRadius = isFlush ? 0 : parseFloat(cs.borderTopLeftRadius) || 0;
+      const radiusPx = Math.max(0, rawRadius - Math.max(bl, bt));
+      void window.wpp?.nativeVideo?.setBounds({
+        x: rect.left + bl,
+        y: rect.top + bt,
+        width: Math.max(1, rect.width - bl - br),
+        height: Math.max(1, rect.height - bt - bb),
+        radiusPx,
+      });
+    };
+    syncNow();
+    const rafId = window.requestAnimationFrame(syncNow);
+    const timers = [60, 180, 420].map((ms) => window.setTimeout(syncNow, ms));
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, [useNativeVideo, miniMode]);
+
+  // Sync single-loop toggle cleanly to native Media Foundation engine
+  useEffect(() => {
+    if (useNativeVideo && nativeAdapterRef.current) {
+      nativeAdapterRef.current.setLoop(loopMode === 'single');
+    }
+  }, [useNativeVideo, loopMode]);
 
   // Reset states ONLY when actually switching media item (never on playbackRate change!)
   useEffect(() => {
@@ -882,7 +1632,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   // Watchdog: detect Chromium D3D11 hardware-decoder deadlock at high playbackRate (e.g. silent 4K60 @ 3x)
   // while the media is already buffered locally, and seamlessly hand off to seek-paced playback.
   useEffect(() => {
-    if (item?.kind !== 'video') return;
+    if (item?.kind !== 'video' || useNativeVideo) return;
     let lastTime = -1;
     let stallStartTs = 0;
 
@@ -936,7 +1686,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }, 140);
 
     return () => window.clearInterval(timer);
-  }, [item?.id, item?.kind, startSeekFallback]);
+  }, [item?.id, item?.kind, useNativeVideo, startSeekFallback]);
 
   // Track fullscreen state & manage fullscreen cursor auto-hide
   useEffect(() => {
@@ -1305,9 +2055,9 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
           Math.min(dur, holdSeekOriginTimeRef.current + direction * elapsedSec * rate)
         );
         holdSeekTargetTimeRef.current = nextTime;
-        setCurrentTime(nextTime);
+        applyProgressVisual(nextTime, dur);
 
-        if (!vid.seeking && now - holdSeekLastWriteTsRef.current >= 75) {
+        if (!vid.seeking && now - holdSeekLastWriteTsRef.current >= 90) {
           vid.currentTime = nextTime;
           holdSeekLastWriteTsRef.current = now;
         }
@@ -1325,7 +2075,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
 
       holdSeekRafRef.current = requestAnimationFrame(step);
     },
-    [duration, revealControls, stopFallbackRaf]
+    [applyProgressVisual, duration, revealControls, stopFallbackRaf]
   );
 
   // Keyboard shortcuts:
@@ -1523,7 +2273,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
 
   // Unified Video Surface Gesture:
   // Tap -> Play/Pause | Hold Still -> 2x/3x Speed (shows animated HUD) | Horizontal Drag -> Scrub Progress
-  const handleVideoSurfacePointerDown = (e: React.PointerEvent<HTMLVideoElement>) => {
+  const handleVideoSurfacePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0 || item?.kind !== 'video') return;
     if (playlistOpenRef.current) {
       setPlaylistOpen(false);
@@ -1568,7 +2318,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
     }, LONG_PRESS_MS);
   };
 
-  const handleVideoSurfacePointerMove = (e: React.PointerEvent<HTMLVideoElement>) => {
+  const handleVideoSurfacePointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const g = videoGestureRef.current;
     if (!g.active || e.pointerId !== g.pointerId) return;
     if (longPressTriggeredRef.current) return;
@@ -1613,7 +2363,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   };
 
   const finishVideoSurfacePointer = (
-    e: React.PointerEvent<HTMLVideoElement>,
+    e: React.PointerEvent<HTMLElement>,
     cancelled: boolean
   ) => {
     const g = videoGestureRef.current;
@@ -1873,7 +2623,13 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
   const topStatusVisible = speedBoostHudVisible || Boolean(topHudText);
 
   return (
-    <div className={`player-page${miniMode ? ' is-mini-mode' : ''}`}>
+    <div
+      className={`player-page${miniMode ? ' is-mini-mode' : ''}${
+        useNativeVideo ? ' is-native-video' : ''
+      }${useNativeVideo && nativeReady ? ' is-native-ready' : ''}${
+        useNativeVideo && dcompBlurActive ? ' has-dcomp-blur' : ''
+      }${useNativeVideo && modalSnapshotActive ? ' is-modal-snapshot' : ''}`}
+    >
       <div
         ref={stageRef}
         className={`player-stage${cursorHidden && !miniMode ? ' is-cursor-hidden' : ''}`}
@@ -1928,11 +2684,44 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
       >
         {/* Video or Image Viewport */}
         {item.kind === 'video' ? (
+          useNativeVideo ? (
+            <>
+              {modalSnapshotUrl && (
+                <img
+                  className="player-modal-snapshot"
+                  src={modalSnapshotUrl}
+                  alt=""
+                  draggable={false}
+                  onLoad={() => {
+                    const shell = stageRef.current?.closest<HTMLElement>('.app-shell');
+                    if (shell?.classList.contains('has-open-modal')) {
+                      setModalSnapshotActive(true);
+                      void window.wpp?.nativeVideo?.setHiddenForModal?.(true);
+                      void window.wpp?.nativeVideo?.setBlurRects?.([]);
+                    }
+                  }}
+                />
+              )}
+              <div
+                className="player-video-hitarea"
+                onPointerDown={handleVideoSurfacePointerDown}
+                onPointerMove={handleVideoSurfacePointerMove}
+                onPointerUp={(e) => finishVideoSurfacePointer(e, false)}
+                onPointerCancel={(e) => finishVideoSurfacePointer(e, true)}
+              />
+            </>
+          ) : (
           <video
-            ref={videoRef}
+            ref={(el) => {
+              htmlVideoRef.current = el;
+              if (!useNativeVideoRef.current) {
+                videoRef.current = el;
+              }
+            }}
             key={item.id}
             className="player-video"
-            src={item.mediaUrl}
+            src={item.streamUrl || item.mediaUrl}
+            preload="auto"
             autoPlay
             loop={loopMode === 'single'}
             playsInline
@@ -1949,6 +2738,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
             }}
             onSeeked={(e) => {
               const v = e.currentTarget;
+              if (holdSeekActiveRef.current) return;
               if (timelineDraggingRef.current || videoGestureRef.current.scrubbing) {
                 flushPendingSeek(v, false);
               } else {
@@ -1988,6 +2778,7 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
             onPointerUp={(e) => finishVideoSurfacePointer(e, false)}
             onPointerCancel={(e) => finishVideoSurfacePointer(e, true)}
           />
+          )
         ) : (
           <div
             className="player-image-viewport"
@@ -2065,51 +2856,92 @@ export const PlayerPage: React.FC<PlayerPageProps> = ({
           <span>{volumeHudPct !== null ? `${volumeHudPct}%` : ''}</span>
         </div>
 
-        {/* Real-Time / Preloaded Offline Subtitle Overlay */}
-        {item.kind === 'video' && subtitleMode !== 'off' && !(miniMode && miniAutoHidden) && (
-          <div
-            className={`player-subtitle-overlay${miniMode ? ' is-mini' : ''}${
-              (!miniMode && controlsVisible) || (miniMode && (miniHovered || isTimelineDragging))
-                ? ' is-lifted'
-                : ''
-            }`}
-            aria-live="polite"
-          >
-            {activeSubtitleCue ? (
-              <div className="player-subtitle-box">
-                {subtitleMode === 'original' && (
-                  <div className="player-subtitle-primary">{activeSubtitleCue.text}</div>
-                )}
-                {subtitleMode === 'translated' && (
-                  <div className="player-subtitle-primary">
-                    {activeSubtitleCue.translated || activeSubtitleCue.text}
-                  </div>
-                )}
-                {subtitleMode === 'bilingual' && (
-                  <>
-                    {activeSubtitleCue.translated &&
-                    activeSubtitleCue.translated !== activeSubtitleCue.text ? (
-                      <>
-                        <div className="player-subtitle-secondary">{activeSubtitleCue.text}</div>
-                        <div className="player-subtitle-primary">
-                          {activeSubtitleCue.translated}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="player-subtitle-primary">{activeSubtitleCue.text}</div>
-                    )}
-                  </>
-                )}
+        {/* Real-Time / Preloaded Offline Subtitle Overlay + In-Place Blurred Mirror behind Overlays */}
+        {item.kind === 'video' && subtitleMode !== 'off' && !(miniMode && miniAutoHidden) && (() => {
+          const inner = activeSubtitleCue ? (
+            <div className="player-subtitle-box">
+              {subtitleMode === 'original' && (
+                <div className="player-subtitle-primary">{activeSubtitleCue.text}</div>
+              )}
+              {subtitleMode === 'translated' && (
+                <div className="player-subtitle-primary">
+                  {activeSubtitleCue.translated || activeSubtitleCue.text}
+                </div>
+              )}
+              {subtitleMode === 'bilingual' && (
+                <>
+                  {activeSubtitleCue.translated &&
+                  activeSubtitleCue.translated !== activeSubtitleCue.text ? (
+                    <>
+                      <div className="player-subtitle-secondary">{activeSubtitleCue.text}</div>
+                      <div className="player-subtitle-primary">
+                        {activeSubtitleCue.translated}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="player-subtitle-primary">{activeSubtitleCue.text}</div>
+                  )}
+                </>
+              )}
+            </div>
+          ) : subtitleUiState === 'starting' || subtitleUiState === 'unavailable' ? (
+            <div className="player-subtitle-status">
+              {subtitleUiState === 'unavailable'
+                ? messages.subtitleUnavailable
+                : messages.subtitleStarting}
+            </div>
+          ) : null;
+
+          const subClasses = `player-subtitle-overlay${miniMode ? ' is-mini' : ''}${
+            (!miniMode && controlsVisible) || (miniMode && (miniHovered || isTimelineDragging))
+              ? ' is-lifted'
+              : ''
+          }`;
+
+          return (
+            <>
+              <svg
+                width="0"
+                height="0"
+                aria-hidden="true"
+                style={{ position: 'absolute', pointerEvents: 'none' }}
+              >
+                <defs>
+                  <mask
+                    id="wpp-sub-cutout-mask"
+                    maskUnits="userSpaceOnUse"
+                    maskContentUnits="userSpaceOnUse"
+                    x="-200"
+                    y="-200"
+                    width="8000"
+                    height="5000"
+                  >
+                    <rect x="-200" y="-200" width="8000" height="5000" fill="white" />
+                    <g ref={subtitleMaskGroupRef} />
+                  </mask>
+                  <clipPath
+                    id="wpp-sub-blur-clip"
+                    ref={subtitleClipRef}
+                    clipPathUnits="userSpaceOnUse"
+                  />
+                </defs>
+              </svg>
+              <div ref={subtitleSharpLayerRef} className="player-subtitle-stage-layer">
+                <div className={subClasses} aria-live="polite">
+                  {inner}
+                </div>
               </div>
-            ) : subtitleUiState === 'starting' || subtitleUiState === 'unavailable' ? (
-              <div className="player-subtitle-status">
-                {subtitleUiState === 'unavailable'
-                  ? messages.subtitleUnavailable
-                  : messages.subtitleStarting}
+              <div
+                ref={subtitleBlurLayerRef}
+                className="player-subtitle-stage-layer player-subtitle-stage-layer--blurred"
+                aria-hidden="true"
+                style={{ opacity: 0, visibility: 'hidden' }}
+              >
+                <div className={`${subClasses} is-blurred-copy`}>{inner}</div>
               </div>
-            ) : null}
-          </div>
-        )}
+            </>
+          );
+        })()}
 
         {/* Left & Right Edge Navigation Arrows (hidden in Mini-Window mode) */}
         {!miniMode && hasMultiple && (

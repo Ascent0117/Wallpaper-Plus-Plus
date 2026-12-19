@@ -98,7 +98,7 @@ Wallpaper++/
 
 ### 作者与开源协议
 - 作者：**[Ascent0117](https://github.com/Ascent0117)**
-- 开源协议：本项目基于 [MIT License](./LICENSE) 开源发布。
+- 开源协议：本项目源代码基于 [MIT License](./LICENSE) 开源发布。预编译发行版通过动态链接随附 `libmpv-2.dll`（源自 [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake) 默认 GPL 构建，含 [mpv](https://github.com/mpv-player/mpv) / [FFmpeg](https://ffmpeg.org/)），相关组件版权与对应源码遵循 GPL/LGPL 协议。
 
 ---
 
@@ -154,4 +154,4 @@ npm run pack:all
 
 ### Author & License
 - Author: **[Ascent0117](https://github.com/Ascent0117)**
-- License: Distributed under the [MIT License](./LICENSE).
+- License: Source code is distributed under the [MIT License](./LICENSE). Prebuilt Windows releases dynamically load `libmpv-2.dll` from [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake) (default GPL build bundling [mpv](https://github.com/mpv-player/mpv) / [FFmpeg](https://ffmpeg.org/)); those third-party binaries remain subject to their respective GPL/LGPL licenses and corresponding source repositories.

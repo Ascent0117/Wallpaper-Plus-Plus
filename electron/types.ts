@@ -8,6 +8,7 @@ export interface MediaItem {
   title: string;
   filePath: string;
   mediaUrl: string;
+  streamUrl?: string;
   previewUrl: string | null;
   source: 'workshop' | 'custom';
   workshopId?: string;

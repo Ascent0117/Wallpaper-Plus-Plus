@@ -351,8 +351,16 @@ export const HomePage: React.FC<HomePageProps> = ({
         handleGridWidth(entry.contentRect.width);
       }
     });
+    // Sync initial mounted width directly without playing a spurious FLIP shrink animation
+    const initWidth = gridEl.clientWidth;
+    if (initWidth > 0) {
+      const initCols = computeGridColumns(initWidth);
+      if (initCols !== gridColsRef.current) {
+        gridColsRef.current = initCols;
+        setGridCols(initCols);
+      }
+    }
     ro.observe(gridEl);
-    handleGridWidth(gridEl.clientWidth);
 
     return () => {
       ro.disconnect();

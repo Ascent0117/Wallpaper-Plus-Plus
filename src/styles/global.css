@@ -103,6 +103,27 @@ button {
   background: var(--bg-window-blurred);
 }
 
+/* Punch out app-shell background INSTANTLY once native video renders a frame (zero laggy 200ms fade!) */
+.app-shell.is-player-route:has(.player-page.is-native-video) {
+  transition: none !important;
+}
+
+.app-shell.is-player-route:has(.player-page.is-native-video) .app-ambient {
+  transition: none !important;
+}
+
+.app-shell.is-player-route:has(.player-page.is-native-video.is-native-ready) {
+  background: transparent !important;
+}
+
+.app-shell.is-player-route:has(.player-page.is-native-video.is-modal-snapshot) {
+  background: var(--bg-window) !important;
+}
+
+.app-shell.is-player-route:has(.player-page.is-native-video.is-native-ready) .app-ambient {
+  opacity: 0;
+}
+
 /* Subtle ambient atmosphere behind content */
 .app-ambient {
   position: absolute;
@@ -625,6 +646,31 @@ button {
 :root[data-ui-material='glass'] [data-tooltip]::after {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+/* Over native Win32 DComp video, CSS backdrop-filter on ::after tooltips cannot sample the video HWND.
+ * When DComp live blur is active, PlayerPage pushes the hovered tooltip pill rect straight to DComp so it
+ * keeps the EXACT original translucent var(--bg-elevated) over real-time GPU blur! */
+:root[data-ui-material='blur'] .player-page.is-native-video.has-dcomp-blur [data-tooltip]::after {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Fallback frosted pill only when DComp live blur is unavailable */
+:root[data-ui-material='blur'][data-theme='light'] .player-page.is-native-video:not(.has-dcomp-blur) [data-tooltip]::after {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: rgba(246, 248, 252, 0.90);
+  border-color: rgba(18, 20, 24, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), var(--shadow-floating);
+}
+
+:root[data-ui-material='blur'][data-theme='dark'] .player-page.is-native-video:not(.has-dcomp-blur) [data-tooltip]::after {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: rgba(28, 30, 38, 0.86);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), var(--shadow-floating);
 }
 
 [data-tooltip][data-tooltip-pos='top']::after {

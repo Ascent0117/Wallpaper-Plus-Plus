@@ -24,6 +24,8 @@ import { getMainStrings, resolveEffectiveLocale } from './i18n';
 import { LocalSubtitleEngine } from './subtitleEngine';
 import { BackgroundSubtitleWorker } from './bgSubtitleWorker';
 import { TitleTranslationIndex } from './titleTranslationIndex';
+import { LocalMediaServer } from './localMediaServer';
+import { NativeVideoBridge } from './nativeVideo';
 import {
   clearLockSecret,
   getLockStatus,
@@ -135,6 +137,8 @@ const allowedRoots = new Set<string>();
 const desktopBridge = new DesktopBridge();
 const subtitleEngine = new LocalSubtitleEngine();
 const titleTranslationIndex = new TitleTranslationIndex(subtitleEngine);
+const localMediaServer = new LocalMediaServer(MIME_MAP, isPathAllowed);
+const nativeVideoBridge = new NativeVideoBridge();
 let lastScannedTitles: string[] = [];
 let lastScannedVideos: Array<{ filePath: string; title: string }> = [];
 let isViewingMedia = false;
@@ -402,6 +406,7 @@ function hideToTray(): void {
   mainWindow = null;
   isWindowRevealed = false;
   try {
+    nativeVideoBridge.destroy();
     destroyWindowBackdrop(win);
     win.destroy();
   } finally {
@@ -723,7 +728,7 @@ function getSafeMiniBounds(originBounds?: Electron.Rectangle | null): Electron.R
   const wa = screen.getDisplayMatching(refBounds).workArea;
   const width = lastMiniBounds
     ? Math.max(260, Math.min(Math.round(lastMiniBounds.width), wa.width - 32))
-    : Math.min(448, Math.max(320, Math.round(wa.width * 0.24)));
+    : Math.min(640, Math.max(440, Math.round(wa.width * 0.28)));
   const height = lastMiniBounds
     ? Math.max(150, Math.min(Math.round(lastMiniBounds.height), wa.height - 32))
     : Math.round((width * 9) / 16);
@@ -991,6 +996,7 @@ function createWindow(showOnReady = true): void {
       return;
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
+      nativeVideoBridge.destroy();
       destroyWindowBackdrop(mainWindow);
     }
   });
@@ -1112,13 +1118,21 @@ function registerIpcHandlers(): void {
     titleTranslationIndex.syncLibrary(lastScannedTitles, activeLocale, isTitleIndexingPaused);
   };
 
+  const attachStreamUrls = (result: ReturnType<typeof scanAllMedia>) => {
+    for (const v of result.videos) {
+      const u = localMediaServer.buildStreamUrl(v.filePath);
+      if (u) v.streamUrl = u;
+    }
+    return result;
+  };
+
   ipcMain.handle('media:getCachedScan', () => {
-    return lastScanResultCache;
+    return lastScanResultCache ? attachStreamUrls(lastScanResultCache) : null;
   });
 
   ipcMain.handle('media:scan', () => {
     const settings = loadSettings();
-    const result = scanAllMedia(settings.customFolders);
+    const result = attachStreamUrls(scanAllMedia(settings.customFolders));
     lastScanResultCache = result;
     updateAllowedRoots(result.workshopPaths, result.customFolders);
     subtitleEngine.pruneDeletedSubtitleCaches();
@@ -1141,7 +1155,7 @@ function registerIpcHandlers(): void {
       ? current.customFolders
       : [...current.customFolders, chosen];
     saveSettings({ customFolders: nextFolders });
-    const result = scanAllMedia(nextFolders);
+    const result = attachStreamUrls(scanAllMedia(nextFolders));
     lastScanResultCache = result;
     updateAllowedRoots(result.workshopPaths, result.customFolders);
     syncScannedTitles(result);
@@ -1155,7 +1169,7 @@ function registerIpcHandlers(): void {
       (f) => path.resolve(f).toLowerCase() !== target
     );
     saveSettings({ customFolders: nextFolders });
-    const result = scanAllMedia(nextFolders);
+    const result = attachStreamUrls(scanAllMedia(nextFolders));
     lastScanResultCache = result;
     updateAllowedRoots(result.workshopPaths, result.customFolders);
     syncScannedTitles(result);
@@ -1716,6 +1730,112 @@ function registerIpcHandlers(): void {
     syncBgSubtitleWorker();
   });
 
+  ipcMain.handle('nativeVideo:isAvailable', () => nativeVideoBridge.isAvailable());
+  ipcMain.handle('nativeVideo:attach', () =>
+    mainWindow && !mainWindow.isDestroyed() ? nativeVideoBridge.attach(mainWindow) : false
+  );
+  ipcMain.handle(
+    'nativeVideo:load',
+    (
+      _evt,
+      payload: {
+        filePath: string;
+        autoplay: boolean;
+        loop: boolean;
+        rate: number;
+        volume: number;
+        muted: boolean;
+      }
+    ) => {
+      if (!mainWindow || mainWindow.isDestroyed() || !payload?.filePath) return false;
+      const resolved = path.resolve(payload.filePath);
+      if (!isPathAllowed(resolved)) return false;
+      return nativeVideoBridge.load(mainWindow, resolved, {
+        autoplay: Boolean(payload.autoplay),
+        loop: Boolean(payload.loop),
+        rate: payload.rate || 1,
+        volume: typeof payload.volume === 'number' ? payload.volume : 1,
+        muted: Boolean(payload.muted),
+      });
+    }
+  );
+  ipcMain.handle(
+    'nativeVideo:setBounds',
+    (
+      _evt,
+      rect: { x: number; y: number; width: number; height: number; radiusPx: number }
+    ) => {
+      if (mainWindow && !mainWindow.isDestroyed() && rect) {
+        nativeVideoBridge.setBounds(mainWindow, rect);
+      }
+    }
+  );
+  ipcMain.handle('nativeVideo:hide', () => {
+    nativeVideoBridge.hide();
+  });
+  ipcMain.handle('nativeVideo:setTheme', (_evt, isDark: boolean) => {
+    nativeVideoBridge.setTheme(Boolean(isDark));
+  });
+  ipcMain.handle('nativeVideo:isDCompBlurActive', () => nativeVideoBridge.isDCompBlurActive());
+  ipcMain.handle(
+    'nativeVideo:setBlurStyle',
+    (_evt, payload: { blurPx: number; saturate: number }) => {
+      if (mainWindow && !mainWindow.isDestroyed() && payload) {
+        nativeVideoBridge.setBlurStyle(
+          mainWindow,
+          Number(payload.blurPx) || 0,
+          Number(payload.saturate) || 1
+        );
+      }
+    }
+  );
+  ipcMain.handle(
+    'nativeVideo:setBlurRects',
+    (
+      _evt,
+      rects: Array<{
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        radiusPx: number;
+        opacity: number;
+      }>
+    ) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        nativeVideoBridge.setBlurRects(mainWindow, Array.isArray(rects) ? rects : []);
+      }
+    }
+  );
+  ipcMain.handle('nativeVideo:play', () => {
+    nativeVideoBridge.play();
+  });
+  ipcMain.handle('nativeVideo:pause', () => {
+    nativeVideoBridge.pause();
+  });
+  ipcMain.handle('nativeVideo:seek', (_evt, timeSec: number) => {
+    nativeVideoBridge.seek(timeSec);
+  });
+  ipcMain.handle('nativeVideo:setRate', (_evt, rate: number) => {
+    nativeVideoBridge.setRate(rate);
+  });
+  ipcMain.handle('nativeVideo:setVolume', (_evt, payload: { volume: number; muted: boolean }) => {
+    nativeVideoBridge.setVolume(payload.volume, Boolean(payload.muted));
+  });
+  ipcMain.handle('nativeVideo:setLoop', (_evt, loop: boolean) => {
+    nativeVideoBridge.setLoop(Boolean(loop));
+  });
+  ipcMain.handle('nativeVideo:getState', () => nativeVideoBridge.getState());
+  ipcMain.handle('nativeVideo:setHiddenForModal', (_evt, hidden: boolean) => {
+    nativeVideoBridge.setHiddenForModal(Boolean(hidden));
+  });
+  ipcMain.handle('nativeVideo:grabFrameDataUrl', (_evt, maxWidth?: number) =>
+    nativeVideoBridge.grabFrameDataUrl(maxWidth ?? 1024)
+  );
+  ipcMain.handle('nativeVideo:destroy', () => {
+    nativeVideoBridge.destroy();
+  });
+
   ipcMain.handle(
     'window:applyMaterial',
     (
@@ -1832,11 +1952,12 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.wallpaperplusplus.app');
       migrateElevatedScheduledTaskIfNeeded();
     }
+    await localMediaServer.start();
     startWakeFileWatcher();
     registerMediaProtocol();
     registerIpcHandlers();
@@ -1925,6 +2046,8 @@ if (!gotLock) {
     bgSubtitleWorker.stop();
     titleTranslationIndex.stop();
     subtitleEngine.shutdownNow();
+    nativeVideoBridge.destroy();
+    localMediaServer.stop();
     desktopBridge.shutdown();
     shutdownWindowBackdrops();
     if (tray) {

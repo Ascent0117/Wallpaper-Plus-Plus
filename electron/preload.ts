@@ -306,6 +306,66 @@ const api = {
     ipcRenderer.on('search:titleTranslationsReplaced', listener);
     return () => ipcRenderer.removeListener('search:titleTranslationsReplaced', listener);
   },
+  nativeVideo: {
+    isAvailable: (): Promise<boolean> => ipcRenderer.invoke('nativeVideo:isAvailable'),
+    attach: (): Promise<boolean> => ipcRenderer.invoke('nativeVideo:attach'),
+    load: (payload: {
+      filePath: string;
+      autoplay: boolean;
+      loop: boolean;
+      rate: number;
+      volume: number;
+      muted: boolean;
+    }): Promise<boolean> => ipcRenderer.invoke('nativeVideo:load', payload),
+    setBounds: (rect: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      radiusPx: number;
+    }): Promise<void> => ipcRenderer.invoke('nativeVideo:setBounds', rect),
+    setTheme: (isDark: boolean): Promise<void> => ipcRenderer.invoke('nativeVideo:setTheme', isDark),
+    isDCompBlurActive: (): Promise<boolean> =>
+      ipcRenderer.invoke('nativeVideo:isDCompBlurActive'),
+    setBlurStyle: (payload: { blurPx: number; saturate: number }): Promise<void> =>
+      ipcRenderer.invoke('nativeVideo:setBlurStyle', payload),
+    setBlurRects: (
+      rects: Array<{
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        radiusPx: number;
+        opacity: number;
+      }>
+    ): Promise<void> => ipcRenderer.invoke('nativeVideo:setBlurRects', rects),
+    hide: (): Promise<void> => ipcRenderer.invoke('nativeVideo:hide'),
+    play: (): Promise<void> => ipcRenderer.invoke('nativeVideo:play'),
+    pause: (): Promise<void> => ipcRenderer.invoke('nativeVideo:pause'),
+    seek: (timeSec: number): Promise<void> => ipcRenderer.invoke('nativeVideo:seek', timeSec),
+    setRate: (rate: number): Promise<void> => ipcRenderer.invoke('nativeVideo:setRate', rate),
+    setVolume: (payload: { volume: number; muted: boolean }): Promise<void> =>
+      ipcRenderer.invoke('nativeVideo:setVolume', payload),
+    setLoop: (loop: boolean): Promise<void> => ipcRenderer.invoke('nativeVideo:setLoop', loop),
+    setHiddenForModal: (hidden: boolean): Promise<void> =>
+      ipcRenderer.invoke('nativeVideo:setHiddenForModal', hidden),
+    grabFrameDataUrl: (maxWidth?: number): Promise<string | null> =>
+      ipcRenderer.invoke('nativeVideo:grabFrameDataUrl', maxWidth),
+    getState: (): Promise<{
+      currentTime: number;
+      duration: number;
+      paused: boolean;
+      ended: boolean;
+      seeking: boolean;
+      loadedMeta: boolean;
+      firstFrame: boolean;
+      hasError: boolean;
+      errorCode: number;
+      width: number;
+      height: number;
+    } | null> => ipcRenderer.invoke('nativeVideo:getState'),
+    destroy: (): Promise<void> => ipcRenderer.invoke('nativeVideo:destroy'),
+  },
 };
 
 contextBridge.exposeInMainWorld('wpp', api);

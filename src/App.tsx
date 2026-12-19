@@ -121,7 +121,7 @@ export const App: React.FC = () => {
   });
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
-    currentVersion: '1.3.5',
+    currentVersion: '1.3.6',
     latestVersion: null,
     releaseNotes: null,
     progress: 0,
@@ -933,16 +933,27 @@ export const App: React.FC = () => {
     setSettings((prev) => ({ ...prev, customFolders: res.customFolders }));
   };
 
+  const recordViewTimerRef = useRef<number | null>(null);
   const recordItemView = useCallback((item: MediaItem | undefined) => {
     if (!item) return;
-    const now = Date.now();
-    const nextRecent = { ...(settingsRef.current.recentViews || {}), [item.id]: now };
-    settingsRef.current = { ...settingsRef.current, recentViews: nextRecent };
-    setSettings((prev) => ({
-      ...prev,
-      recentViews: { ...(prev.recentViews || {}), [item.id]: now },
-    }));
-    window.wpp?.recordMediaView(item.id);
+    if (recordViewTimerRef.current !== null) {
+      window.clearTimeout(recordViewTimerRef.current);
+      recordViewTimerRef.current = null;
+    }
+    const targetId = item.id;
+    // Defer recentViews state update & disk write slightly so clicking Next/Prev
+    // never stalls the switch frame with a full App/Home re-render.
+    recordViewTimerRef.current = window.setTimeout(() => {
+      recordViewTimerRef.current = null;
+      const now = Date.now();
+      const nextRecent = { ...(settingsRef.current.recentViews || {}), [targetId]: now };
+      settingsRef.current = { ...settingsRef.current, recentViews: nextRecent };
+      setSettings((prev) => ({
+        ...prev,
+        recentViews: { ...(prev.recentViews || {}), [targetId]: now },
+      }));
+      window.wpp?.recordMediaView(targetId);
+    }, 320);
   }, []);
 
   const hiddenSet = useMemo(() => new Set(settings.hiddenIds || []), [settings.hiddenIds]);
@@ -1286,11 +1297,15 @@ export const App: React.FC = () => {
   const scrollAreaRef = useRef<HTMLElement>(null);
   const blurScrollSyncRef = useRef<((scrollTop: number) => void) | null>(null);
   const scrollHideTimerRef = useRef<number | null>(null);
+  const scrollbarHoverTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (scrollHideTimerRef.current !== null) {
         window.clearTimeout(scrollHideTimerRef.current);
+      }
+      if (scrollbarHoverTimerRef.current !== null) {
+        window.clearTimeout(scrollbarHoverTimerRef.current);
       }
     };
   }, []);
@@ -1490,6 +1505,7 @@ export const App: React.FC = () => {
           muted={settings.muted}
           onVolumeChange={(volume, muted) => updateSettings({ volume, muted })}
           externalPaused={Boolean(detailsItem)}
+          isDark={isDark}
           miniMode={isPlayerMiniActive}
           alwaysOnTop={alwaysOnTop}
           onToggleAlwaysOnTop={() => void handleToggleAlwaysOnTop()}
@@ -1526,9 +1542,30 @@ export const App: React.FC = () => {
             const el = e.currentTarget;
             const rect = el.getBoundingClientRect();
             const nearRightRail = rect.right - e.clientX <= 16;
-            el.classList.toggle('is-scrollbar-hover', nearRightRail);
+            if (nearRightRail) {
+              // Require a short hover dwell so moving the cursor in from outside the right edge never flashes the scrollbar
+              if (
+                !el.classList.contains('is-scrollbar-hover') &&
+                scrollbarHoverTimerRef.current === null
+              ) {
+                scrollbarHoverTimerRef.current = window.setTimeout(() => {
+                  scrollbarHoverTimerRef.current = null;
+                  el.classList.add('is-scrollbar-hover');
+                }, 180);
+              }
+            } else {
+              if (scrollbarHoverTimerRef.current !== null) {
+                window.clearTimeout(scrollbarHoverTimerRef.current);
+                scrollbarHoverTimerRef.current = null;
+              }
+              el.classList.remove('is-scrollbar-hover');
+            }
           }}
           onPointerLeave={(e) => {
+            if (scrollbarHoverTimerRef.current !== null) {
+              window.clearTimeout(scrollbarHoverTimerRef.current);
+              scrollbarHoverTimerRef.current = null;
+            }
             e.currentTarget.classList.remove('is-scrollbar-hover');
           }}
         >

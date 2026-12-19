@@ -13,6 +13,8 @@ files:
   - build/wpp-desktop-helper.exe
   - build/wpp-edge-dwell.dll
   - build/wpp-wasdk-backdrop.dll
+  - build/wpp-media-engine.dll
+  - build/libmpv-2.dll
   - package.json
 asar: true
 asarUnpack:
