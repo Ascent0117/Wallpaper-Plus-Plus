@@ -559,6 +559,12 @@
   background: transparent;
 }
 
+/* Chromium paints an opaque fullscreen backdrop between the stage and the
+ * native video HWND. Open it only once the native frame is ready. */
+.player-page.is-native-video.is-native-ready .player-stage:fullscreen::backdrop {
+  background: transparent;
+}
+
 .player-modal-snapshot {
   position: absolute;
   inset: 0;

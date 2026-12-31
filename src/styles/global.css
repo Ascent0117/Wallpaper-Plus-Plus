@@ -124,6 +124,11 @@ button {
   opacity: 0;
 }
 
+/* Keep the title bar and its draggable region out of the transparent fullscreen stage. */
+.app-shell.is-player-route:has(.player-stage:fullscreen) > .titlebar {
+  display: none;
+}
+
 /* Subtle ambient atmosphere behind content */
 .app-ambient {
   position: absolute;

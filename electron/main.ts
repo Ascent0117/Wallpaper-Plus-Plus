@@ -51,8 +51,10 @@ import {
   refreshNativeBackdropAfterStateChange,
   resizeWindowBackdrop,
   resolveBackgroundMaterial,
+  setNativeVideoActive,
   shutdownWindowBackdrops,
   supportsNativeBackgroundMaterial,
+  syncWindowBackground,
   trimCurrentProcessWorkingSet,
 } from './windowEffects';
 import {
@@ -1038,8 +1040,14 @@ function createWindow(showOnReady = true): void {
     refreshNativeBackdropAfterStateChange(mainWindow, { immediate: false });
     mainWindow.webContents.send('window:maximizeChanged', isNativeMaximized(mainWindow));
   });
+  // Electron resets the compositor background during the native fullscreen
+  // transition. Reapply it after the event, using the current playback/material state.
+  const playerWindow = mainWindow;
+  const restoreBackground = () => setImmediate(() => syncWindowBackground(playerWindow));
+  mainWindow.on('enter-full-screen', restoreBackground);
   mainWindow.on('leave-full-screen', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    restoreBackground();
     refreshNativeBackdropAfterStateChange(mainWindow, { immediate: false });
   });
   mainWindow.on('moved', () => {
@@ -1750,13 +1758,15 @@ function registerIpcHandlers(): void {
       if (!mainWindow || mainWindow.isDestroyed() || !payload?.filePath) return false;
       const resolved = path.resolve(payload.filePath);
       if (!isPathAllowed(resolved)) return false;
-      return nativeVideoBridge.load(mainWindow, resolved, {
+      const loaded = nativeVideoBridge.load(mainWindow, resolved, {
         autoplay: Boolean(payload.autoplay),
         loop: Boolean(payload.loop),
         rate: payload.rate || 1,
         volume: typeof payload.volume === 'number' ? payload.volume : 1,
         muted: Boolean(payload.muted),
       });
+      setNativeVideoActive(mainWindow, loaded);
+      return loaded;
     }
   );
   ipcMain.handle(
@@ -1772,6 +1782,7 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle('nativeVideo:hide', () => {
     nativeVideoBridge.hide();
+    if (mainWindow) setNativeVideoActive(mainWindow, false);
   });
   ipcMain.handle('nativeVideo:setTheme', (_evt, isDark: boolean) => {
     nativeVideoBridge.setTheme(Boolean(isDark));
@@ -1834,6 +1845,7 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle('nativeVideo:destroy', () => {
     nativeVideoBridge.destroy();
+    if (mainWindow) setNativeVideoActive(mainWindow, false);
   });
 
   ipcMain.handle(

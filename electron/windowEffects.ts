@@ -82,6 +82,29 @@ interface AppliedMaterialState {
 }
 
 const windowStateMap = new WeakMap<BrowserWindow, AppliedMaterialState>();
+const nativeVideoWindows = new WeakSet<BrowserWindow>();
+
+// The native player is a child HWND underneath Chromium, even with window material off.
+function plainWindowBackground(win: BrowserWindow, isDark: boolean): string {
+  return nativeVideoWindows.has(win) ? '#00000000' : getOpaqueFallbackBg(isDark);
+}
+
+export function syncWindowBackground(win: BrowserWindow): void {
+  if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+  const state = windowStateMap.get(win);
+  if (!state && !nativeVideoWindows.has(win)) return;
+  win.setBackgroundColor(
+    state?.material === 'none' ? plainWindowBackground(win, state.isDark) : '#00000000'
+  );
+  win.webContents.invalidate();
+}
+
+export function setNativeVideoActive(win: BrowserWindow, active: boolean): void {
+  if (nativeVideoWindows.has(win) === active) return;
+  if (active) nativeVideoWindows.add(win);
+  else nativeVideoWindows.delete(win);
+  syncWindowBackground(win);
+}
 
 function loadWin32Apis(): Win32Apis | null {
   if (cachedApis !== undefined) return cachedApis;
@@ -586,7 +609,7 @@ export function applyWindowMaterial(
         }
         // Use true opaque theme-matched native background when Window Material is Off
         // so Windows 11 DWM treats the window as opaque during Win+Arrow Snap animations.
-        win.setBackgroundColor(getOpaqueFallbackBg(isDark));
+        win.setBackgroundColor(plainWindowBackground(win, isDark));
         activeEngine = 'none';
       } else {
         let wasdkApplied = false;
@@ -658,7 +681,7 @@ export function applyWindowMaterial(
     } else {
       setEdgeDwellKeepGlass(false);
       // Windows 10: keep opaque theme-matched native background color for flicker-free Aero Snap & resize
-      win.setBackgroundColor(getOpaqueFallbackBg(isDark));
+      win.setBackgroundColor(plainWindowBackground(win, isDark));
       activeEngine = 'none';
     }
 
